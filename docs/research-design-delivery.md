@@ -27,7 +27,7 @@ The **Product Manager** is a separate agent you can call for a quick rundown at 
 
 An independent explaining role is not automatically an independent technical approval. Product Manager can challenge unclear scope or unsupported claims, but a persuasive summary does not verify them. Likewise, explaining a Systems Engineer's design does not grant authority to rewrite it or accept it for production.
 
-Product Manager is available in Engineering Design, Software Delivery, and the mixed squad. Engage it when the user requests a walkthrough, stakeholder value/scope is unclear, or a design choice needs to be understood for a decision. It is optional at other times. A clear bug fix needs no product presentation, and a fresh explanation is not required after every worker return.
+Product Manager is available in Engineering Design, Software Delivery, RSI Iteration, and the mixed squad. Engage it when the user requests a walkthrough, stakeholder value/scope is unclear, or a design choice needs to be understood for a decision. It is optional at other times. A clear bug fix needs no product presentation, and a fresh explanation is not required after every worker return.
 
 ## Make design explicit without freezing the roadmap
 
@@ -42,7 +42,7 @@ Before handing a slice to delivery, establish:
 - Which unknowns block implementation, which are accepted assumptions, and which belong to later increments.
 - The receiving owner, actual input references, resources, authority, and return destination.
 
-Maintain these decisions in the [living engineering brief](../templates/engineering-brief.md) or clearly named existing PRD/design/roadmap sections. The [design brief](../skills/design-solution/templates/design-brief.md) supports the architecture method. Put canonical documents in the supplied project directory and explain the design substantively in chat with exact links, decisive evidence excerpts, and a useful diagram or summary table when it clarifies the decision. A task list or attachment inventory cannot stand in for this review surface. “Ready to implement” concerns the selected proposal; it does not mean code or release evidence has passed verification.
+Maintain these decisions in the [living engineering brief](../templates/engineering-brief.md) or clearly named existing PRD/design/roadmap sections. The [design brief](../skills/design-solution/templates/design-brief.md) supports the architecture method. Put canonical documents in the supplied project directory and explain the design substantively in chat using inline workspace code paths (never clickable `file://` links), decisive evidence excerpts, and fenced `mermaid`/`html` visuals or `--attachment` artifacts when useful. A task list or attachment inventory cannot stand in for this review surface. “Ready to implement” concerns the selected proposal; it does not mean code or release evidence has passed verification.
 
 Keep the roadmap aimed at the intended production environment, with each increment delivering useful behavior and explicit evidence. Reopen the affected decision when a premise fails or the objective changes; do not defend a stale design simply because it was accepted earlier. Preserve the evidence and repair history still relevant to the problem.
 

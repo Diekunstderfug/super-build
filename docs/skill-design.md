@@ -18,7 +18,7 @@ Methods work for both direct specialist requests and coordinated assignments. Th
 
 Read supporting material when its method is needed; do not paste every reference into every run. Conversely, a short entry point is not a substitute for substantive content. Package the whole skill folder so the references it names are actually available to the worker.
 
-The current twelve skills are Markdown method packages. The repository's two runnable examples live under `examples/`; they demonstrate reasoning and verification rather than installing a generic harness. The local archive generator currently accepts Markdown resources in `references/`, `assets/`, and `templates/`. Host installers and quality/pilot runners live under `scripts/`, outside skill archives. Adding executable resources inside a skill archive still needs an explicit packaging and validation change.
+The current thirteen skills are Markdown method packages. The repository's two runnable examples live under `examples/`; they demonstrate reasoning and verification rather than installing a generic harness. The local archive generator currently accepts Markdown resources in `references/`, `assets/`, and `templates/`. Host installers and quality/pilot runners live under `scripts/`, outside skill archives. Adding executable resources inside a skill archive still needs an explicit packaging and validation change.
 
 ## Concepts carried over from the reference
 
@@ -46,7 +46,9 @@ The engineering reference adds domain modeling, useful increments, deep modules,
 | [extract-paper-pdf](../skills/extract-paper-pdf/SKILL.md) | Docling conversion, reusable Markdown/JSON with page provenance, bounded reading, full-review coverage, and targeted visual checks. | Bound to Paper Reviewer in the local catalog; CLI guidance is source-checked. Runtime extraction quality and token savings remain unmeasured. |
 | [analyze-data](../skills/analyze-data/SKILL.md) | Units, missingness, distributions, interactions, confounding, sensitivity, reproducibility; analysis ledger. | [Journey B](../examples/analytics-to-engineering.md) separates an authored quantity corpus from executed parser results. |
 | [run-experiment](../skills/run-experiment/SKILL.md) | Exploratory/confirmatory design, comparators, measurement validity, repetition, failures, inference, transfer; experiment record. | Journeys A/B separate a valid negative result from broken execution and avoid unsupported performance claims. |
-| [deliver-slice](../skills/deliver-slice/SKILL.md) | Code/runtime understanding, design alternatives, behavior checks, compatibility, observability, recovery, release evidence; delivery record. | [Journey C](../examples/code-to-reliable-delivery.md) reproduces article-preview defects and verifies its accepted behavior. |
+| [deliver-slice](../skills/deliver-slice/SKILL.md) | Code/runtime understanding, design alternatives, behavior checks, direct verified landing, compatibility, observability, recovery, release evidence; delivery record. | [Journey C](../examples/code-to-reliable-delivery.md) reproduces article-preview defects and verifies its accepted behavior. |
+| [ub-coding](../skills/ub-coding/SKILL.md) / [ub-review](../skills/ub-review/SKILL.md) / [ub-design](../skills/ub-design/SKILL.md) | Scoped `ub-mode`-inspired construction, independent code/test review (`crapper`/`dryer`/`mutator` checks), and domain-boundary design rules. | Verified by quality-evidence unit tests (`test_quality_check.py`) and integrated into software delivery. |
+| [rsi-cycle](../skills/rsi-cycle/SKILL.md) | Immutable Mandate, `off`/`observe`/`auto` autonomy modes, signal-driven hypothesis, verified direct branch landing, anti-drift guardrails; Key-Node decision card. | Bound to Lead, Analyst, and Systems Engineer in the local catalog; live runtime pilot pending. |
 
 ## Validation and improvement
 

@@ -7,32 +7,18 @@ description: Design, implement, and interpret empirical experiments, reproductio
 
 ## Select the empirical mode
 
-Exploration develops explanations, parameter ranges, measurements, or design possibilities. Confirmation evaluates a claim using a declared method and criterion. Reproduction checks a reported result under identified conditions. A behavioral prototype studies interaction or feasibility. Select the mode and label transitions; exploratory tuning is not independent confirmation.
+Separate **exploration** (patterns, parameter ranges, design possibilities), **confirmation** (testing claims under declared methods/criteria), **reproduction** (matching reported conditions), and **behavioral prototypes** (interaction/feasibility), labeling mode transitions—exploratory tuning is never independent confirmation. Read [design and validity methods](references/experimental-design.md) for comparisons/scientific claims and [the experiment record](templates/experiment-record.md) for methods/deviations; targets may emerge during exploration, while decisive acceptance criteria are locked before confirmatory runs.
 
-Read [design and validity methods](references/experimental-design.md) for comparisons and scientific claims. Use [the experiment record](templates/experiment-record.md) to preserve methods and deviations. Targets may emerge during exploration; establish decisive criteria before the evaluation used for acceptance.
+## Form the measurement contract and validate before scale
 
-## Form the measurement contract
+Specify the question, intended decision, experimental unit, inputs, variables, controls, comparators, invariants, and metrics (units, denominators, windows, failed/incomplete-run handling), linking code, data, config, environment, seeds, and commands. Cover representative conditions and confounders/interactions (one-factor-at-a-time runs miss mechanisms), choosing repetitions, randomization, blocking, held-out splits, uncertainty, and sensitivity checks to fit variability without imposing universal run counts.
 
-Identify the question, intended understanding/decision, experimental unit, inputs, variables, controls, comparators, and invariants. Define metrics with units, denominators, measurement windows, and handling of incomplete/failed runs. Link code, data, configuration, environment, seeds, and commands.
+Verify instrumentation and execution on a manageable case first (units, clocks/windows, invariants, baseline parity, edge cases), inspecting raw traces where aggregates could hide invalid execution—fast invalid results are not performance evidence. Set resource bounds before substantial runs and track consumption across retries:
+- **Quick MVP test**: Isolated experiment code under a compact brief runs only its named demonstration and returns evidence + next decision (never silently expand workload, harden for production, or launch a roadmap).
+- **Larger study**: Use assigned work packages, account for missing cells, preserve raw results/failures/exclusions/analysis code, and keep informative follow-ups within budget and checkpoint boundaries.
 
-Select representative conditions and boundaries. Examine confounders and interactions; one-factor-at-a-time comparisons can miss the mechanism being studied. Choose repetitions, randomization, blocking, held-out evaluation, uncertainty estimates, and sensitivity checks according to variability and the claim. Explain choices rather than imposing a universal run count.
+## Interpret, review, and transfer
 
-## Establish validity before scale
+Compare like with like and report uncertainty, separating measured effects, calculations, plausible mechanisms, and causal conclusions, and testing sensitivity to workload, environment, model assumptions, and analysis choices (missing/failed design points can invalidate a factorial claim rather than merely shrinking `n`). Return **supported**, **unsupported**, or **inconclusive** outcomes (valid negative results are scientific progress; exploration may finish with patterns/probes).
 
-Check instrumentation and execution with a manageable case: expected units, clocks/measurement boundaries, domain invariants, baseline equivalence, and edge cases. Inspect raw traces when aggregates could conceal invalid execution. Fast invalid results are not performance evidence.
-
-Set resource limits before substantial execution and track consumption across retries. A selected quick MVP test can include new isolated experiment code under a compact brief; run only its named demonstration and return the evidence and next decision. Do not silently expand its workload, add a production-hardening project or start a roadmap. For a larger study, use assigned work packages and account for missing experiment cells. Preserve raw results, failures, exclusions and analysis code. Informative follow-ups must fit the assigned budget and checkpoint.
-
-## Interpret and refine
-
-Compare like with like and report uncertainty. Separate measured effects, calculations, plausible mechanisms, and established causal conclusions. Examine sensitivity to workload, environment, model assumptions, and analysis choices. Missing or failed design points may invalidate a broader factorial claim rather than simply reduce sample count.
-
-Return supported, unsupported, or inconclusive conclusions for the claim and tested conditions. Exploration can return patterns, explanations, and next probes without a binary verdict. Iteration may refine the question or method; valid negative results are scientific progress.
-
-## Review and engineering transfer
-
-Prepare consequential code changes and scientific conclusions for qualified independent verification. Use the assignment's review route when supplied; otherwise return the result and review boundary to the requester. This method does not initiate a squad. Distinguish implementation correctness, measurement validity, and inference/adoption scope. Supply reproducible evidence, not just a success summary.
-
-When adoption is selected, transfer supported behavior, limits, invariants, risks, and representative checks. Assess prototype code's fitness for reuse. Preserve a roadmap toward the operating environment; laboratory success alone does not qualify deployment.
-
-For an actual implementation or evidence-quality defect, preserve repair attempts and verification evidence and follow the current assignment's stopping condition. Research cycles and valid negative results are not repair attempts. If progress stalls, report the evidence and decision needed instead of repeating an unchanged experiment without purpose. This method sets no universal retry count and grants no new execution or deployment authority.
+Prepare consequential code changes and scientific conclusions for independent qualified review via the assignment route (or return to the requester without auto-dispatching a squad), keeping implementation correctness, measurement validity, and adoption scope distinct with reproducible evidence. When adopting, transfer supported behavior, limits, invariants, risks, and checks, assess prototype reuse fitness, and preserve the target roadmap—lab success never qualifies deployment. Track actual implementation/evidence-quality defect repairs under the assignment's stop rule (research cycles and valid negative results are exempt); report evidence and needed decisions if stalled instead of repeating unchanged runs. This method sets no universal retry count and grants no new execution or deployment authority.

@@ -1,6 +1,6 @@
 # Validation
 
-The public package contains nine agent profiles, five squad presets and twelve method skills. The generated bundle is a local inventory of prompts and complete skill archives. It does not implement a separate agent runtime. Historical results below retain the counts of the package checked on their stated date.
+The public package contains nine agent profiles, six squad presets and thirteen method skills. The generated bundle is a local inventory of prompts and complete skill archives. It does not implement a separate agent runtime. Historical results below retain the counts of the package checked on their stated date.
 
 ## Reproduce local checks
 

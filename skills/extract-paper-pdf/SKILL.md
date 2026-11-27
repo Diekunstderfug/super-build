@@ -5,47 +5,29 @@ description: Use Docling to extract scientific PDFs into reusable Markdown and s
 
 # Extract paper evidence with Docling
 
-Prepare a faithful, reusable reading bundle. Docling is the executable extraction tool; this skill governs source identity, reuse, bounded reading, and extraction checks. It complements the scientific review method supplied by the task and does not change the requested review depth.
+Prepare a faithful, reusable reading bundle. Docling is the extraction tool; this skill governs source identity, reuse, bounded reading, and extraction verification without altering requested scientific review depth.
 
 ## Choose the execution path
 
-- Reuse a supplied local paper and existing usable extraction before downloading or converting it again. Confirm the source version and hash. A changed scientific question alone does not require reconversion.
-- Locate Docling in the actual worker environment and record its version. A registered skill is not an installed tool. Read [Docling commands](references/docling-commands.md) when converting or resolving a CLI/version issue.
-- Prefer local standard-pipeline conversion. Use native text for clean digital PDFs; enable OCR for scanned or mixed pages that need it. Add formula enrichment or another expensive stage only for a concrete extraction gap within the task's resource boundary.
-- Model files may need an initial download even with local inference. Follow the environment's installation/download authority. If Docling or its models are unavailable, state the capability gap and use an available PDF extractor/renderer when that can support the requested review. Do not claim that fallback output came from Docling.
+- Reuse supplied local papers and valid existing extractions matching source SHA-256, Docling version, and material pipeline/OCR options before re-downloading or re-converting (a new scientific question alone requires no reconversion).
+- Locate Docling in the worker environment and record its version—a registered skill is not an installed tool. Consult [Docling commands](references/docling-commands.md) for CLI invocation, OCR/formula enrichment flags, model caching, and navigation commands.
+- Prefer local standard-pipeline conversion (`--no-ocr` for clean digital text; OCR for scanned/mixed pages; formula enrichment only for a demonstrated math gap within budget). Model files may require an initial download under environment authority. If Docling or its models are unavailable, state the capability gap and use an available PDF extractor/renderer—never attribute fallback output to Docling.
 
-## Convert once and retain the evidence
+## Convert once and retain the bundle
 
-Keep the original unchanged. In the assigned project directory, use a separate extraction directory identified by source SHA-256 and conversion configuration. Record Docling version, material pipeline/OCR options, and model identity when available. Match those inputs when deciding whether to reuse a prior Docling conversion.
+Keep the original PDF unchanged; write each new conversion into a fresh project subdirectory keyed by source SHA-256 and settings, checking completion and required outputs before reuse and preserving any prior valid extraction if conversion fails. Prefer focused repair of a bad object/page over restarting all papers, keeping changed settings and affected pages identifiable. Retain:
+- **Markdown** for reading/search with external image references or placeholders (never inline base64 payloads).
+- **Structured JSON** with page/bounding-box provenance kept on disk (never printed into context).
+- **Compact conversion record**: source hash/identity, tool version, options, output paths, completion/partial/failure status (never mark partial complete), and extraction problems.
+- **Section/page index & coverage notes** inside the existing evidence record rather than creating an extra report.
 
-The useful bundle contains:
+## Read with bounded context and check consequential objects
 
-- Markdown for reading and search, with external image references or placeholders rather than base64 image payloads in text returned to the model.
-- Structured JSON for document objects and their page/bounding-box provenance; retain it on disk instead of printing it into context.
-- A compact conversion record: source identity/hash, tool version, options, output paths, completion/partial/failure status, and extraction problems. Do not mark a partial conversion complete.
-- A section/page index and reading-coverage notes in the existing evidence record. Reuse existing notes rather than creating another report by default.
-
-Write a new conversion into a fresh directory. Reuse it only after checking completion and required outputs; preserve a previously valid extraction if conversion fails. Prefer focused repair of a bad object/page to restarting all papers. Keep any changed settings and affected pages identifiable.
-
-## Read with bounded context and full coverage
-
-1. Inspect the outline and page/object map, then read coherent sections in document order. For a deep review, cover the full paper and relevant appendices/supplements. Record unread or inaccessible portions and the conclusions they limit. Retrieval of a few matching passages does not establish full-paper coverage.
-2. Read section-sized excerpts, keeping table headings/units/footnotes and equation definitions with the passage that needs them. Avoid arbitrary character cuts through scientific objects. If a result is truncated, retrieve the missing range explicitly; distinguish a shortened trace display from an actually truncated model input.
-3. Preserve concise evidence notes with exact section/page/object locations as reading progresses. On follow-up, search the saved bundle and reopen the needed passage or figure instead of replaying the entire PDF, all notes, and issue history. Revisit already-read material when a specific uncertainty or changed claim requires it.
-4. Keep one accountable extraction owner per source version. Share artifact paths, source identity, and evidence locations with other specialists. The Lead normally receives the review and decisive evidence references; a qualified independent reviewer opens the original evidence needed for its own judgment.
-
-Use the installed Docling version's structure-aware chunking if useful for a larger collection or context limit. Keep headings, captions, and page provenance attached; treat token limits as transport bounds rather than scientific section boundaries. Ordinary local search can be sufficient for a small paper set. Creating embeddings or introducing a vector service is not a prerequisite for extraction.
-
-## Check consequential extraction
-
-Compare important figures, tables, equations, algorithms, and ambiguous symbols against the original PDF rendering, using an image-capable viewer. Saved images alone do not establish visual inspection. Verify reading order on multi-column pages and check units, signs, subscripts, headers, legends, and footnotes where the review depends on them.
-
-Derive physical PDF page locations from the JSON provenance and verify against the original. Keep printed page labels separate; Markdown line numbers are navigation aids, not PDF page citations. Do not infer that text proximity guarantees the correct figure/table association.
-
-Keep unresolved extraction errors local to the affected claim. A successful conversion does not establish that every page was read or that a scientific claim is correct. Follow the review's existing method for interpreting evidence and checking novelty.
+1. Inspect the outline and page/object map, then read coherent section-sized excerpts in document order (covering the full paper and relevant appendices/supplements for deep reviews, recording unread/inaccessible portions and limited conclusions; passage retrieval alone does not establish full coverage). Keep table headings/units/footnotes and equation definitions intact; if output truncates, fetch the missing range explicitly, distinguishing a shortened trace display from truncated model input.
+2. Record concise notes with exact section/page/object locations; on follow-ups, query the saved bundle instead of replaying the PDF or full history, revisiting source passages only for specific uncertainty or changed claims.
+3. Keep one accountable extraction owner per source version, sharing paths, identity, and locations with other specialists (Lead takes the review and decisive refs; independent reviewers open original evidence as needed). Docling structure-aware chunking or ordinary local search suffices without building embeddings or a vector service; treat token limits as transport bounds rather than scientific boundaries.
+4. Visually verify consequential figures, tables, equations, algorithms, multi-column reading order, units, signs, subscripts, headers, legends, and footnotes against rendered PDF pages using an image-capable viewer (saved images alone are not visual inspection). Derive physical PDF pages from JSON provenance separately from printed labels (Markdown line numbers are navigation aids, not PDF citations; text proximity never proves figure/table association). Keep unresolved extraction ambiguities scoped to the affected claim—clean conversion proves neither full reading nor scientific correctness.
 
 ## Return
 
-Return the bundle location, source/version, conversion status, reading coverage, decisive evidence locations, and unresolved extraction gaps. Keep acknowledgments and diagnostic output short; deliver the substantive scientific review through its requested route.
-
-PDF conversion/rendering are reading aids. This skill does not authorize cloning paper implementations, writing benchmark code, running experiments, or changing agent/squad configuration. Preserve any explicit human execution authorization separately. Report token savings only when measured on comparable reviews with the same coverage.
+Return bundle location, source/version, conversion status, reading coverage, decisive evidence locations, and extraction gaps, keeping diagnostics short and delivering scientific review via its assigned route. PDF conversion/rendering are reading aids only: this skill authorizes no implementation cloning, benchmark coding, experiment runs, or agent/squad config changes; preserve any explicit human execution authorization separately, and report token savings only when measured on comparable reviews with equal coverage.

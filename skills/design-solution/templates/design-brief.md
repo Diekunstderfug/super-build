@@ -1,6 +1,6 @@
 # Architecture and MVP design brief
 
-Use for substantial design and implementation handoff. Extend an existing canonical record and link inspected, valid sections rather than recreating documents. A tiny corrective change can retain its existing requirements/design and record only the local decision and affected verification. The caller owns workflow progression and required approvals.
+Use for substantial design and implementation handoff. Extend an existing canonical record and link inspected valid sections rather than recreating documents; tiny corrective changes can retain existing requirements/design and record only the local decision and affected checks. The caller owns workflow progression and approvals.
 
 ## Decision summary
 
@@ -18,7 +18,7 @@ Use for substantial design and implementation handoff. Extend an existing canoni
 
 ## Architecture and behavior
 
-Show the system boundary and a representative flow, using a diagram or concrete prose model. Include how failure and recovery traverse the same boundaries.
+Show the system boundary and a representative flow (diagram or concrete prose model), including failure and recovery across those boundaries. Explain behavior and state ownership, not merely file lists or tech stacks.
 
 | Component or module | Responsibility and state/data owner | Inputs, outputs and dependencies | Invariant enforced here |
 | --- | --- | --- | --- |
@@ -26,7 +26,7 @@ Show the system boundary and a representative flow, using a diagram or concrete 
 | Critical interface / state transition | Accepted input and meaning | Success and failure behavior | Compatibility / recovery | Verification route |
 | --- | --- | --- | --- | --- |
 
-Record relevant identity, units, supported numerical/workload range, ordering, timeout/retry behavior, access rules and migration needs. Distinguish decisions established now from proposed details. Architecture should explain behavior and ownership, not only list files or technology names.
+Record identity, units, numerical/workload bounds, ordering, timeout/retry, access rules, and migration needs, separating established decisions from proposals.
 
 ## Alternatives and tradeoffs
 
@@ -42,14 +42,14 @@ Record relevant identity, units, supported numerical/workload range, ordering, t
 | Increment | Demonstrable user/system outcome and scope | Prerequisites / decisions | Verification and exit evidence | Owner and next decision |
 | --- | --- | --- | --- | --- |
 
-Separate a feasibility spike from an MVP that provides usable end-to-end behavior. Include meaningful failure behavior in the first slice. Keep later increments conditional where evidence may redirect the work. A milestone must describe what can be demonstrated and accepted; “write code” or “add tests” alone is not an outcome.
+Separate a feasibility spike from a usable end-to-end MVP (with meaningful failure behavior); keep later increments conditional. Milestones describe demonstrable outcomes, not `"write code"` or `"add tests"`.
 
 ## Validation and phase gates
 
 | Named scope / transition | Criteria and evidence needed | Evidence already inspected | Gap or blocker | Decision owner / status |
 | --- | --- | --- | --- | --- |
 
-Cover the caller's applicable transitions: requirements/design readiness, implemented behavior, and the intended operating readiness. Reuse valid evidence. Distinguish review of a design, planned checks, executed checks, independent verification and release authorization. For a performance/accuracy claim, record baseline, workload, measurement boundary, threshold status and comparison method.
+Cover applicable transitions (requirements/design readiness, implemented behavior, operating readiness), reusing valid evidence and keeping design review, planned checks, executed checks, independent verification, and release authority distinct. For performance/accuracy claims, record baseline, workload, measurement boundary, threshold status, and comparison method.
 
 ## Ready-for-implementation assessment
 
@@ -63,6 +63,4 @@ Cover the caller's applicable transitions: requirements/design readiness, implem
 
 - Canonical artifact and evidence links; superseded revision references:
 - Current phase, accepted outcomes, unresolved decisions/findings, and next accountable action:
-- Chat summary: proposed behavior and architecture, decisive tradeoff, next demonstration, gate status, remaining decision; include a compact table or visual when useful:
-
-Keep one current entry for readers. Link detailed evidence and versioned history; routine full-file uploads or repeated inventories do not improve the decision. Put decisive tradeoffs in a compact chat table and attach a focused diagram or evidence extract only when it makes the design easier to inspect or reuse.
+- Chat summary (proposed behavior/architecture, decisive tradeoff, next demo, gate status, remaining decision, compact table/visual):

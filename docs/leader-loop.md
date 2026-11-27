@@ -2,7 +2,7 @@
 
 The leader makes an evidence-based coordination decision each time it is invoked. It reads current state and requested outputs, checks the current phase/gate, selects the next needed action, delegates once, and stops. A worker's result gives the next invocation new evidence. Routine dispatch decisions can be short; the final synthesis must explain the work and its outcome substantively. The leader does not stay running to poll workers, implement the fix, or repeat the reviewer's technical review.
 
-This applies to coordinated work under a selected squad. The generic Lead prompt supplies coordination competence; the selected squad supplies the actual loop. Open research, engineering design, analytics to engineering, software delivery, and mixed research/engineering share the dispatch mechanics but have different transitions and stopping points. A direct specialist request has no mandatory Lead stage. Product Manager can provide an explanation on demand; membership does not require that extra handoff.
+This applies to coordinated work under a selected squad. The generic Lead prompt supplies coordination competence; the selected squad supplies the actual loop. Open research, engineering design, analytics to engineering, software delivery, RSI iteration, and mixed research/engineering share the dispatch mechanics but have different transitions and stopping points. A direct specialist request has no mandatory Lead stage. Product Manager can provide an explanation on demand; membership does not require that extra handoff.
 
 Multica supplies the squad execution protocol. The checks below are the starter's decision policy. They are not a new scheduler, database, or mechanically enforced retry counter. See the [Multica setup](../integrations/multica/README.md) for runtime configuration and callback details.
 
@@ -29,7 +29,7 @@ Proceed within the user's authorized inquiry. Ask for steering only when a mater
 1. Read the original requested deliverables and output depth, current phase/gate record, changed result, candidate identity, and relevant AC/BR/OP/FINDING entries. Inspect active equivalent work before dispatching. For substantial engineering, check PRD, architecture and MVP-roadmap readiness; missing inputs are work to complete, not permission to jump to implementation.
 2. If work is already active or this result has already been handled, do not start another run or post a repetitive comment. Still record the runtime-required evaluation, including the reason no action is needed.
 3. Check whether the next action is within scope, authority, and remaining budget. Resolve only the missing consequential decision.
-4. Select one next owner for each independently ready output. Send exact inputs, candidate/criteria, relevant terminology definitions, required output depth/structure, working directory, expected evidence, applicable stop condition, and one return route. Require a substantive chat-ready result with useful evidence highlights and exact canonical links; request focused visual or data/code evidence attachments when they improve inspection or reuse, not routine whole-file copies. Workers do not receive the squad policy automatically. Parallelize only when ownership and integration are clear.
+4. Select one next owner for each independently ready output. Use terse 2–4 line delta delegation (criteria IDs, exact target/candidate path, budget/stop condition, and one return route) rather than restating full issue context. Require a substantive chat-ready result citing inline workspace code paths (never clickable `file://` links) with `--attachment` or fenced `mermaid`/`html` visuals where useful. Workers do not receive the squad policy automatically. Parallelize only when ownership and integration are clear.
 5. Save the intended transition and active assignment in the authoritative record. Dispatch through one supported route, record the runtime's required evaluation, and stop. On return, reconcile the actual run/candidate before advancing. If dispatch outcome is ambiguous, inspect runs rather than retrying blindly.
 
 An active-run check is advisory, not a lock. A missing return is a blocker to investigate; it is not proof that a worker finished or permission to launch a duplicate. Concurrent leader invocations and durable state must be checked in the workspace pilot.
@@ -39,14 +39,8 @@ An active-run check is advisory, not a lock. A missing return is a blocker to in
 For a repair, the Lead could send this assignment, replacing the bracketed references with accessible evidence:
 
 ```text
-Software Engineer: repair the title-rendering defect in candidate v1 [revision link].
-For this task AC means acceptance criterion; FINDING means an observed review
-defect. AC-2 requires titles to render as plain text. FINDING-1 records that
-v1 renders title markup as active HTML [review evidence and reproduction].
-Preserve other accepted behavior. Return a changed candidate, focused checks,
-and remaining limitations in [actual return issue]. This is repair attempt 1;
-the squad stops the same approach after two unsuccessful verified repairs.
-Do not claim independent approval; return the candidate for the assigned review.
+@Software Engineer: fix FINDING-1 (`AC-2` plain-text title) on candidate `v1` in `src/titles.py:42`.
+Repair attempt 1/2: preserve existing passing behavior, return updated checks/limits in child [SUB-01], then route to `@Test & Code Review Engineer` (no self-PASS).
 ```
 
 The specialist can act from that assignment without knowing the squad's entire vocabulary or pipeline. The Lead keeps the counter and routes the returned candidate to verification. An exploratory assignment instead carries a learning question, sources, resource boundary, and useful checkpoint; it need not include ACs, findings, or a repair counter.
@@ -66,7 +60,7 @@ Large work uses one child per independently verifiable outcome, with stable MVP/
 | Systems Engineer supplied a design proposal | Assess the implementation-readiness boundary and route only required consequential design review. A design pass does not establish that code exists or release evidence is complete. |
 | Product Manager supplied a requested explanation | Return the source-grounded explanation to its audience. Do not turn the explanation into a second technical approval or dispatch chain. |
 | Author supplied a reviewable candidate | Send that candidate and relevant criteria to the independent Test & Code Review Engineer. The author does not approve its own work. |
-| Reviewer PASS | Record the exact review scope and candidate, then reconcile every required output and gate. Advance only the transition that evidence supports. A correction PASS cannot complete missing benchmarking, accept an unknown performance target, or authorize deployment. |
+| Reviewer PASS | Record the exact review scope and candidate, then reconcile every required output and gate. Advance only the transition that evidence supports: on explicitly authorized dev/integration branches, authorize Software Engineer to land directly via Git (clean merge/push + rollback recorded; MR only on branch protection or explicit request). A correction PASS cannot complete missing benchmarking, accept an unknown performance target, or authorize `main`/`master`/production deployment. |
 | Reviewer FAIL | Keep consolidated blocking FINDINGs. Return only affected work to its owner with closure conditions; preserve unrelated valid evidence. |
 | Reviewer BLOCKED | Record the missing input, access, environment, or qualified judgment, its owner, and resumption condition. Resume when that condition changes. Do not spend repair attempts on absent infrastructure or repeatedly poll. |
 | Two unsuccessful repair rounds on the same problem | Report evidence, blocker, and the smallest next decision. Stop the same approach. A materially different approach is possible within existing scope and remaining budget; repeating the same approach requires user steering. |

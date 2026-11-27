@@ -1,6 +1,6 @@
 # Delivery record
 
-Extend the authoritative local project artifact or caller-selected record. Keep existing source links and IDs; inspected valid requirements and designs can satisfy sections below. A tiny corrective change can use the existing issue plus its regression evidence. Substantial work needs explicit requirements, design, milestone and acceptance coverage; mark an inapplicable section with its reason.
+Extend the authoritative local project artifact or caller-selected record, keeping existing source links and IDs. A tiny corrective fix needs only the existing issue plus regression evidence; mark genuinely inapplicable sections with a reason.
 
 ## Outcome and context
 
@@ -51,10 +51,10 @@ Extend the authoritative local project artifact or caller-selected record. Keep 
 - Total repair-cycle allowance, consumed cycles and remaining cycles (separate from failed repairs of the same finding):
 - Review scope completed; unchecked areas, reason and resumption condition:
 - Remaining risks and consequential contract decisions:
+- Landed SHA & target branch (or MR fallback reason/link):
+- Rollback command (`git revert <sha>`, or `git revert -m 1 <merge-sha>` for merge commits):
 - Next action or decision:
-- Readiness judgment: candidate + target + reviewer/decision owner + evidence links:
+- Readiness judgment: candidate + target + reviewer/decision owner + evidence:
 - Current artifact index and revision delta; superseded evidence retained by reference:
 
-Use this as the current human-readable record in the development issue or its linked accessible artifact; do not create a duplicate ledger. Classify demonstrated defects, suspicions requiring investigation, evidence gaps, conflicting expectations and optional improvements separately. Preserve prior candidate evidence by link, and return only changed evidence and decisions at each handoff. At the assigned total-cycle boundary, report unresolved defects and a concrete next decision without claiming acceptance or silently extending the allowance.
-
-Keep workflow status with the owner assigned by the caller. Do not advance a parent phase or issue solely because this implementation/review step finished, and do not treat unspecified quality targets as accepted. Link the current record and explain decisive results in the chat. Add a focused code/data excerpt, summary table, or visual when it makes the evidence easier to assess; do not attach a full log or report instead of the explanation.
+Use this as the single current record: classify demonstrated defects, suspicions requiring investigation, evidence gaps, conflicting expectations, and optional improvements separately; preserve prior candidate evidence by link; return only changed evidence/decisions; keep workflow status with its assigned owner (never advance a parent phase or issue solely because this step finished, or treat unspecified quality targets as accepted); reference workspace paths as inline code and deliver artifacts via platform attachments rather than `file://` links, explaining decisive results inline rather than substituting whole-file attachments.

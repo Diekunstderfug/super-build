@@ -26,7 +26,7 @@ python3 -B scripts/setup.py --config setup.local.toml --apply
 python3 -B scripts/setup.py --config setup.local.toml --doctor
 ```
 
-Plan inspects all selected targets before installation. Apply installs pinned tools and parsers under `.multica/tools`, runs disposable known-success/failure fixtures, installs optional native skills, then configures nine agents, twelve skills and the selected squads. Shared unchanged objects are reused. Doctor checks the host environment and reads back configured instructions, bindings and rosters without launching agents. Its local bundle regeneration is not a workspace mutation. The new Docling extraction skill does not add Docling or its model assets to the pinned research pack; provision those separately in the executing runtime when selecting that extraction path.
+Plan inspects all selected targets before installation. Apply installs pinned tools and parsers under `.multica/tools`, runs disposable known-success/failure fixtures, installs optional native skills, then configures nine agents, thirteen skills and the selected squads. Shared unchanged objects are reused. Doctor checks the host environment and reads back configured instructions, bindings and rosters without launching agents. Its local bundle regeneration is not a workspace mutation. The new Docling extraction skill does not add Docling or its model assets to the pinned research pack; provision those separately in the executing runtime when selecting that extraction path.
 
 Apply records progress under `.multica/setup`. Installation is not atomic. If interrupted, inspect the journal and workspace; set `update_existing=true` for an intentional refresh/recovery and rerun the plan. Existing identical objects become no-ops. Changed managed instructions/bindings and rosters are replaced in update mode; models/access settings and human squad members are preserved. Changed managed configuration is snapshotted in the private setup journal directory before updates. Changed native skill directories are moved to `.multica/setup/native-backups`, outside the skill discovery directories. Do not use update mode against active production work as a substitute for an explicit migration plan.
 
@@ -34,9 +34,15 @@ The tools live in their own virtual environment and include Crapper, Dryer, Muta
 
 For a remote execution host, run this checkout's host bootstrap there, using the same service account and a runtime-accessible path. `--host-only` performs no Multica operations. This release does not remotely install packages through a runtime ID, and the unified setup refuses to claim readiness for runtimes not declared local.
 
+To refresh or inspect remote workspace agents, skills, and squads from another machine without provisioning local host tools, copying native skills, or injecting local tool paths into agent instructions, use `--remote-only` (setting `preserve_existing_runtimes = true` alongside `[runtime_map]` overrides requires `update_existing = true` for `--plan`/`--apply`, while `--remote-only --doctor` runs read-only):
+
 ```bash
 python3 -B scripts/setup.py --config setup.local.toml --host-only --plan
 python3 -B scripts/setup.py --config setup.local.toml --host-only --apply
+
+python3 -B scripts/setup.py --config setup.local.toml --remote-only --plan
+python3 -B scripts/setup.py --config setup.local.toml --remote-only --apply
+python3 -B scripts/setup.py --config setup.local.toml --remote-only --doctor
 ```
 
 To configure workspace objects alone, the lower-level installer remains available. It does not install tool backends or inject the unified setup's absolute tool paths:

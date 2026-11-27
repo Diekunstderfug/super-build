@@ -1,8 +1,8 @@
 # Install or refresh Multica configuration
 
-For the complete host/toolkit installation and fresh-workspace test suite, follow [Set up and test a fresh workspace](new-workspace-pilot.md). The [version 2 workflow](workflow-and-roles-v2.md) defines the nine roles and five squad routes.
+For the complete host/toolkit installation and fresh-workspace test suite, follow [Set up and test a fresh workspace](new-workspace-pilot.md). The [version 2 workflow](workflow-and-roles-v2.md) defines the nine roles and six squad routes.
 
-The lower-level installer configures nine reusable agents, twelve complete method archives, and one or all squad presets using an authenticated Multica CLI 0.7.1 or newer. It does not install host backends or start issues. Use the unified `scripts/setup.py` when preparing a new execution host. The `extract-paper-pdf` skill supplies Docling usage instructions; Docling itself is an optional execution dependency outside the current pinned research pack.
+The lower-level installer configures nine reusable agents, thirteen complete method archives, and one or all squad presets using an authenticated Multica CLI 0.7.1 or newer. It does not install host backends or start issues. Use the unified `scripts/setup.py` when preparing a new execution host. The `extract-paper-pdf` skill supplies Docling usage instructions; Docling itself is an optional execution dependency outside the current pinned research pack.
 
 ```bash
 multica workspace list --full-id
@@ -13,7 +13,9 @@ python3 -B scripts/install_multica.py --workspace-id WORKSPACE_UUID \
 
 Add `--apply` after checking the target and preview. A member UUID is not a runtime UUID. Add `--profile NAME` for a named CLI connection; the installer does not change the default workspace.
 
-Select `research-engineering`, `open-research`, `analytics-engineering`, `software-delivery`, or `engineering-design` for one preset. Use `--squad-name NAME` for one customized squad; it cannot be combined with `all`. Every preset uses the shared nine-role pool from [the registry](../scripts/catalog.py). Membership means availability, not mandatory dispatch.
+For heterogeneous runtimes across roles, pass repeatable `--runtime-map ROLE=RUNTIME_UUID` overrides (for example `--runtime-map software-engineer=CODEX_RUNTIME_UUID`). When refreshing an existing workspace that already routes different specialists to different runtimes, add `--preserve-existing-runtimes` alongside `--update-existing` or `--reuse-existing` so existing agents keep their current workspace `runtime_id` unless explicitly overridden via `--runtime-map`.
+
+Select `research-engineering`, `open-research`, `analytics-engineering`, `software-delivery`, `engineering-design`, or `rsi-loop` for one preset. Use `--squad-name NAME` for one customized squad; it cannot be combined with `all`. Every preset uses the shared nine-role pool from [the registry](../scripts/catalog.py). Membership means availability, not mandatory dispatch.
 
 | Preset | Default installed name |
 | --- | --- |
@@ -22,6 +24,7 @@ Select `research-engineering`, `open-research`, `analytics-engineering`, `softwa
 | `analytics-engineering` | Analytics Engineering Squad |
 | `software-delivery` | Software Delivery Squad |
 | `engineering-design` | Engineering Design Squad |
+| `rsi-loop` | RSI Iteration Squad |
 
 The installer matches squads by exact name. When upgrading an existing installation with older names, rename each existing squad to its matching default before running setup. This keeps its UUID and existing issue assignments:
 
@@ -37,7 +40,7 @@ For a deliberate refresh, include `--update-existing` in both preview and apply.
 
 Use `--reuse-existing` when adding a new squad from exactly compatible existing profiles without changing them. Additional agent skill bindings are preserved in reuse mode. Missing objects are created; incompatible objects or an existing target squad stop reuse. Do not use reuse as a migration of old profiles. Skill overwrite requires workspace ownership/permissions; `--overwrite-skills` is the explicit skill-only conflict option and cannot be combined with reuse.
 
-The all-profile operation preflights every selected squad before its first workspace write. Installation is not atomic: interrupted writes can leave objects present without a returned ID. Inspect all planned names before retrying; the script does not blindly retry creation or automatically roll back.
+The all-profile operation runs a single shared-pool preflight and shared skill/agent pass across all selected squads before creating or updating the squads. Idempotent read-only CLI queries (`list` / `get`) perform bounded transient retries, while workspace writes never retry automatically. Installation is not atomic: interrupted writes can leave objects present without a returned ID. Inspect all planned names before retrying; the script does not blindly retry creation or automatically roll back.
 
 ```bash
 multica --workspace-id WORKSPACE_UUID agent list --output json

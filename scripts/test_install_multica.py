@@ -70,6 +70,16 @@ elif a[:3] == ['squad','member','list']: out=next(x for x in d['squads'] if x['i
 elif a[:2] == ['squad','get']: out=next(x for x in d['squads'] if x['id']==a[2])
 else: sys.exit(6)
 if os.getenv('MALFORMED_LIST') and a[:2] == ['skill','list']: out={'next_cursor':'next','skills':out}
+if not write and os.getenv('FAKE_READ_LOG'):
+ rp=pathlib.Path(os.environ['FAKE_READ_LOG'])
+ rl=json.loads(rp.read_text()) if rp.exists() else {'reads':0,'read_calls':{},'read_fail_count':0}
+ rl['reads']+=1
+ key=' '.join(a[:3] if a[:3]==['agent','skills','list'] else a[:2])
+ rl['read_calls'][key]=rl['read_calls'].get(key,0)+1
+ fail_cmd=os.getenv('FAIL_READ_CMD')
+ if fail_cmd and key==fail_cmd and rl['read_fail_count']<int(os.getenv('FAIL_READ_TIMES','0')):
+  rl['read_fail_count']+=1; rp.write_text(json.dumps(rl)); sys.exit(2)
+ rp.write_text(json.dumps(rl))
 if os.getenv('TAMPER_SKILL') and a[:2] == ['skill','get']: out={**out,'content':'wrong'}
 if os.getenv('TAMPER_AGENT') and a[:2] == ['agent','get'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')): out={**out,'description':'wrong'}
 if os.getenv('TAMPER_SQUAD') and a[:2] == ['squad','get'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')): out={**out,'leader_id':'wrong'}
@@ -111,10 +121,10 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('read-back passed', result.stdout)
         db = self.state()
-        self.assertEqual((len(db['skills']), len(db['agents']), len(db['squads'])), (12, 9, 1))
+        self.assertEqual((len(db['skills']), len(db['agents']), len(db['squads'])), (13, 9, 1))
         self.assertEqual([agent['name'] for agent in db['agents']], ['Lead', 'Scout', 'Paper Reviewer', 'Analyst', 'Systems Engineer', 'Software Engineer', 'Test & Code Review Engineer', 'Verifier', 'Product Manager'])
         self.assertEqual(len(db['squads'][0]['members']), 8)
-        self.assertEqual(len(db['agents'][0]['skills']), 1)
+        self.assertEqual(len(db['agents'][0]['skills']), 2)
         self.assertTrue(all(s['content'] for s in db['skills']))
 
     def test_second_squad_reuses_pool_and_preserves_additional_bindings(self):
@@ -145,6 +155,7 @@ class InstallerTests(unittest.TestCase):
             'open-research': {'Scout', 'Paper Reviewer', 'Analyst', 'Verifier'},
             'analytics-engineering': {'Analyst', 'Software Engineer', 'Test & Code Review Engineer', 'Verifier', 'Systems Engineer'},
             'engineering-design': {'Product Manager', 'Systems Engineer', 'Verifier', 'Software Engineer', 'Test & Code Review Engineer'},
+            'rsi-loop': {'Analyst', 'Systems Engineer', 'Software Engineer', 'Test & Code Review Engineer', 'Verifier', 'Product Manager'},
         }
         first = self.run_installer('--apply')
         self.assertEqual(first.returncode, 0, first.stderr)
@@ -157,7 +168,7 @@ class InstallerTests(unittest.TestCase):
                 squad = db['squads'][-1]
                 self.assertEqual({m['member_id'] for m in squad['members']}, {ids[n] for n in names})
                 self.assertEqual(squad['instructions'], (ROOT / f'build/multica/squads/{profile}.md').read_text())
-                self.assertEqual((len(db['agents']), len(db['skills'])), (9, 12))
+                self.assertEqual((len(db['agents']), len(db['skills'])), (9, 13))
                 if profile == 'engineering-design':
                     self.assertEqual(squad['name'], 'Engineering Design Squad')
                     self.assertIn('Product Manager (optional dispatch)', result.stdout)
@@ -261,7 +272,7 @@ class InstallerTests(unittest.TestCase):
         result = self.run_installer('--update-existing', '--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
         first = self.state()
-        self.assertEqual((len(first['skills']), len(first['agents']), len(first['squads'])), (12, 9, 1))
+        self.assertEqual((len(first['skills']), len(first['agents']), len(first['squads'])), (13, 9, 1))
         self.assertEqual(first['skills'][0]['id'], before['skills'][0]['id'])
         self.assertEqual(first['agents'][0]['id'], before['agents'][0]['id'])
         result = self.run_installer('--update-existing', '--apply')
@@ -282,7 +293,7 @@ class InstallerTests(unittest.TestCase):
         for agent in legacy['agents']:
             agent['skills'] = [skill_id for skill_id in agent['skills'] if skill_id not in new_skill_ids]
         legacy['squads'][0]['members'] = [m for m in legacy['squads'][0]['members'] if m['member_id'] != pm_id]
-        self.assertEqual((len(legacy['agents']), len(legacy['skills'])), (8, 10))
+        self.assertEqual((len(legacy['agents']), len(legacy['skills'])), (8, 11))
 
         # Reuse cannot silently change an older prompt or add its new bindings.
         for defect in ('old-prompt', 'missing-new-bindings'):
@@ -302,7 +313,7 @@ class InstallerTests(unittest.TestCase):
         result = self.run_installer('--update-existing', '--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
         after = self.state()
-        self.assertEqual((len(after['agents']), len(after['skills']), len(after['squads'])), (9, 12, 1))
+        self.assertEqual((len(after['agents']), len(after['skills']), len(after['squads'])), (9, 13, 1))
         for kind in ('agents', 'skills', 'squads'):
             old_ids = {item['name']: item['id'] for item in legacy[kind]}
             new_ids = {item['name']: item['id'] for item in after[kind]}
@@ -391,7 +402,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('read-back passed', result.stdout)
         db = self.state()
-        self.assertEqual((len(db['skills']), len(db['agents']), len(db['squads'])), (12, 9, 1))
+        self.assertEqual((len(db['skills']), len(db['agents']), len(db['squads'])), (13, 9, 1))
         skill = next(x for x in db['skills'] if x['name'] == 'review-paper')
         self.assertEqual(skill['id'], 'existing')
         self.assertNotEqual(skill['content'], 'old')
@@ -441,7 +452,7 @@ class InstallerTests(unittest.TestCase):
         first = self.run_installer('--squad-profile', 'all', '--apply')
         self.assertEqual(first.returncode, 0, first.stderr)
         before = self.state()
-        self.assertEqual((len(before['agents']), len(before['skills']), len(before['squads'])), (9, 12, 5))
+        self.assertEqual((len(before['agents']), len(before['skills']), len(before['squads'])), (9, 13, 6))
         again = self.run_installer('--squad-profile', 'all', '--update-existing', '--apply')
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(self.state(), before)
@@ -473,6 +484,106 @@ class InstallerTests(unittest.TestCase):
         self.assertIn('contents differ', result.stderr)
         self.assertEqual(len(self.state()['skills']), 1)
         self.assertEqual(len(self.state()['agents']), 0)
+
+    def test_runtime_map_cli_assigns_per_role_runtimes_and_rejects_invalid(self):
+        self.db.write_text(json.dumps({
+            'skills': [], 'agents': [], 'squads': [],
+            'runtimes': [{'id': 'runtime-1', 'name': 'Local'}, {'id': 'runtime-2', 'name': 'Codex'}],
+            'writes': 0,
+        }))
+        preview = self.run_installer('--runtime-map', 'software-engineer=runtime-2', '--runtime-map', 'systems-engineer=runtime-2')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn('Runtime overrides: Systems Engineer=runtime-2, Software Engineer=runtime-2', preview.stdout)
+        self.assertEqual(self.state()['writes'], 0)
+
+        for bad_args in (
+            ('--runtime-map', 'unknown-role=runtime-2'),
+            ('--runtime-map', 'noequals'),
+            ('--runtime-map', 'lead='),
+            ('--runtime-map', 'lead=runtime-1', '--runtime-map', 'lead=runtime-2'),
+            ('--runtime-map', 'lead=missing-runtime'),
+        ):
+            with self.subTest(bad_args=bad_args):
+                bad = self.run_installer(*bad_args, '--apply')
+                self.assertNotEqual(bad.returncode, 0)
+                self.assertEqual(self.state()['writes'], 0)
+
+        result = self.run_installer('--runtime-map', 'software-engineer=runtime-2', '--runtime-map', 'systems-engineer=runtime-2', '--apply')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        by_name = {a['name']: a['runtime_id'] for a in self.state()['agents']}
+        self.assertEqual(by_name['Software Engineer'], 'runtime-2')
+        self.assertEqual(by_name['Systems Engineer'], 'runtime-2')
+        self.assertEqual(by_name['Lead'], 'runtime-1')
+
+    def test_preserve_existing_runtimes_keeps_heterogeneous_runtimes_on_update(self):
+        self.db.write_text(json.dumps({
+            'skills': [], 'agents': [], 'squads': [],
+            'runtimes': [{'id': 'runtime-1'}, {'id': 'runtime-2'}, {'id': 'runtime-3'}],
+            'writes': 0,
+        }))
+        first = self.run_installer('--runtime-map', 'software-engineer=runtime-2', '--runtime-map', 'systems-engineer=runtime-2', '--apply')
+        self.assertEqual(first.returncode, 0, first.stderr)
+        # Drop Scout to verify newly created missing agents still use --runtime-id.
+        db = self.state()
+        db['agents'] = [a for a in db['agents'] if a['name'] != 'Scout']
+        db['squads'][0]['members'] = [m for m in db['squads'][0]['members'] if m['member_id'] != 'agent-2']
+        self.db.write_text(json.dumps(db))
+
+        no_mode = self.run_installer('--preserve-existing-runtimes')
+        self.assertNotEqual(no_mode.returncode, 0)
+        self.assertIn('requires --update-existing or --reuse-existing', no_mode.stderr)
+
+        refreshed = self.run_installer(
+            '--update-existing', '--preserve-existing-runtimes',
+            '--runtime-map', 'systems-engineer=runtime-3', '--apply',
+        )
+        self.assertEqual(refreshed.returncode, 0, refreshed.stderr)
+        by_name = {a['name']: a['runtime_id'] for a in self.state()['agents']}
+        self.assertEqual(by_name['Lead'], 'runtime-1')
+        self.assertEqual(by_name['Scout'], 'runtime-1')
+        self.assertEqual(by_name['Software Engineer'], 'runtime-2')
+        self.assertEqual(by_name['Systems Engineer'], 'runtime-3')
+
+        # Unknown live runtime fails closed before any writes unless explicitly overridden.
+        broken = self.state()
+        next(a for a in broken['agents'] if a['name'] == 'Verifier')['runtime_id'] = 'retired-runtime'
+        self.db.write_text(json.dumps(broken))
+        writes_before = broken['writes']
+        fail_preserve = self.run_installer('--update-existing', '--preserve-existing-runtimes', '--apply')
+        self.assertNotEqual(fail_preserve.returncode, 0)
+        self.assertIn('Cannot preserve unknown or missing runtime ID for Verifier', fail_preserve.stderr)
+        self.assertEqual(self.state()['writes'], writes_before)
+
+    def test_read_only_transient_failure_retries_while_write_never_retries(self):
+        first = self.run_installer('--apply')
+        self.assertEqual(first.returncode, 0, first.stderr)
+        read_log = self.folder / 'read-retry.json'
+        ok = self.run_installer(
+            '--update-existing', '--apply',
+            FAKE_READ_LOG=str(read_log), FAIL_READ_CMD='agent skills list', FAIL_READ_TIMES='2',
+        )
+        self.assertEqual(ok.returncode, 0, ok.stderr)
+        self.assertEqual(json.loads(read_log.read_text())['read_fail_count'], 2)
+
+        read_log_exhausted = self.folder / 'read-exhausted.json'
+        fail_reads = self.run_installer(
+            '--update-existing', '--apply',
+            FAKE_READ_LOG=str(read_log_exhausted), FAIL_READ_CMD='agent skills list', FAIL_READ_TIMES='3',
+        )
+        self.assertNotEqual(fail_reads.returncode, 0)
+        self.assertEqual(json.loads(read_log_exhausted.read_text())['read_fail_count'], 3)
+
+    def test_all_profiles_uses_single_shared_pool_pass(self):
+        read_log = self.folder / 'all-reads.json'
+        result = self.run_installer('--squad-profile', 'all', '--apply', FAKE_READ_LOG=str(read_log))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        db = self.state()
+        self.assertEqual((len(db['agents']), len(db['skills']), len(db['squads'])), (9, 13, 6))
+        calls = json.loads(read_log.read_text())['read_calls']
+        self.assertEqual(calls.get('skill list', 0), 1)
+        self.assertEqual(calls.get('agent list', 0), 1)
+        self.assertEqual(calls.get('skill get', 0), 13)
+        self.assertEqual(calls.get('agent get', 0), 9)
 
 
 if __name__ == '__main__':

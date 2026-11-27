@@ -28,4 +28,4 @@ Learning; reframed questions; branches continued or set aside and why; whether d
 
 ## Synthesis and next decision
 
-Findings and evidence; alternative explanations; unresolved questions and limits; recommendation or deferral; next decision. The recommendation may favor further inquiry or no action. Reconcile requested outputs with delivered evidence, distinguishing proposed experiments from actual runs. Use this material to write a substantive inline discussion, not merely to announce that the ledger is complete.
+Findings and evidence; alternative explanations; unresolved questions and limits; recommendation or deferral; next decision (reconciling requested outputs with delivered evidence and keeping proposed experiments distinct from executed runs).

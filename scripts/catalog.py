@@ -1,11 +1,11 @@
 """Single registry for generated roles, skill bindings and squad membership."""
 
 SPECS = {
-    'lead': ('Lead', ['frame-problem'], 'Coordinates specialist work and human decisions'),
+    'lead': ('Lead', ['frame-problem', 'rsi-cycle'], 'Coordinates specialist work and human decisions'),
     'scout': ('Scout', ['investigate-question', 'frame-problem'], 'Explores questions and evidence'),
     'paper-reviewer': ('Paper Reviewer', ['review-paper', 'extract-paper-pdf', 'investigate-question'], 'Reviews papers and literature'),
-    'analyst': ('Analyst', ['analyze-data', 'run-experiment', 'frame-problem', 'ub-coding'], 'Owns analysis and measurement contracts'),
-    'systems-engineer': ('Systems Engineer', ['design-solution', 'frame-problem', 'ub-design'], 'Owns domain models, architecture and system contracts'),
+    'analyst': ('Analyst', ['analyze-data', 'run-experiment', 'frame-problem', 'ub-coding', 'rsi-cycle'], 'Owns analysis and measurement contracts'),
+    'systems-engineer': ('Systems Engineer', ['design-solution', 'frame-problem', 'ub-design', 'rsi-cycle'], 'Owns domain models, architecture and system contracts'),
     'software-engineer': ('Software Engineer', ['deliver-slice', 'run-experiment', 'ub-coding'], 'Implements authorized software and developer tests'),
     'test-code-review-engineer': ('Test & Code Review Engineer', ['deliver-slice', 'ub-review'], 'Independently reviews software and test effectiveness'),
     'verifier': ('Verifier', ['run-experiment', 'design-solution'], 'Independently assesses scientific, measurement and design evidence'),
@@ -37,7 +37,12 @@ SQUADS = {
         'members': ('systems-engineer', 'product-manager', 'verifier', 'software-engineer', 'test-code-review-engineer'),
         'optional_members': ('product-manager', 'software-engineer', 'test-code-review-engineer'),
     },
+    'rsi-loop': {
+        'name': 'RSI Iteration Squad',
+        'members': ('analyst', 'systems-engineer', 'software-engineer', 'test-code-review-engineer', 'verifier', 'product-manager'),
+        'optional_members': ('analyst', 'systems-engineer', 'verifier', 'product-manager'),
+    },
 }
 SKILLS = ('frame-problem', 'investigate-question', 'review-paper', 'extract-paper-pdf', 'analyze-data',
           'run-experiment', 'deliver-slice', 'explain-work', 'design-solution',
-          'ub-coding', 'ub-review', 'ub-design')
+          'ub-coding', 'ub-review', 'ub-design', 'rsi-cycle')

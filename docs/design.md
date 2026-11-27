@@ -12,7 +12,7 @@ Three worked journeys cover research → experiment → MVP, analytics → engin
 
 | Concept | Application here |
 | --- | --- |
-| Substantive, composable methods | Twelve skills with procedures, focused references, and useful working records; supporting depth is loaded when useful. |
+| Substantive, composable methods | Thirteen skills with procedures, focused references, and useful working records; supporting depth is loaded when useful. |
 | Clarification and shared terminology | Clarify consequential unknowns; keep project terms and units with project context. A clear task needs no compulsory interview. |
 | Small working increments and feedback loops | Build one observable slice; test behavior and measurement validity at meaningful boundaries. |
 | Source-based research and cheap prototypes | Inquiry can end in understanding. Experiments preserve scientific validity even when implementation is temporary. |
@@ -32,7 +32,7 @@ Efficiency means avoiding waste across the whole task, including incorrect frami
 
 The English [Multica Best Practices templates](https://github.com/it235/multica-best-practices) show the useful pattern: `software-development`, `software-development-reviewed`, and `bug-fix` reuse roles while changing the squad's sequence and review loop. Its software-development README explicitly puts routing in the squad and warns that copying the full workflow into each agent creates redundancy and contradictions. Its squad instructions define the artifact vocabulary and advancement rules.
 
-We adopt that separation, with five workflows: open research, engineering design, analytics to engineering, software delivery, and a mixed research/engineering squad. We do not copy every reference restriction: some reference agents still assume a Leader, embed IDs, or hardcode review rounds. Those assumptions would make standalone research and specialist calls unnecessarily dependent on a particular team.
+We adopt that separation, with six workflows: open research, engineering design, analytics to engineering, software delivery, RSI iteration, and a mixed research/engineering squad. We do not copy every reference restriction: some reference agents still assume a Leader, embed IDs, or hardcode review rounds. Those assumptions would make standalone research and specialist calls unnecessarily dependent on a particular team.
 
 | Configuration layer | Owns | Does not prescribe |
 | --- | --- | --- |

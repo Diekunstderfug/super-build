@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -47,7 +48,7 @@ class SetupTests(unittest.TestCase):
         with patch.object(setup.bootstrap_tools, 'install', return_value={'state': 'host-checked'}):
             self.invoke('--apply')
             before = json.loads(self.db.read_text())
-            self.assertEqual((len(before['agents']), len(before['skills']), len(before['squads'])), (9, 12, 2))
+            self.assertEqual((len(before['agents']), len(before['skills']), len(before['squads'])), (9, 13, 2))
             self.invoke('--apply')
             self.assertEqual(json.loads(self.db.read_text()), before)
         with patch.object(setup.bootstrap_tools, 'doctor', return_value={'state': 'host-checked'}):
@@ -85,8 +86,94 @@ class SetupTests(unittest.TestCase):
         backups = set(backup_root.glob('*/ub-coding/SKILL.md')) - before
         self.assertEqual(len(backups), 1)
         self.assertEqual(backups.pop().read_text(), 'custom instruction')
-        self.assertEqual(len(list(base.iterdir())), 12)
+        self.assertEqual(len(list(base.iterdir())), 13)
         self.assertIn('name: ub-coding', (base / 'ub-coding/SKILL.md').read_text())
+
+    def test_remote_only_skips_host_tools_native_skills_and_runtime_context(self):
+        self.db.write_text(json.dumps({
+            'skills': [], 'agents': [], 'squads': [],
+            'runtimes': [{'id': 'runtime-1'}, {'id': 'runtime-2'}, {'id': 'runtime-3'}],
+            'writes': 0,
+        }))
+        seed = subprocess.run(
+            [sys.executable, '-B', str(setup.Path(__file__).resolve().parent / 'install_multica.py'),
+             '--workspace-id', 'workspace-1', '--runtime-id', 'runtime-1', '--squad-profile', 'software-delivery',
+             '--runtime-map', 'software-engineer=runtime-2', '--runtime-map', 'systems-engineer=runtime-2', '--apply'],
+            cwd=setup.Path(__file__).resolve().parents[1], env=os.environ, text=True, capture_output=True,
+        )
+        self.assertEqual(seed.returncode, 0, seed.stderr)
+        native_dir = self.folder / 'native-skills'
+        (native_dir / 'ub-coding').mkdir(parents=True)
+        (native_dir / 'ub-coding/SKILL.md').write_text('custom untouched')
+        self.config_file.write_text(
+            '[multica]\nworkspace_id="workspace-1"\nruntime_id="runtime-1"\n'
+            'squad_profiles=["software-delivery","rsi-loop"]\nupdate_existing=true\n'
+            'preserve_existing_runtimes=true\n'
+            '[runtime_map]\nsystems-engineer="runtime-3"\n'
+            f'[host]\nlocal_runtime_ids=[]\nresearch=false\ntool_root="{self.folder / "tools"}"\n'
+            f'[native]\nskill_directories=["{native_dir}"]\n'
+        )
+        with patch.object(setup.bootstrap_tools, 'install') as host_install, \
+             patch.object(setup.bootstrap_tools, 'doctor') as host_doctor:
+            self.invoke('--remote-only', '--plan')
+            self.invoke('--remote-only', '--apply')
+            self.invoke('--remote-only', '--doctor')
+            host_install.assert_not_called()
+            host_doctor.assert_not_called()
+        db = json.loads(self.db.read_text())
+        self.assertEqual(len(db['squads']), 2)
+        self.assertEqual((native_dir / 'ub-coding/SKILL.md').read_text(), 'custom untouched')
+        by_name = {a['name']: a for a in db['agents']}
+        self.assertEqual(by_name['Lead']['runtime_id'], 'runtime-1')
+        self.assertEqual(by_name['Software Engineer']['runtime_id'], 'runtime-2')
+        self.assertEqual(by_name['Systems Engineer']['runtime_id'], 'runtime-3')
+        self.assertTrue(all('Runtime tools provisioned' not in a['instructions'] for a in db['agents']))
+        self.assertTrue(list((setup.ROOT / '.multica/setup').glob('*.before.json')))
+
+    def test_remote_only_and_host_only_cannot_combine(self):
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            self.invoke('--remote-only', '--host-only', '--plan')
+
+    def test_preserve_existing_runtimes_requires_remote_only(self):
+        self.config_file.write_text(
+            '[multica]\nworkspace_id="workspace-1"\nruntime_id="runtime-1"\n'
+            'squad_profiles=["software-delivery"]\nupdate_existing=true\npreserve_existing_runtimes=true\n'
+            f'[host]\nlocal_runtime_ids=["runtime-1"]\nresearch=false\ntool_root="{self.folder / "tools"}"\n'
+        )
+        with self.assertRaisesRegex(ValueError, '--remote-only'):
+            self.invoke('--plan')
+        self.assertFalse(self.db.exists())
+
+    def test_remote_only_doctor_preserves_runtimes_with_update_existing_false_and_stripped_ids(self):
+        self.db.write_text(json.dumps({
+            'skills': [], 'agents': [], 'squads': [],
+            'runtimes': [{'id': 'runtime-1'}, {'id': 'runtime-2'}, {'id': 'runtime-3'}],
+            'writes': 0,
+        }))
+        seed = subprocess.run(
+            [sys.executable, '-B', str(setup.Path(__file__).resolve().parent / 'install_multica.py'),
+             '--workspace-id', 'workspace-1', '--runtime-id', 'runtime-1', '--squad-profile', 'software-delivery',
+             '--runtime-map', 'software-engineer=runtime-2', '--runtime-map', 'systems-engineer=runtime-2', '--apply'],
+            cwd=setup.Path(__file__).resolve().parents[1], env=os.environ, text=True, capture_output=True,
+        )
+        self.assertEqual(seed.returncode, 0, seed.stderr)
+        self.config_file.write_text(
+            '[multica]\nworkspace_id="workspace-1"\nruntime_id=" runtime-1 "\n'
+            'squad_profiles=["software-delivery"]\nupdate_existing=true\n'
+            'preserve_existing_runtimes=true\n'
+            '[runtime_map]\nsystems-engineer=" runtime-3 "\n'
+            f'[host]\nlocal_runtime_ids=[]\nresearch=false\ntool_root="{self.folder / "tools"}"\n'
+        )
+        self.invoke('--remote-only', '--apply')
+        # Now switch to update_existing=false and confirm read-only --doctor still succeeds.
+        self.config_file.write_text(self.config_file.read_text().replace('update_existing=true', 'update_existing=false'))
+        with patch.object(setup.bootstrap_tools, 'doctor') as host_doctor:
+            self.invoke('--remote-only', '--doctor')
+            host_doctor.assert_not_called()
+        by_name = {a['name']: a['runtime_id'] for a in json.loads(self.db.read_text())['agents']}
+        self.assertEqual(by_name['Lead'], 'runtime-1')
+        self.assertEqual(by_name['Software Engineer'], 'runtime-2')
+        self.assertEqual(by_name['Systems Engineer'], 'runtime-3')
 
 
 if __name__ == '__main__':

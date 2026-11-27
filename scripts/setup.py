@@ -47,6 +47,7 @@ def config(path):
                               profile=multica.get('profile'), squad_name=None, squad_profile=profiles[0],
                               update_existing=multica.get('update_existing', False), reuse_existing=False,
                               overwrite_skills=False, apply=False, runtime_map=overrides,
+                              preserve_existing_runtimes=bool(multica.get('preserve_existing_runtimes', False)),
                               runtime_context={runtime: context for runtime in ids})
     return data, args, profiles, root, research
 
@@ -92,12 +93,20 @@ def verify_workspace(args, profiles):
         install_multica.verify_skill(args, name, ids[name], manifest)
     agent_items = install_multica.collection(install_multica.cli(args, ['agent', 'list', '--include-archived']), 'agents')
     agents = install_multica.matching_objects(agent_items, [v[0] for v in SPECS.values()], 'Agent')
+    work_args = copy.copy(args)
+    work_args.runtime_id = args.runtime_id.strip()
+    work_args.runtime_map = install_multica.parse_runtime_map(args.runtime_map)
+    if getattr(args, 'preserve_existing_runtimes', False):
+        runtimes = install_multica.collection(install_multica.cli(args, ['runtime', 'list']), 'runtimes')
+        valid_ids = {install_multica.id_value(item) for item in runtimes}
+        work_args.reuse_existing = True
+        work_args.runtime_map = install_multica.resolve_runtimes(work_args, agents, valid_ids)
     role_ids = {}
     for role, (name, _, _) in SPECS.items():
         if name.casefold() not in agents:
             raise ValueError(f'Missing role: {name}')
         role_ids[role] = install_multica.id_value(agents[name.casefold()])
-        install_multica.verify_agent(args, role, role_ids[role], ids, check_description=True)
+        install_multica.verify_agent(work_args, role, role_ids[role], ids, check_description=True)
     squad_items = install_multica.collection(install_multica.cli(args, ['squad', 'list']), 'squads')
     squads = install_multica.matching_objects(squad_items, [SQUADS[p]['name'] for p in profiles], 'Squad')
     for profile in profiles:
@@ -149,17 +158,29 @@ def main():
     mode.add_argument('--plan', action='store_true')
     mode.add_argument('--apply', action='store_true')
     mode.add_argument('--doctor', action='store_true')
-    parser.add_argument('--host-only', action='store_true', help='Provision/check only this host, without contacting Multica')
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument('--host-only', action='store_true', help='Provision/check only this host, without contacting Multica')
+    scope.add_argument('--remote-only', action='store_true', help='Configure/check only Multica workspace objects, without provisioning this host or injecting host tool paths')
     options = parser.parse_args()
     data, args, profiles, tool_root, research = config(options.config)
-    native = native_plan(data)
+    if options.remote_only:
+        args.runtime_context = {}
+        native = []
+    else:
+        if args.preserve_existing_runtimes:
+            raise ValueError('preserve_existing_runtimes requires --remote-only so local host tool paths are not injected into remote runtimes')
+        native = native_plan(data)
     if not options.host_only:
         if not args.workspace_id or not args.runtime_id or 'REPLACE' in args.workspace_id + args.runtime_id:
             raise ValueError('Fill in the new workspace and runtime IDs in the configuration')
-        required = {install_multica.runtime_for(args, role) for role in SPECS}
-        if not required <= set(data.get('host', {}).get('local_runtime_ids', [])):
-            raise ValueError('Every selected runtime must be explicitly declared local to this host; bootstrap other hosts there')
+        if not options.remote_only:
+            required = {install_multica.runtime_for(args, role) for role in SPECS}
+            if not required <= set(data.get('host', {}).get('local_runtime_ids', [])):
+                raise ValueError('Every selected runtime must be explicitly declared local to this host; bootstrap other hosts there')
     if options.doctor:
+        if options.remote_only:
+            verify_workspace(args, profiles)
+            print(json.dumps({'remote_only': True, 'workspace': 'configuration-read-back-passed'}, indent=2)); return
         report = bootstrap_tools.doctor(bootstrap_tools.target(tool_root, research))
         for source, destination, _ in native:
             if not destination.is_dir() or files(source) != files(destination):
@@ -170,11 +191,9 @@ def main():
         print(json.dumps(report, indent=2)); return
     # Preview every selected workspace target before host or remote installation.
     if not options.host_only:
-        for profile in profiles:
-            args.squad_profile = profile
-            args.squad_name = None
-            install_multica.main(args)
-    print(json.dumps({'tools': str(bootstrap_tools.target(tool_root, research)), 'research_pack': research,
+        install_multica.sync_profiles(copy.copy(args), profiles)
+    print(json.dumps({'tools': None if options.remote_only else str(bootstrap_tools.target(tool_root, research)),
+                      'research_pack': research, 'remote_only': options.remote_only,
                       'native_skills': [{'target': str(p), 'action': a} for _, p, a in native],
                       'squads': profiles, 'apply': options.apply}, indent=2))
     if not options.apply:
@@ -194,27 +213,26 @@ def main():
                 snapshot = journal.with_suffix('.before.json')
                 snapshot_managed(args, profiles, snapshot)
                 record({'before_configuration': str(snapshot)})
-            report = bootstrap_tools.install(tool_root, research)
-            record({'host': report})
-            for source, destination, action in native:
-                if action == 'reuse':
-                    continue
-                destination.parent.mkdir(parents=True, exist_ok=True)
-                if action == 'replace':
-                    backup = state_dir / 'native-backups' / str(time.time_ns()) / destination.name
-                    backup.parent.mkdir(parents=True)
-                    shutil.move(str(destination), str(backup))
-                    record({'native_backup': str(backup)})
-                shutil.copytree(source, destination)
-                record({'native_skill': str(destination)})
+            if not options.remote_only:
+                report = bootstrap_tools.install(tool_root, research)
+                record({'host': report})
+                for source, destination, action in native:
+                    if action == 'reuse':
+                        continue
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    if action == 'replace':
+                        backup = state_dir / 'native-backups' / str(time.time_ns()) / destination.name
+                        backup.parent.mkdir(parents=True)
+                        shutil.move(str(destination), str(backup))
+                        record({'native_backup': str(backup)})
+                    shutil.copytree(source, destination)
+                    record({'native_skill': str(destination)})
             if not options.host_only:
-                for index, profile in enumerate(profiles):
-                    item = copy.copy(args)
-                    item.squad_name = None
-                    item.squad_profile = profile
-                    item.apply = True
-                    item.reuse_existing = bool(index and not item.update_existing)
-                    install_multica.main(item)
+                item = copy.copy(args)
+                item.squad_name = None
+                item.apply = True
+                install_multica.sync_profiles(item, profiles)
+                for profile in profiles:
                     record({'squad': profile, 'state': 'configuration-read-back-passed'})
                 verify_workspace(args, profiles)
             state['state'] = 'configured'

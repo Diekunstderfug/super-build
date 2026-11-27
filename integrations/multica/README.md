@@ -49,12 +49,12 @@ Import the relevant **whole** `skills/<name>/` folder through **Skills → New s
 
 | Profile | Methods |
 | --- | --- |
-| Lead | `frame-problem`; specialists own detailed execution methods. |
+| Lead | `frame-problem`, `rsi-cycle`; specialists own detailed execution methods. |
 | Scout | `investigate-question`, `frame-problem`. |
-| Paper Reviewer | `review-paper`; `investigate-question` for broader literature work; an available PDF handling capability as described below. |
-| Analyst | `analyze-data`, `run-experiment`; `frame-problem` for ambiguous analytical problems; `ub-coding` for maintained code. |
+| Paper Reviewer | `review-paper`, `extract-paper-pdf`; `investigate-question` for broader literature work. |
+| Analyst | `analyze-data`, `run-experiment`; `frame-problem` for ambiguous analytical problems; `ub-coding` for maintained code; `rsi-cycle` for signal-driven iteration. |
 | Product Manager | `frame-problem`, `explain-work`; product framing and optional source-grounded explanations. |
-| Systems Engineer | `design-solution`, `frame-problem`, `ub-design`. |
+| Systems Engineer | `design-solution`, `frame-problem`, `ub-design`, `rsi-cycle`. |
 | Software Engineer | `deliver-slice`, `run-experiment`, `ub-coding`. |
 | Test & Code Review Engineer | `deliver-slice`, `ub-review`. |
 | Verifier | `design-solution`, `run-experiment`; add `analyze-data` or `review-paper` for the domain being reviewed. Bind methods appropriate to actual review competence. |

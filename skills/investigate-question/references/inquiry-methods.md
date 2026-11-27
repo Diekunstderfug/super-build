@@ -2,20 +2,16 @@
 
 ## Search design
 
-Start with domain terms, synonyms, mechanisms, outcomes, and foundational sources. For a landscape, search relevant approach families and follow references backward and citations forward when available. For current tools, inspect official documentation and version details. Respect a supplied-corpus boundary and identify gaps needing outside evidence.
-
-Record query/source, date, inclusion rationale, versions, and inaccessible material. A narrative scan is not a systematic review: exhaustive coverage requires a suitable protocol, retrieval strategy, screening, and exclusion accounting. Do not imply that coverage from a few familiar sources is complete.
+Start with domain terms, synonyms, mechanisms, outcomes, and foundational sources; follow references backward and citations forward for landscapes, inspect official docs/versions for current tools, and respect supplied-corpus boundaries while flagging outside-evidence gaps. Record query/source, date, inclusion rationale, versions, and inaccessible material; a narrative scan is not a systematic review without a reproducible retrieval, screening, and exclusion protocol.
 
 ## Reading questions
 
-- What problem, population, or workload is actually addressed?
-- What mechanism changes relative to the closest relevant baseline?
+- What problem, population, or workload is actually addressed, and what mechanism changes relative to the closest baseline?
 - What assumptions, theorem conditions, implementation constraints, or data selection govern the claim?
-- What does each result measure? Is the improvement absolute, relative, aggregate, conditional, or derived?
-- Which negative cases, ablations, failure modes, and applicability limits are reported or missing?
-- Which claims are established by evidence, and which are interpretation or future work?
+- What does each result measure (absolute, relative, aggregate, conditional, derived), and which negative cases, ablations, failure modes, or limits are reported or missing?
+- Which claims rest on evidence vs interpretation or future work?
 
-Use page/section/figure/table locations. When sources disagree, test whether terminology, workload, metric, baseline, or version explains the disagreement before concluding one is wrong.
+Cite page/section/figure/table locations and test whether terminology, workload, metric, baseline, or version explains source disagreements before concluding one is wrong.
 
 ## Synthesis patterns
 
@@ -27,6 +23,4 @@ Use page/section/figure/table locations. When sources disagree, test whether ter
 | Recommend direction | Recommendation → conditions → supporting/contrary evidence → confidence → what would reverse it. |
 | Continue open study | Learning delta → revised concept map → live questions → next branches and resource implications. |
 
-Adapt the narrative to the current question. A continuing study benefits from a structured ledger; an explanation need not reproduce the ledger. Preserve why an idea was rejected to prevent repeating the same investigation later.
-
-The final synthesis must let a human inspect how the findings follow, what credible alternatives remain, what is unresolved, and what decision or investigation is justified next. Explain disagreements and evidence limits rather than ending with an annotated source list or a status notice. When empirical work was requested, report its executed evidence separately from published results and recommendations; unresolved execution belongs in the outstanding scope. Preserve useful open questions without manufacturing a product decision or treating every unexplored branch as a defect.
+Adapt structure to the question (record rejection reasons to avoid repeating dead ends). Let the human inspect how findings follow, remaining alternatives, unresolved limits, and justified next actions—preserving useful open questions without forcing product decisions or treating unexplored branches as defects.

@@ -7,52 +7,29 @@ description: Frame ambiguous research or engineering work and develop stakeholde
 
 ## Establish the working situation
 
-Understand what prompted the work, who experiences the problem, how they work today, and what a better outcome would enable. Inspect supplied evidence and existing behavior. A requested implementation is a candidate solution; investigate the need it serves. Internal operators, analysts, and maintainers are stakeholders too.
+Understand what prompted the work, who has the problem (internal operators, analysts, and maintainers are stakeholders too), their current workflow, and what a better outcome enables, inspecting supplied evidence and existing behavior. Treat a requested implementation as a candidate solution and investigate the underlying need. Use existing frames for accepted defects; for ambiguity, draw from [the method guide](references/design-methods.md) and capture evolving understanding in [the frame template](templates/problem-frame.md).
 
-For a clear accepted defect, inspect and use the existing frame. For ambiguity, select methods from [the method guide](references/design-methods.md). The [frame template](templates/problem-frame.md) captures developing understanding without pretending it is settled.
+Establish mode and authority:
+- **Mode choice**: If general tasks leave preference open, offer roadmap planning vs a quick MVP test (concrete first outcome + effort tradeoff); honor explicit choices. A **quick MVP** uses a compact brief (question, scope, assumptions, interfaces, checks, budget, stop point) and permits prototype code without a full product spec; durable changes, migrations, and consequential operating behavior require an appropriate requirements basis; tiny corrections inherit existing contracts. Reuse valid work and keep user requirements, provisional assumptions, and optional hardening distinct.
+- **Human checkpoints**: For unapproved consequential interpretations, return a reviewable scope/approach proposal (behavior, exclusions, alternatives, tech/reuse, effort) before developing dependent details. Planning mode, explanation requests, or technical reviews never approve agent-proposed product meanings; reuse prior real approvals without re-asking; ticket creation and implementation remain separate permissions.
 
-Establish the intended mode and deliverable. When a general task leaves the preference open, offer roadmap planning versus a quick MVP test with a concrete first outcome and effort tradeoff; honor an explicit choice. A selected quick MVP uses a compact question, scope, assumptions, interfaces, checks, budget and stop point. It can add prototype code without a full product specification. Durable system changes, migrations and consequential operating behavior need an appropriate requirements basis; a tiny correction can inherit an existing contract. Reuse valid work and label user requirements separately from provisional assumptions and optional hardening.
+## Explore and specify requirements
 
-Honor the caller's human decision checkpoints. For an unapproved consequential interpretation, prepare a reviewable scope/approach proposal with intended behavior, exclusions, alternatives, proposed technology or reuse and effort implications. Return it for the assigned human decision before developing dependent details. A selected planning mode, a request for more explanation or a technical review does not approve the agent's proposed product meaning. Reuse a real prior approval; do not ask again for decisions already settled. Ticket creation and implementation remain separate permissions.
+- Map actors, decisions, data flows, boundaries, dependencies, and failure consequences (intended vs observed); separate observations, assumptions, preferences, and explanations, challenging overloaded terms and testing competing frames (e.g., slow workflow = computation vs visibility vs queue policy vs manual reconciliation).
+- Use sources, walkthroughs, data exploration, authorized interviews, and informative probes; record contradictions and open questions without ever inventing stakeholder feedback. Discovery needs no fixed hypothesis, acceptance number, or solution—a better question or explanation map can finish it.
 
-## Explore the problem space
+When a build is intended, use [the requirements/PRD brief](templates/requirements-brief.md) for roadmap/durable delivery (or only needed compact-brief decisions for quick MVPs):
+- Stakeholders, current journey/problem evidence, proposed outcome, and non-goals.
+- Observable behavior, domain/data rules and units, success and failure/recovery paths, affected consumers, and compatibility/migration rules.
+- Operating target and measurable quality constraints with workload, boundary, units, and target status ("fast," "accurate," or "production grade" alone are not acceptance).
+- Acceptance checks plus source, status, and owner of each consequential requirement/open choice.
 
-- Map actors, decisions, data flows, boundaries, dependencies, and failure consequences. Identify intended versus observed behavior.
-- Separate observations, assumptions, stakeholder preferences, and explanations. Challenge overloaded terms and inspect counterexamples.
-- Investigate competing frames when they change the solution: a slow workflow might involve computation, poor visibility, queue policy, or repeated manual reconciliation.
-- Use relevant sources, task walkthroughs, data exploration, authorized interviews, and informative probes. Record contradictions and unanswered questions. Never invent stakeholder feedback.
+Inspect existing docs/code/evidence for currency and contradictions first ("PRD" in a title is not agreement; a concise existing issue suffices if decisions are present), preserving caller IDs and terminology without introducing a new numbering scheme. Classify unknowns by the next action they block: unanswered product choices may permit a labeled exploratory spike (question, scope, stop boundary) that never becomes an accepted requirement or release readiness. Resolve choices within authority, seek steering only outside it, and continue unaffected framing/analysis meanwhile.
 
-A fixed hypothesis, acceptance number, or solution is not required before discovery. A better question or map of competing explanations can be the useful output.
+## Compare options and converge
 
-## Turn understanding into usable requirements when a build is intended
+When comparison is productive, state a provisional frame covering status quo, process/ops changes, existing-system edits, and new approaches—generating genuinely distinct alternatives without straw options. Compare value, scientific support, stakeholder fit, compatibility, maintainability, observability, reversibility, operating risk, and cost; mark unknowns instead of inventing numeric scores, probe key distinguishing assumptions, and accept larger redesigns when local patches cannot meet operating requirements.
 
-Use the [requirements/PRD brief](templates/requirements-brief.md) for roadmap planning and durable engineering delivery. For a quick MVP test, apply only the decisions needed in its compact demonstration brief. Develop enough content for the user or next owner to assess the intended result:
+Report learning, credible paths, next useful inquiry, and resource implications at discovery checkpoints, seeking decisions only when scope, substantial resources, or authority change. Converge when evidence supports a decision—recording consequential decisions with real alternatives and revisit conditions in the project's existing format, then handing off requirements, behavior, constraints, tradeoffs, uncertainty, and verification (or concluding with synthesis and no build commitment; this method never auto-dispatches design/delivery).
 
-- Who needs the capability, the present journey and evidence of the problem, the proposed outcome, and meaningful non-goals.
-- Observable functional behavior, domain/data rules and relevant units, successful and failure/recovery scenarios, affected consumers, and compatibility or migration expectations.
-- The intended operating target and applicable quality constraints: for example accuracy, latency, capacity, reliability, data protection or maintainability. A metric needs its workload, measurement boundary, units and target status. “Fast,” “accurate,” or “production grade” alone does not establish acceptance.
-- Acceptance conditions and how they can be checked, together with the source and status of each consequential requirement. Distinguish an authorized decision from a proposed assumption, and identify the owner of unresolved choices.
-
-Inspect existing documents, code and evidence for currency, scope and contradictions before accepting them as the requirements basis. A document called “PRD” is not evidence that its choices were agreed; a concise existing issue can be sufficient if it contains the needed decisions. Preserve the caller's identifiers and terminology without introducing a new numbering scheme.
-
-Classify unknowns by the next action they affect. An unanswered product choice can permit a labeled exploratory spike with a question, scope and stopping boundary. It cannot silently become an accepted requirement or evidence of release readiness. Resolve decisions within delegated authority; seek steering only for consequential choices outside it. Useful framing and unaffected analysis can continue while a dependent implementation decision remains open.
-
-## Develop and compare options
-
-When there is enough understanding for a productive comparison, state a provisional frame. Consider the status quo, operational/process changes, changes to the existing system, and new technical approaches when relevant. Generate genuinely different alternatives; do not create straw options to justify a preferred design.
-
-Compare benefits, scientific support, stakeholder fit, compatibility, maintainability, observability, reversibility, operating risk, and resource costs. Mark unknowns rather than inventing numeric scores. Prototype or investigate the assumptions that distinguish credible options. A larger redesign is valid when a local patch cannot satisfy the operating requirements.
-
-## Checkpoint and choose the next mode
-
-At a useful discovery checkpoint, report changed understanding, credible possibilities, the next useful inquiry, and resource implications. Continue exploration or reframe within the authorized objective. Seek a decision when scope, significant resources, or authority changes—not for every new question.
-
-Converge when evidence supports a choice at the current level of consequence. Hand off the requirements basis, behavior, constraints, tradeoffs, uncertainty, and verification approach. Record a consequential decision with its real alternatives and revisit condition using the project's existing format. Exploration can end with synthesis without a build commitment. The caller or active squad determines whether the next action is design, another inquiry or completion; this method does not automatically dispatch it.
-
-Keep the current brief in one canonical local project artifact, or the authoritative record explicitly chosen by the caller. In the result comment explain the substantive outcome, key requirements or changed understanding, evidence, remaining decisions, and next accountable action, then link the exact record/version. Add a concise summary table, quote/code excerpt, or visual when it clarifies the problem or options. Attach a focused artifact when that format materially improves review or reuse; do not routinely upload a full brief or duplicate file instead of explaining it. If the recipient cannot access the local link, include the relevant content inline and attach only the smallest useful evidence item where supported.
-
-## Quality checks
-
-Can the reader distinguish need from proposed solution? Are assumptions and missing perspectives visible? Have credible alternatives been examined against the actual context? Does the next step address meaningful uncertainty or deliverable quality? Have you preserved disagreement instead of manufacturing consensus?
-
-Reframing, generating alternatives, and learning from valid negative results are discovery, not failed repairs. Honor the current task's budget and stopping conditions; this method does not introduce a squad or a repair counter.
+Maintain one canonical local project artifact (or caller-chosen record), posting a substantive chat explanation (outcome, key requirements/changed understanding, evidence, remaining decisions, next accountable action, exact record link, compact table/excerpt/visual, focused attachment only when useful—never upload whole briefs instead of explaining; include needed content inline + smallest accessible item if local links are inaccessible). Verify readers can separate need from solution, see preserved disagreement rather than manufactured consensus, and distinguish reframing/discovery/valid negative results from failed repairs—honoring task budgets without introducing a squad or repair counter.

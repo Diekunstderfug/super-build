@@ -1,6 +1,6 @@
 # Workflow and roles version 2
 
-This is the accepted workflow specification for the nine-role setup. It accompanies the executable registry in [catalog.py](../scripts/catalog.py), generated agent instructions and five squad policies. The [setup guide](new-workspace-pilot.md) describes installation and behavioral checks. Human checkpoints and budgets remain agent instructions; these scripts do not enforce a platform-wide scheduler or prevent a separately authorized tool from bypassing them.
+This is the accepted workflow specification for the nine-role setup. It accompanies the executable registry in [catalog.py](../scripts/catalog.py), generated agent instructions and six squad policies. The [setup guide](new-workspace-pilot.md) describes installation and behavioral checks. Human checkpoints and budgets remain agent instructions; these scripts do not enforce a platform-wide scheduler or prevent a separately authorized tool from bypassing them.
 
 | Role | Owns | Boundary |
 | --- | --- | --- |
@@ -21,8 +21,9 @@ Software correctness and scientific validity are different questions. A benchmar
 | Research and Engineering | Lead selects the relevant inquiry, design, experiment or delivery loop | All eight specialists are available; only needed roles run. |
 | Open Research | Lead → Scout/Paper Reviewer/Analyst as needed → consequential evidence review → research result | A new substantial harness uses an explicit software handoff. No automatic delivery programme. |
 | Analytics to Engineering | Analyst → decision about an intervention → authorized software → independent code review and separate claim verification | Systems Engineer for consequential interface/model changes. Valid negative analysis can finish the task. |
-| Software Delivery | Accepted slice → Software Engineer → Test & Code Review Engineer → result and applicable human checkpoint | Systems Engineer, PM and Verifier for distinct architecture, product or evidence questions. |
+| Software Delivery | Accepted slice → Software Engineer → Test & Code Review Engineer → verified direct dev/integration landing (MR only on branch protection/request) → result and applicable human checkpoint | Systems Engineer, PM and Verifier for distinct architecture, product or evidence questions. |
 | Engineering Design | Scope proposal → human direction → Systems Engineer design → qualified review → numbered roadmap proposal | PM for requirements; Software Engineer for feasibility; Test & Code Review Engineer for testability or authorized prototype code. |
+| RSI Iteration | Immutable Mandate (`off`/`observe`/`auto`) → silent inner loop (`rsi-cycle` + direct dev/integration landing + wakeup chaining) → Key-Node card + next-cycle proposal | Analyst, Systems Engineer, Verifier and PM on demand. |
 
 Lead first identifies the desired output and existing authority. For an ambiguous general task, offer roadmap planning versus a bounded quick MVP once. A clear review, explanation or correction retains its route. An explicit, sufficiently specified quick-MVP build request supplies execution authority without a redundant approval ceremony.
 
@@ -45,8 +46,9 @@ Count total implementation, review and repair effort against one remaining budge
 | `ub-coding` | Software Engineer; Analyst for maintained code | Meaningful behavior tests, small checked changes, root-cause repair and scoped refactoring. |
 | `ub-review` | Test & Code Review Engineer | Independent inspection and counterexamples; interpret actual quality evidence and report actionable closure checks. |
 | `ub-design` | Systems Engineer | Domain boundaries, explicit state ownership, idempotency where required and verifiable increments. |
+| `rsi-cycle` | Lead; Analyst; Systems Engineer | Key-Node autonomous RSI iteration under an Immutable Mandate (`off`/`observe`/`auto`), verified direct branch landing and anti-drift guardrails. |
 
-These methods are original adaptations with attribution to pinned upstream ub-mode. They do not grant Git-push, release, cleanup or scope-expansion authority. Quick-MVP quality covers its demonstration and correctness. Standard adds applicable coverage/complexity and duplication assessment. Rigorous adds targeted mutation and risk-specific integration/failure checks. Required unavailable checks are gaps; optional hardening stays optional.
+These `ub-*` methods are original adaptations with attribution to pinned upstream ub-mode; alongside `deliver-slice`, `ub-coding` and `ub-review` permit delegated post-`PASS` integration pushes onto an explicitly authorized dev or integration branch while granting no `main`/`master`/production release, cleanup or scope-expansion authority. Quick-MVP quality covers its demonstration and correctness. Standard adds applicable coverage/complexity and duplication assessment. Rigorous adds targeted mutation and risk-specific integration/failure checks. Required unavailable checks are gaps; optional hardening stays optional.
 
 Crapper, Dryer and Mutator are installed together in a pinned environment, including explicit parser provisioning. The research pack adds PDF extraction/rendering and numerical/plotting libraries. Project-specific testing/coverage, browser or image access, GPU libraries and robotics engines still need the appropriate project/runtime configuration. No Python wrapper measurement certifies an unsupported C/C++ or CUDA kernel.
 

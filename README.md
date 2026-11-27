@@ -1,6 +1,6 @@
 # Multica Engineer Practices
 
-A reusable **Multica multi-agent workflow starter** with **nine agent roles, five squad presets, and twelve method skills** for research, data analysis, system design, and software delivery.
+A reusable **Multica multi-agent workflow starter** with **nine agent roles, six squad presets, and thirteen method skills** for research, data analysis, system design, software delivery, and Key-Node autonomous RSI iteration.
 
 Give a clear task directly to a specialist, or use a squad when work needs coordination: **Lead chooses who works next, sends a focused brief, and evaluates what comes back.** Specialists contribute to a defined part of the task.
 
@@ -13,8 +13,8 @@ This repository provides reusable agent, skill, and squad configuration plus set
 | Question | Answer |
 | --- | --- |
 | What is it? | A Multica starter kit for coordinating AI agent work through individual specialists or reusable squads. |
-| What work does it cover? | Research and paper review, data analysis, engineering design, and software delivery. |
-| What is included? | Nine agent roles, five squad presets, twelve method skills, setup and validation tools, and worked examples. |
+| What work does it cover? | Research and paper review, data analysis, engineering design, software delivery, and Key-Node RSI iteration. |
+| What is included? | Nine agent roles, six squad presets, thirteen method skills, setup and validation tools, and worked examples. |
 | What do I need to run it? | An authenticated Multica CLI, a selected workspace, and a configured runtime. See [fresh-workspace setup](docs/new-workspace-pilot.md). |
 | How do I verify it? | Setup checks configuration; a live pilot is needed to verify actual agent routing and behavior. See [validation limits](VALIDATION.md). |
 
@@ -72,6 +72,7 @@ A preset chooses the available team and its coordination policy. Start with the 
 | [Engineering Design Squad](squads/engineering-design.md) · `engineering-design` | Systems Engineer and Verifier for behavior and design decisions; Product Manager and software specialists contribute when needed. |
 | [Analytics Engineering Squad](squads/analytics-engineering.md) · `analytics-engineering` | Analyst, Software Engineer, Test & Code Review Engineer, and Verifier for analysis and justified changes; Systems Engineer joins for consequential system choices. |
 | [Software Delivery Squad](squads/software-delivery.md) · `software-delivery` | Software Engineer and Test & Code Review Engineer for implementation and repairs; Systems Engineer, Product Manager, and Verifier join for distinct questions. |
+| [RSI Iteration Squad](squads/rsi-loop.md) · `rsi-loop` | Software Engineer and Test & Code Review Engineer for Key-Node autonomous iteration under an Immutable Mandate (`off`/`observe`/`auto`), with Analyst, Systems Engineer, Verifier, and Product Manager on demand. |
 | [Engineering Practice Squad](squads/research-engineering.md) · `research-engineering` (default) | All eight specialists available for work that crosses research, analysis, design, and delivery. |
 
 The same agent identities can serve several squads. Runtime access and permissions still apply. Open Research uses its own [coordination policy](squads/research-common.md); engineering squads use [shared engineering coordination](squads/common.md). See [Research → Design → Delivery](docs/research-design-delivery.md) for handoffs.
@@ -103,7 +104,7 @@ Official Multica references: [agent configuration](https://multica.ai/docs/agent
 
 Choose the requested outcome: a research answer, design proposal, bounded prototype, or accepted roadmap increment. A clear request carries its scope and authority. Substantial roadmap work follows the [working rules and human checkpoints](docs/workflow.md); a quick MVP uses the [compact brief](templates/quick-mvp.md). Implementation and review detail stay with the responsible task, and Lead returns the substantive result.
 
-The twelve [method skills](docs/skill-design.md) support the roles with procedures and working resources. Tools must be available in the worker's runtime; see [PDF capabilities](docs/pdf-capabilities.md) and [validation limits](VALIDATION.md). Generic pilot cases are authored public examples. Their presence, or a successful import, does not establish that managed runs have passed them.
+The thirteen [method skills](docs/skill-design.md) support the roles with procedures and working resources (`rsi-cycle` adds Key-Node autonomous RSI iteration and verified direct branch landing). Tools must be available in the worker's runtime; see [PDF capabilities](docs/pdf-capabilities.md) and [validation limits](VALIDATION.md). Generic pilot cases are authored public examples. Their presence, or a successful import, does not establish that managed runs have passed them.
 
 Worked examples: [research to experiment](examples/research-to-mvp.md), [analytics to engineering](examples/analytics-to-engineering.md), and [existing code to reliable delivery](examples/code-to-reliable-delivery.md).
 

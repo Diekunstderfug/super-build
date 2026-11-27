@@ -7,28 +7,22 @@ description: Explain research, analysis, technical design, or implemented work i
 
 ## Choose the explanation the reader needs
 
-Identify what the reader wants to understand or decide and what they already know. Use the request and available context; ask a focused question only when a missing distinction would materially change the explanation. A quick rundown should remain quick. When the reader says an explanation did not land, change the framing or example rather than repeating the same terms at greater length.
-
-Select the relevant parts of this method. Explaining a small change need not cover the project's entire strategy. A product-fit discussion may need stakeholder and evidence detail, while a technical walkthrough may need an interface example. For deeper walkthroughs or contrasting audience needs, use [explanation patterns](references/explanation-patterns.md).
+Identify what the reader wants to understand or decide and their baseline context; ask a focused question only when a missing distinction materially changes the explanation. Keep quick rundowns quick, and if an explanation did not land, change framing or example rather than repeating the same terms at greater length. Select only needed parts of this method—use [explanation patterns](references/explanation-patterns.md) for deeper walkthroughs or contrasting audiences.
 
 ## Establish what the artifacts support
 
-Inspect the source needed for the requested explanation: task, paper, data/result, design, code/diff, test output, or product brief. Preserve the candidate or source identity where it matters. If a document says what should happen and the code shows what currently happens, explain the difference.
-
-Distinguish proposed, implemented, inspected, tested, measured, and verified claims. Tests of local behavior do not establish adoption, production readiness, or business benefit. Cite the decisive source or artifact near the claim and identify material missing evidence. If implementation evidence is unavailable, explain the proposed design as a proposal; do not reconstruct a fictional implementation.
+Inspect the source backing the explanation (task, paper, data/result, design, code/diff, test output, or product brief), preserving candidate/source identity and surfacing any doc-vs-code discrepancies. Keep **proposed**, **implemented**, **inspected**, **tested**, **measured**, and **verified** claims distinct (local tests establish neither adoption, production readiness, nor business benefit). Cite decisive artifacts near each claim, flag missing evidence, and explain unbuilt designs as proposals without reconstructing fictional implementations.
 
 ## Connect purpose, mechanism, and fit
 
-Start with the useful outcome and the stakeholder situation it addresses. Follow one concrete case through the relevant behavior: input or trigger, important decisions or transformations, output, and consequence for the person or system using it. Define unfamiliar terms on first use and preserve established project vocabulary without imposing a new glossary.
+Open with the useful outcome and stakeholder situation, then trace one concrete case (trigger → decisions/transformations → output → consequence), defining unfamiliar terms on first use while preserving established project vocabulary. Explain why the design fits—its decisive tradeoff (separating recorded rationale from interpretation), relevant failure conditions/counterexamples, and clarifying diagrams or worked examples without decorative architecture sprawl.
 
-Explain why the design takes this shape, including the tradeoff that matters for the reader. Separate recorded rationale from your interpretation. Include a failure condition, limitation, or counterexample when it changes how the result should be understood. Use a diagram, comparison, or worked example when it makes the mechanism clearer; do not add decoration or unrelated architecture detail.
-
-Connect the work to an existing project outcome or decision only where that link is supported. Make the chain visible: capability changes behavior; changed behavior may improve an outcome; evidence is needed for each claimed improvement. Identify dependencies or operating assumptions. Do not turn a plausible benefit into established product fit, or treat every research result as a feature recommendation.
+Link work to project outcomes only along supported steps: capability changes behavior → changed behavior may improve an outcome → evidence must support each claim. Surface dependencies and operating assumptions without turning plausible benefits into established fit or research results into feature mandates.
 
 ## Explain interactively when useful
 
-For teaching, explain one coherent idea, work through an example, then offer a small application or invite the reader to explain it back. Feedback should target the specific misconception. Participation is optional; do not quiz the user before answering a simple question or claim that understanding has been demonstrated without a response. Follow-up questions can deepen or redirect the explanation without starting a course or mandatory loop.
+For teaching, explain one coherent idea, walk through an example, and offer a small application or teach-back prompt—targeting specific misconceptions. Keep participation optional: never quiz before answering a simple question, claim mastery without a response, or turn follow-ups into a course or mandatory loop.
 
 ## Finish at the requested depth
 
-Return an explanation the reader can use, with material uncertainty and the next decision only if one is needed. A short response, conversation, or annotated artifact may be enough. Create persistent notes or a formal deliverable only when the request or agreed workflow calls for it. This skill does not initiate implementation, dispatch agents, approve technical work, or add gates, terminology, or retry counters.
+Deliver a usable explanation with material uncertainty and a next decision only when needed. Persistent notes or formal deliverables require explicit workflow/request scope; this skill never initiates implementation, dispatches agents, approves technical work, or adds gates, terminology, or retry counters.

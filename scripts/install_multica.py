@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Preview or install this kit using an already authenticated Multica CLI.
 
-Select a squad workflow while keeping specialists reusable. Existing agents and
-skills can be reused after compatibility checks, or explicitly updated in place.
-Failed writes are not automatically rolled back; inspect partial objects before retrying.
+Select one or all squad workflows while keeping specialists reusable. Existing
+agents and skills can be reused after compatibility checks, or explicitly
+updated in place. Failed writes are not automatically rolled back; inspect
+partial objects before retrying.
 """
 import argparse
 import copy
@@ -11,6 +12,7 @@ import json
 import re
 import subprocess
 import sys
+import time
 import zipfile
 from pathlib import Path
 
@@ -22,9 +24,26 @@ BUNDLE = ROOT / 'build' / 'multica'
 from catalog import SPECS
 SKILLS = prepare.SKILLS
 
+READ_ONLY_COMMANDS = (
+    ('runtime', 'list'),
+    ('skill', 'list'),
+    ('skill', 'get'),
+    ('agent', 'list'),
+    ('agent', 'get'),
+    ('agent', 'skills', 'list'),
+    ('squad', 'list'),
+    ('squad', 'get'),
+    ('squad', 'member', 'list'),
+)
+READ_RETRY_DELAYS = (0.25, 0.75)
+
 
 class InstallError(Exception):
     pass
+
+
+def is_read_only(command):
+    return any(tuple(command[:len(prefix)]) == prefix for prefix in READ_ONLY_COMMANDS)
 
 
 def cli(args, command):
@@ -32,17 +51,25 @@ def cli(args, command):
     if args.profile:
         cmd += ['--profile', args.profile]
     cmd += ['--workspace-id', args.workspace_id] + command + ['--output', 'json']
-    try:
-        result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=120)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise InstallError(f"Cannot run Multica CLI for {' '.join(command[:2])}: {type(error).__name__}") from error
-    if result.returncode:
-        # CLI errors can contain account details or provider secrets. Do not print them.
-        raise InstallError(f"Multica command {' '.join(command[:2])} failed (exit {result.returncode}); inspect it separately with the CLI if needed")
-    try:
-        return json.loads(result.stdout)
-    except ValueError as error:
-        raise InstallError(f"Unexpected non-JSON response from {' '.join(command[:2])}") from error
+    attempts = 1 + len(READ_RETRY_DELAYS) if is_read_only(command) else 1
+    for attempt in range(attempts):
+        try:
+            result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=120)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            if attempt + 1 < attempts:
+                time.sleep(READ_RETRY_DELAYS[attempt])
+                continue
+            raise InstallError(f"Cannot run Multica CLI for {' '.join(command[:2])}: {type(error).__name__}") from error
+        if result.returncode:
+            if attempt + 1 < attempts:
+                time.sleep(READ_RETRY_DELAYS[attempt])
+                continue
+            # CLI errors can contain account details or provider secrets. Do not print them.
+            raise InstallError(f"Multica command {' '.join(command[:2])} failed (exit {result.returncode}); inspect it separately with the CLI if needed")
+        try:
+            return json.loads(result.stdout)
+        except ValueError as error:
+            raise InstallError(f"Unexpected non-JSON response from {' '.join(command[:2])}") from error
 
 
 def object_response(value, kind):
@@ -106,6 +133,60 @@ def prepare_bundle():
     return manifest
 
 
+def parse_runtime_map(raw):
+    """Parse runtime overrides from either a role->id dict or CLI ROLE=ID list."""
+    if raw is None:
+        return {}
+    if isinstance(raw, dict):
+        result = {}
+        for role, runtime_id in raw.items():
+            if role not in SPECS:
+                raise InstallError(f'Unknown role in runtime_map: {role}')
+            if not isinstance(runtime_id, str) or not runtime_id.strip():
+                raise InstallError(f'Runtime ID for role {role} must be a nonempty string')
+            result[role] = runtime_id.strip()
+        return result
+    if isinstance(raw, list):
+        result = {}
+        for entry in raw:
+            if not isinstance(entry, str) or '=' not in entry:
+                raise InstallError(f'Invalid --runtime-map entry (expected ROLE=RUNTIME_ID): {entry}')
+            role, runtime_id = entry.split('=', 1)
+            role, runtime_id = role.strip(), runtime_id.strip()
+            if role not in SPECS:
+                raise InstallError(f'Unknown role in --runtime-map: {role}')
+            if not runtime_id:
+                raise InstallError(f'Empty runtime ID in --runtime-map for {role}')
+            if role in result:
+                raise InstallError(f'Duplicate role in --runtime-map: {role}')
+            result[role] = runtime_id
+        return result
+    raise InstallError('Unsupported runtime_map format')
+
+
+def resolve_runtimes(args, existing_agents, valid_runtime_ids):
+    """Validate default/override runtimes and optionally preserve live agent runtimes."""
+    overrides = parse_runtime_map(getattr(args, 'runtime_map', None))
+    if args.runtime_id.strip() not in valid_runtime_ids or any(rt not in valid_runtime_ids for rt in overrides.values()):
+        raise InstallError('Runtime ID not found in the selected workspace')
+    if getattr(args, 'preserve_existing_runtimes', False):
+        for stem, (label, _, _) in SPECS.items():
+            if stem in overrides:
+                continue
+            item = existing_agents.get(label.casefold())
+            if item is None:
+                continue
+            existing_rt = item.get('runtime_id')
+            if existing_rt is None:
+                fetched = object_response(cli(args, ['agent', 'get', id_value(item)]), 'agent')
+                existing_rt = fetched.get('runtime_id')
+            existing_rt = str(existing_rt or '').strip()
+            if not existing_rt or existing_rt not in valid_runtime_ids:
+                raise InstallError(f'Cannot preserve unknown or missing runtime ID for {label}; pass an explicit runtime')
+            overrides[stem] = existing_rt
+    return overrides
+
+
 def verify_skill(args, name, skill_id, manifest):
     info = object_response(cli(args, ['skill', 'get', skill_id, '--with-content']), 'skill')
     if id_value(info) != skill_id or info.get('name') != name or not isinstance(info.get('content'), str) or not isinstance(info.get('files'), list):
@@ -164,199 +245,50 @@ def runtime_for(args, role):
     return getattr(args, 'runtime_map', {}).get(role, args.runtime_id)
 
 
-def main(args):
-    profile = prepare.SQUADS[args.squad_profile]
-    if args.squad_name is None:
-        args.squad_name = profile['name']
-    if not args.workspace_id.strip() or not args.runtime_id.strip() or not args.squad_name.strip():
-        raise InstallError('Workspace ID, runtime ID, and squad name must be nonempty')
-    if args.reuse_existing and args.overwrite_skills:
-        raise InstallError('--reuse-existing and --overwrite-skills cannot be combined; inspect and update existing skills separately')
-    if args.update_existing and args.reuse_existing:
-        raise InstallError('--update-existing and --reuse-existing cannot be combined')
-    try:
-        version = subprocess.run(['multica', 'version'], capture_output=True, text=True, timeout=15)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise InstallError('Cannot run multica version') from error
-    match = re.search(r'\bmultica\s+(\d+)\.(\d+)\.(\d+)', version.stdout)
-    if version.returncode or not match or tuple(map(int, match.groups())) < (0, 7, 1):
-        raise InstallError('Multica CLI 0.7.1 or newer is required')
-    manifest = prepare_bundle()
-    runtimes = collection(cli(args, ['runtime', 'list']), 'runtimes')
-    requested = {runtime_for(args, role) for role in SPECS}
-    if not requested <= {id_value(item) for item in runtimes}:
-        raise InstallError('Runtime ID not found in the selected workspace')
-    existing_agents = matching_objects(
-        collection(cli(args, ['agent', 'list', '--include-archived']), 'agents'),
-        [label for label, _, _ in SPECS.values()], 'Agent',
-    )
-    existing_squads = matching_objects(collection(cli(args, ['squad', 'list']), 'squads'), [args.squad_name], 'Squad')
-    skill_items = collection(cli(args, ['skill', 'list']), 'skills')
-    existing_skills = matching_objects(skill_items, SKILLS, 'Skill')
-    collisions = [f'agent: {label}' for label, _, _ in SPECS.values()
-                  if label.casefold() in existing_agents and not args.reuse_existing and not args.update_existing]
-    if args.squad_name.casefold() in existing_squads and not args.update_existing:
-        collisions.append('squad: ' + args.squad_name)
-    collisions += [f'skill: {name}' for name in SKILLS if name.casefold() in existing_skills
-                   and not args.overwrite_skills and not args.reuse_existing and not args.update_existing]
-    if collisions:
-        raise InstallError('Existing names found; no workspace changes made: ' + ', '.join(collisions))
-    overwrite_targets = {}
-    reuse_skills = {}
-    for name in SKILLS:
-        item = existing_skills.get(name.casefold())
-        if item is not None:
-            if item['name'] != name:
-                raise InstallError(f'Existing skill name differs in case: {item["name"]}; cannot safely use {name}')
-            if args.reuse_existing:
-                reuse_skills[name] = id_value(item)
-                verify_skill(args, name, reuse_skills[name], manifest)
-            else:
-                overwrite_targets[name] = id_value(item)
-    # Reuse byte-identical skill archives during an explicit refresh.
-    if args.update_existing:
-        for name, skill_id in list(overwrite_targets.items()):
-            try:
-                verify_skill(args, name, skill_id, manifest)
-            except InstallError as error:
-                if str(error) != f'Skill {name} contents differ from the local archive':
-                    raise
-            else:
-                reuse_skills[name] = skill_id
-                del overwrite_targets[name]
-    reuse_agents = {}
-    unchanged_agents = set()
-    original_bindings = {}
-    if args.reuse_existing or args.update_existing:
-        for stem, (label, _, _) in SPECS.items():
-            item = existing_agents.get(label.casefold())
-            if item is None:
-                continue
-            if item['name'] != label:
-                raise InstallError(f'Existing agent name differs in case: {item["name"]}; cannot safely reuse {label}')
-            reuse_agents[stem] = id_value(item)
-            if args.reuse_existing:
-                original_bindings[stem] = verify_agent(args, stem, reuse_agents[stem], reuse_skills, allow_additional=True)
-            else:
-                detail = object_response(cli(args, ['agent', 'get', reuse_agents[stem]]), 'agent')
-                if id_value(detail) != reuse_agents[stem] or detail.get('name') != label:
-                    raise InstallError(f'Cannot confirm identity of existing agent {label}')
-                if detail.get('archived') or detail.get('is_archived') or detail.get('archived_at'):
-                    raise InstallError(f'Cannot update archived agent {label}')
-                original_bindings[stem] = ids_from_bindings(collection(cli(args, ['agent', 'skills', 'list', reuse_agents[stem]]), 'skills'))
-                prompt = prompt_for(args, stem)
-                required = {reuse_skills[name] for name in SPECS[stem][1] if name in reuse_skills}
-                if (detail.get('instructions') == prompt and detail.get('description') == SPECS[stem][2]
-                        and str(detail.get('runtime_id', '')) == runtime_for(args, stem)
-                        and all(name in reuse_skills for name in SPECS[stem][1])
-                        and original_bindings[stem] == required):
-                    unchanged_agents.add(stem)
-        if len(set(reuse_agents.values())) != len(reuse_agents):
-            raise InstallError('Different agent names resolved to the same ID; cannot safely reuse')
-    squad_id = None
-    current_members = []
-    if args.update_existing and args.squad_name.casefold() in existing_squads:
-        item = existing_squads[args.squad_name.casefold()]
-        if item['name'] != args.squad_name:
-            raise InstallError(f'Existing squad name differs in case: {item["name"]}; cannot safely update {args.squad_name}')
-        squad_id = id_value(item)
-        squad_detail = object_response(cli(args, ['squad', 'get', squad_id]), 'squad')
-        if id_value(squad_detail) != squad_id or squad_detail.get('name') != args.squad_name:
-            raise InstallError(f'Cannot confirm identity of existing squad {args.squad_name}')
-        current_members = collection(cli(args, ['squad', 'member', 'list', squad_id]), 'members')
-        agent_ids = []
-        human_ids = []
-        for member in current_members:
-            if member.get('member_type') not in ('agent', 'member'):
-                raise InstallError('Cannot safely update squad with unknown member type')
-            member_id = member.get('member_id')
-            if not isinstance(member_id, (str, int)) or not str(member_id):
-                raise InstallError('Cannot safely identify squad member')
-            if member['member_type'] == 'agent':
-                agent_ids.append(str(member_id))
-            else:
-                if not isinstance(member.get('role'), str):
-                    raise InstallError('Cannot safely verify existing human squad member role')
-                human_ids.append(str(member_id))
-        if len(set(agent_ids)) != len(agent_ids):
-            raise InstallError('Cannot safely update squad with duplicate agent members')
-        if len(set(human_ids)) != len(human_ids):
-            raise InstallError('Cannot safely update squad with duplicate human members')
-    print(f'Profile: {args.profile or "CLI default"}\nWorkspace: {args.workspace_id}\nRuntime: {args.runtime_id}\nSquad: {args.squad_name}\nSquad workflow: {args.squad_profile}')
-    print('Verify the effective server and account separately with multica config show and multica auth status.')
-    print('Agents: ' + ', '.join(x[0] for x in SPECS.values()))
-    print('Skills: ' + ', '.join(SKILLS))
-    print('Squad members: Lead, ' + ', '.join(
-        SPECS[stem][0] + (' (optional dispatch)' if stem in profile.get('optional_members', ()) else '')
-        for stem in profile['members']
-    ))
-    if args.reuse_existing and (reuse_agents or reuse_skills):
-        print('Reuse verified agents: ' + (', '.join(SPECS[stem][0] for stem in reuse_agents) or 'none'))
-        print('Reuse verified skills: ' + (', '.join(reuse_skills) or 'none'))
-    if overwrite_targets:
-        print('Existing skills to overwrite (shared bindings may be affected): ' +
-              ', '.join(f'{name} ({skill_id})' for name, skill_id in overwrite_targets.items()))
-    if args.update_existing:
-        print('Update existing objects in place; shared agents and skills may affect other squads.')
-        print('Agent name, description, instructions, runtime and skill bindings will be updated; other agent settings are preserved.')
-        for stem, agent_id in reuse_agents.items():
-            print(f'  Update agent {SPECS[stem][0]} ({agent_id}); current skill IDs: {", ".join(sorted(original_bindings[stem])) or "none"}; desired skills: {", ".join(SPECS[stem][1])}')
-        if squad_id:
-            desired_ids = {reuse_agents[stem] for stem in ('lead', *profile['members']) if stem in reuse_agents}
-            removed = [str(m['member_id']) for m in current_members if m['member_type'] == 'agent' and str(m['member_id']) not in desired_ids]
-            print(f'  Update squad {args.squad_name} ({squad_id}): leader, instructions and agent roster/roles; human members and other squad settings are preserved.')
-            print('  Current squad agents: ' + (', '.join(f'{m["member_id"]} ({m.get("role", "unknown role")})' for m in current_members if m['member_type'] == 'agent') or 'none'))
-            print('  Squad agent IDs to remove: ' + (', '.join(removed) or 'none'))
-    for label, skills, _ in SPECS.values():
-        print(f'  {label}: {", ".join(skills)}')
-    if not args.apply:
-        print('Preview only: no Multica workspace changes. Add --apply to install.')
-        return
-    print('Installing; completed objects are listed below for recovery if interrupted.', flush=True)
-    skill_ids = dict(reuse_skills)
-    for name in SKILLS:
-        if name in reuse_skills:
-            continue
-        strategy = 'overwrite' if name in overwrite_targets else 'fail'
-        obj = object_response(cli(args, ['skill', 'import', '--file', str(BUNDLE / 'skills' / (name + '.zip')), '--on-conflict', strategy]), 'skill')
-        skill_ids[name] = id_value(obj)
-        print(f'{"Overwrote" if name in overwrite_targets else "Created"} skill {name}: {skill_ids[name]}', flush=True)
-        if name in overwrite_targets and skill_ids[name] != overwrite_targets[name]:
-            raise InstallError(f'Overwritten skill {name} returned a different ID; inspect existing bindings')
-        verify_skill(args, name, skill_ids[name], manifest)
-    agents = dict(reuse_agents)
-    for stem, (label, skills, description) in SPECS.items():
-        prompt = prompt_for(args, stem)
-        if stem in reuse_agents:
-            if args.update_existing and stem not in unchanged_agents:
-                agent_id = agents[stem]
-                cli(args, ['agent', 'update', agent_id, '--name', label, '--runtime-id', runtime_for(args, stem), '--description', description, '--instructions', prompt])
-                print(f'Updated agent {label}: {agent_id}', flush=True)
-                cli(args, ['agent', 'skills', 'set', agent_id, '--skill-ids', ','.join(skill_ids[s] for s in skills)])
-                verify_agent(args, stem, agent_id, skill_ids, check_description=True)
-            continue
-        obj = object_response(cli(args, ['agent', 'create', '--name', label, '--runtime-id', runtime_for(args, stem), '--description', description, '--instructions', prompt]), 'agent')
-        agent_id = agents[stem] = id_value(obj)
-        print(f'Created agent {label}: {agent_id}', flush=True)
-        cli(args, ['agent', 'skills', 'add', agent_id, '--skill-ids', ','.join(skill_ids[s] for s in skills)])
-        verify_agent(args, stem, agent_id, skill_ids)
-    # Check reused objects again before attaching them; never edit their bindings.
-    for name, skill_id in reuse_skills.items():
-        verify_skill(args, name, skill_id, manifest)
-    if args.reuse_existing:
-        for stem, agent_id in reuse_agents.items():
-            if verify_agent(args, stem, agent_id, skill_ids, allow_additional=True) != original_bindings[stem]:
-                raise InstallError(f'Skill bindings changed during installation for {SPECS[stem][0]}')
+def _inspect_squad(args, target_name, existing_squads):
+    if not (args.update_existing and target_name.casefold() in existing_squads):
+        return None, None, []
+    item = existing_squads[target_name.casefold()]
+    if item['name'] != target_name:
+        raise InstallError(f'Existing squad name differs in case: {item["name"]}; cannot safely update {target_name}')
+    squad_id = id_value(item)
+    squad_detail = object_response(cli(args, ['squad', 'get', squad_id]), 'squad')
+    if id_value(squad_detail) != squad_id or squad_detail.get('name') != target_name:
+        raise InstallError(f'Cannot confirm identity of existing squad {target_name}')
+    current_members = collection(cli(args, ['squad', 'member', 'list', squad_id]), 'members')
+    agent_ids, human_ids = [], []
+    for member in current_members:
+        if member.get('member_type') not in ('agent', 'member'):
+            raise InstallError('Cannot safely update squad with unknown member type')
+        member_id = member.get('member_id')
+        if not isinstance(member_id, (str, int)) or not str(member_id):
+            raise InstallError('Cannot safely identify squad member')
+        if member['member_type'] == 'agent':
+            agent_ids.append(str(member_id))
+        else:
+            if not isinstance(member.get('role'), str):
+                raise InstallError('Cannot safely verify existing human squad member role')
+            human_ids.append(str(member_id))
+    if len(set(agent_ids)) != len(agent_ids):
+        raise InstallError('Cannot safely update squad with duplicate agent members')
+    if len(set(human_ids)) != len(human_ids):
+        raise InstallError('Cannot safely update squad with duplicate human members')
+    return squad_id, squad_detail, current_members
+
+
+def _sync_squad(args, profile_key, target_name, plan, agents, manifest):
+    squad_id, squad_detail, current_members = plan
+    profile = prepare.SQUADS[profile_key]
     updating_squad = squad_id is not None
     if not updating_squad:
-        squad = object_response(cli(args, ['squad', 'create', '--name', args.squad_name, '--leader', agents['lead']]), 'squad')
+        squad = object_response(cli(args, ['squad', 'create', '--name', target_name, '--leader', agents['lead']]), 'squad')
         squad_id = id_value(squad)
-        print(f'Created squad {args.squad_name}: {squad_id}', flush=True)
-    instructions = (BUNDLE / manifest['squads'][args.squad_profile]['instructions']).read_text(encoding='utf-8')
+        print(f'Created squad {target_name}: {squad_id}', flush=True)
+    instructions = (BUNDLE / manifest['squads'][profile_key]['instructions']).read_text(encoding='utf-8')
     update_command = ['squad', 'update', squad_id, '--instructions', instructions]
     if updating_squad:
-        update_command += ['--name', args.squad_name, '--leader', agents['lead']]
-    if not updating_squad or any(squad_detail.get(key) != value for key, value in (('instructions', instructions), ('name', args.squad_name), ('leader_id', agents['lead']))):
+        update_command += ['--name', target_name, '--leader', agents['lead']]
+    if not updating_squad or any(squad_detail.get(key) != value for key, value in (('instructions', instructions), ('name', target_name), ('leader_id', agents['lead']))):
         cli(args, update_command)
     if updating_squad:
         # The leader may appear in the member list; preserve it if present.
@@ -373,7 +305,7 @@ def main(args):
         elif existing.get('role') != role:
             cli(args, ['squad', 'member', 'set-role', squad_id, '--member-id', agents[stem], '--member-type', 'agent', '--role', role])
     detail = object_response(cli(args, ['squad', 'get', squad_id]), 'squad')
-    if (id_value(detail) != squad_id or detail.get('name') != args.squad_name or detail.get('instructions') != instructions
+    if (id_value(detail) != squad_id or detail.get('name') != target_name or detail.get('instructions') != instructions
             or str(detail.get('leader_id', '')) != agents['lead']):
         raise InstallError('Cannot verify squad identity, name, instructions and leader')
     members = collection(cli(args, ['squad', 'member', 'list', squad_id]), 'members')
@@ -388,48 +320,222 @@ def main(args):
         raise InstallError('Unexpected squad agent in read-back')
     if updating_squad:
         before_humans = {(str(m['member_id']), m['role']) for m in current_members if m['member_type'] == 'member'}
-        after_humans = [(str(m.get('member_id', '')), m.get('role')) for m in members if m.get('member_type') == 'member']
+        after_humans = [(str(m.get('member_id', '')), m.get('role')) for m in members if m['member_type'] == 'member']
         if any(not member_id or not isinstance(role, str) for member_id, role in after_humans):
             raise InstallError('Cannot verify human squad members or their roles')
         if len(after_humans) != len(before_humans) or set(after_humans) != before_humans:
             raise InstallError('Human squad members or their roles changed during installation')
+
+
+def sync_profiles(args, profiles):
+    """Preflight and optionally install/update shared skills, agents, and one or more squads in a single pass."""
+    if not profiles or not all(p in prepare.SQUADS for p in profiles) or len(profiles) != len(set(profiles)):
+        raise InstallError('Squad profiles must name unique known presets')
+    if len(profiles) > 1 and args.squad_name is not None:
+        raise InstallError('--squad-name cannot be combined with multiple profiles')
+    squad_targets = [
+        (p, args.squad_name if (len(profiles) == 1 and args.squad_name is not None) else prepare.SQUADS[p]['name'])
+        for p in profiles
+    ]
+    if not args.workspace_id.strip() or not args.runtime_id.strip() or any(not name.strip() for _, name in squad_targets):
+        raise InstallError('Workspace ID, runtime ID, and squad name must be nonempty')
+    if args.reuse_existing and args.overwrite_skills:
+        raise InstallError('--reuse-existing and --overwrite-skills cannot be combined; inspect and update existing skills separately')
+    if args.update_existing and args.reuse_existing:
+        raise InstallError('--update-existing and --reuse-existing cannot be combined')
+    if getattr(args, 'preserve_existing_runtimes', False) and not (args.update_existing or args.reuse_existing):
+        raise InstallError('--preserve-existing-runtimes requires --update-existing or --reuse-existing')
+    try:
+        version = subprocess.run(['multica', 'version'], capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise InstallError('Cannot run multica version') from error
+    match = re.search(r'\bmultica\s+(\d+)\.(\d+)\.(\d+)', version.stdout)
+    if version.returncode or not match or tuple(map(int, match.groups())) < (0, 7, 1):
+        raise InstallError('Multica CLI 0.7.1 or newer is required')
+    manifest = prepare_bundle()
+    runtimes = collection(cli(args, ['runtime', 'list']), 'runtimes')
+    valid_runtime_ids = {id_value(item) for item in runtimes}
+    existing_agents = matching_objects(
+        collection(cli(args, ['agent', 'list', '--include-archived']), 'agents'),
+        [label for label, _, _ in SPECS.values()], 'Agent',
+    )
+    existing_squads = matching_objects(
+        collection(cli(args, ['squad', 'list']), 'squads'),
+        [name for _, name in squad_targets], 'Squad',
+    )
+    existing_skills = matching_objects(collection(cli(args, ['skill', 'list']), 'skills'), SKILLS, 'Skill')
+    effective_map = resolve_runtimes(args, existing_agents, valid_runtime_ids)
+    work_args = copy.copy(args)
+    work_args.runtime_id = args.runtime_id.strip()
+    work_args.runtime_map = effective_map
+    collisions = [f'agent: {label}' for label, _, _ in SPECS.values()
+                  if label.casefold() in existing_agents and not work_args.reuse_existing and not work_args.update_existing]
+    for _, target_name in squad_targets:
+        if target_name.casefold() in existing_squads and not work_args.update_existing:
+            collisions.append('squad: ' + target_name)
+    collisions += [f'skill: {name}' for name in SKILLS if name.casefold() in existing_skills
+                   and not work_args.overwrite_skills and not work_args.reuse_existing and not work_args.update_existing]
+    if collisions:
+        raise InstallError('Existing names found; no workspace changes made: ' + ', '.join(collisions))
+    overwrite_targets = {}
+    reuse_skills = {}
+    for name in SKILLS:
+        item = existing_skills.get(name.casefold())
+        if item is not None:
+            if item['name'] != name:
+                raise InstallError(f'Existing skill name differs in case: {item["name"]}; cannot safely use {name}')
+            if work_args.reuse_existing:
+                reuse_skills[name] = id_value(item)
+                verify_skill(work_args, name, reuse_skills[name], manifest)
+            else:
+                overwrite_targets[name] = id_value(item)
+    # Reuse byte-identical skill archives during an explicit refresh.
+    if work_args.update_existing:
+        for name, skill_id in list(overwrite_targets.items()):
+            try:
+                verify_skill(work_args, name, skill_id, manifest)
+            except InstallError as error:
+                if str(error) != f'Skill {name} contents differ from the local archive':
+                    raise
+            else:
+                reuse_skills[name] = skill_id
+                del overwrite_targets[name]
+    reuse_agents = {}
+    unchanged_agents = set()
+    original_bindings = {}
+    if work_args.reuse_existing or work_args.update_existing:
+        for stem, (label, _, _) in SPECS.items():
+            item = existing_agents.get(label.casefold())
+            if item is None:
+                continue
+            if item['name'] != label:
+                raise InstallError(f'Existing agent name differs in case: {item["name"]}; cannot safely reuse {label}')
+            reuse_agents[stem] = id_value(item)
+            if work_args.reuse_existing:
+                original_bindings[stem] = verify_agent(work_args, stem, reuse_agents[stem], reuse_skills, allow_additional=True)
+            else:
+                detail = object_response(cli(work_args, ['agent', 'get', reuse_agents[stem]]), 'agent')
+                if id_value(detail) != reuse_agents[stem] or detail.get('name') != label:
+                    raise InstallError(f'Cannot confirm identity of existing agent {label}')
+                if detail.get('archived') or detail.get('is_archived') or detail.get('archived_at'):
+                    raise InstallError(f'Cannot update archived agent {label}')
+                original_bindings[stem] = ids_from_bindings(collection(cli(work_args, ['agent', 'skills', 'list', reuse_agents[stem]]), 'skills'))
+                prompt = prompt_for(work_args, stem)
+                required = {reuse_skills[name] for name in SPECS[stem][1] if name in reuse_skills}
+                if (detail.get('instructions') == prompt and detail.get('description') == SPECS[stem][2]
+                        and str(detail.get('runtime_id', '')) == runtime_for(work_args, stem)
+                        and all(name in reuse_skills for name in SPECS[stem][1])
+                        and original_bindings[stem] == required):
+                    unchanged_agents.add(stem)
+        if len(set(reuse_agents.values())) != len(reuse_agents):
+            raise InstallError('Different agent names resolved to the same ID; cannot safely reuse')
+    squad_plans = [(p, name, _inspect_squad(work_args, name, existing_squads)) for p, name in squad_targets]
+    print(f'Profile: {work_args.profile or "CLI default"}\nWorkspace: {work_args.workspace_id}\nRuntime: {work_args.runtime_id}')
+    non_default = {stem: runtime_for(work_args, stem) for stem in SPECS if runtime_for(work_args, stem) != work_args.runtime_id}
+    if non_default:
+        print('Runtime overrides: ' + ', '.join(f'{SPECS[s][0]}={rt}' for s, rt in non_default.items()))
+    if len(squad_targets) == 1:
+        profile_key, target_name = squad_targets[0]
+        print(f'Squad: {target_name}\nSquad workflow: {profile_key}')
+    else:
+        print('Squads: ' + ', '.join(f'{name} ({key})' for key, name in squad_targets))
+    print('Verify the effective server and account separately with multica config show and multica auth status.')
+    print('Agents: ' + ', '.join(x[0] for x in SPECS.values()))
+    print('Skills: ' + ', '.join(SKILLS))
+    for profile_key, target_name in squad_targets:
+        profile = prepare.SQUADS[profile_key]
+        prefix = 'Squad members' if len(squad_targets) == 1 else f'Squad members ({target_name})'
+        print(prefix + ': Lead, ' + ', '.join(
+            SPECS[stem][0] + (' (optional dispatch)' if stem in profile.get('optional_members', ()) else '')
+            for stem in profile['members']
+        ))
+    if work_args.reuse_existing and (reuse_agents or reuse_skills):
+        print('Reuse verified agents: ' + (', '.join(SPECS[stem][0] for stem in reuse_agents) or 'none'))
+        print('Reuse verified skills: ' + (', '.join(reuse_skills) or 'none'))
+    if overwrite_targets:
+        print('Existing skills to overwrite (shared bindings may be affected): ' +
+              ', '.join(f'{name} ({skill_id})' for name, skill_id in overwrite_targets.items()))
+    if work_args.update_existing:
+        print('Update existing objects in place; shared agents and skills may affect other squads.')
+        print('Agent name, description, instructions, runtime and skill bindings will be updated; other agent settings are preserved.')
+        for stem, agent_id in reuse_agents.items():
+            print(f'  Update agent {SPECS[stem][0]} ({agent_id}); runtime: {runtime_for(work_args, stem)}; current skill IDs: {", ".join(sorted(original_bindings[stem])) or "none"}; desired skills: {", ".join(SPECS[stem][1])}')
+        for profile_key, target_name, (squad_id, _, current_members) in squad_plans:
+            if squad_id:
+                desired_ids = {reuse_agents[stem] for stem in ('lead', *prepare.SQUADS[profile_key]['members']) if stem in reuse_agents}
+                removed = [str(m['member_id']) for m in current_members if m['member_type'] == 'agent' and str(m['member_id']) not in desired_ids]
+                print(f'  Update squad {target_name} ({squad_id}): leader, instructions and agent roster/roles; human members and other squad settings are preserved.')
+                print('  Current squad agents: ' + (', '.join(f'{m["member_id"]} ({m.get("role", "unknown role")})' for m in current_members if m['member_type'] == 'agent') or 'none'))
+                print('  Squad agent IDs to remove: ' + (', '.join(removed) or 'none'))
+    for label, skills, _ in SPECS.values():
+        print(f'  {label}: {", ".join(skills)}')
+    if not work_args.apply:
+        print('Preview only: no Multica workspace changes. Add --apply to install.')
+        return
+    print('Installing; completed objects are listed below for recovery if interrupted.', flush=True)
+    skill_ids = dict(reuse_skills)
+    for name in SKILLS:
+        if name in reuse_skills:
+            continue
+        strategy = 'overwrite' if name in overwrite_targets else 'fail'
+        obj = object_response(cli(work_args, ['skill', 'import', '--file', str(BUNDLE / 'skills' / (name + '.zip')), '--on-conflict', strategy]), 'skill')
+        skill_ids[name] = id_value(obj)
+        print(f'{"Overwrote" if name in overwrite_targets else "Created"} skill {name}: {skill_ids[name]}', flush=True)
+        if name in overwrite_targets and skill_ids[name] != overwrite_targets[name]:
+            raise InstallError(f'Overwritten skill {name} returned a different ID; inspect existing bindings')
+        verify_skill(work_args, name, skill_ids[name], manifest)
+    agents = dict(reuse_agents)
+    for stem, (label, skills, description) in SPECS.items():
+        prompt = prompt_for(work_args, stem)
+        if stem in reuse_agents:
+            if work_args.update_existing and stem not in unchanged_agents:
+                agent_id = agents[stem]
+                cli(work_args, ['agent', 'update', agent_id, '--name', label, '--runtime-id', runtime_for(work_args, stem), '--description', description, '--instructions', prompt])
+                print(f'Updated agent {label}: {agent_id}', flush=True)
+                cli(work_args, ['agent', 'skills', 'set', agent_id, '--skill-ids', ','.join(skill_ids[s] for s in skills)])
+                verify_agent(work_args, stem, agent_id, skill_ids, check_description=True)
+            continue
+        obj = object_response(cli(work_args, ['agent', 'create', '--name', label, '--runtime-id', runtime_for(work_args, stem), '--description', description, '--instructions', prompt]), 'agent')
+        agent_id = agents[stem] = id_value(obj)
+        print(f'Created agent {label}: {agent_id}', flush=True)
+        cli(work_args, ['agent', 'skills', 'add', agent_id, '--skill-ids', ','.join(skill_ids[s] for s in skills)])
+        verify_agent(work_args, stem, agent_id, skill_ids)
+    # Check reused objects again before attaching them; never edit their bindings.
+    for name, skill_id in reuse_skills.items():
+        verify_skill(work_args, name, skill_id, manifest)
+    if work_args.reuse_existing:
+        for stem, agent_id in reuse_agents.items():
+            if verify_agent(work_args, stem, agent_id, skill_ids, allow_additional=True) != original_bindings[stem]:
+                raise InstallError(f'Skill bindings changed during installation for {SPECS[stem][0]}')
+    for profile_key, target_name, plan in squad_plans:
+        _sync_squad(work_args, profile_key, target_name, plan, agents, manifest)
     print('Installation read-back passed. Test an actual pilot task before relying on agent behavior.')
+
+
+def main(args):
+    return sync_profiles(args, [args.squad_profile])
 
 
 def parse_args():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--workspace-id', required=True, help='Explicit target workspace ID')
-    parser.add_argument('--runtime-id', required=True, help='Runtime ID for all reusable agents')
+    parser.add_argument('--runtime-id', required=True, help='Default runtime ID for reusable agents')
+    parser.add_argument('--runtime-map', action='append', default=[], metavar='ROLE=RUNTIME_ID', help='Override runtime ID for a specific role (repeatable)')
+    parser.add_argument('--preserve-existing-runtimes', action='store_true', help='Keep existing managed agents current workspace runtime IDs unless overridden via --runtime-map; requires --update-existing or --reuse-existing')
     parser.add_argument('--profile', help='Configured Multica CLI profile')
     parser.add_argument('--squad-profile', choices=(*prepare.SQUADS, 'all'), default='research-engineering', help='Workflow policy and squad membership')
     parser.add_argument('--squad-name', '--name-prefix', dest='squad_name', help='Squad display name (default depends on profile; --name-prefix is a compatibility alias)')
     parser.add_argument('--apply', action='store_true', help='Create objects after read-only preflight (default is preview)')
     parser.add_argument('--overwrite-skills', action='store_true', help='Allow existing matching skills to be overwritten during --apply')
     parser.add_argument('--reuse-existing', action='store_true', help='Reuse exactly compatible existing agents and skills; preserve additional agent skill bindings')
-    parser.add_argument('--update-existing', action='store_true', help='Update matching agents, skills and squad in place, replacing managed skill bindings and squad agent roster')
+    parser.add_argument('--update-existing', action='store_true', help='Update matching agents, skills and squads in place, replacing managed skill bindings and squad agent rosters')
     return parser.parse_args()
 
 
 def run(args):
     if args.squad_profile != 'all':
         return main(args)
-    if args.squad_name:
-        raise InstallError('--squad-name cannot be combined with all profiles')
-    # Resolve all target conflicts before the first remote write.
-    planned = []
-    for profile in prepare.SQUADS:
-        item = copy.copy(args)
-        item.squad_profile = profile
-        item.apply = False
-        main(item)
-        planned.append(item)
-    if args.apply:
-        for index, item in enumerate(planned):
-            item.apply = True
-            if index and not args.update_existing:
-                item.reuse_existing = True
-                item.overwrite_skills = False
-            main(item)
+    return sync_profiles(args, list(prepare.SQUADS))
 
 
 if __name__ == '__main__':

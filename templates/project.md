@@ -5,7 +5,7 @@ Complete this once for the actual project; link changing task details from the i
 - Purpose and internal users/stakeholders.
 - Current problem frame, important unknowns, and stakeholder/system models where useful. Keep provisional interpretations distinct from adopted requirements.
 - Authoritative repository, branch/revision convention, working directory, and evidence location accessible to the runtime.
-- Canonical PRD/design/roadmap or study-summary path and a current-artifact index. Keep working artifacts in this directory; return substantive explanations in Multica chat with exact links and useful evidence highlights. Include small tables/snippets or visuals in chat and attach focused evidence when it improves review or reuse; do not substitute full-file uploads for the explanation.
+- Canonical PRD/design/roadmap or study-summary path and a current-artifact index. Keep working artifacts in this directory; return substantive explanations in Multica chat citing inline workspace code paths (never clickable `file://` links) and useful evidence highlights. Include small tables/snippets, fenced `mermaid`/`html` visuals, or `--attachment` files when useful; do not substitute full-file uploads for the explanation.
 - Setup, targeted test, integration test, build, and local run commands actually supported by this project.
 - Domain terms, units, invariants, interfaces, and compatibility requirements relevant to current work.
 - Available profiles and real Multica IDs. For coordinated work, identify the selected squad workflow and one completion route. For a direct specialist request, the requester is the return destination. Keep IDs and workspace addresses in local configuration.

@@ -8,7 +8,7 @@ Use the mandatory [ID vocabulary](../docs/terminology.md) for applicable coordin
 - **Selected mode and checkpoint:** roadmap plan, roadmap execution, quick MVP test, inquiry/explanation or quick correction. Record the choice and whether execution beyond planning is authorized; preserve any existing user decision.
 - **Inputs:** exact source/artifact links, repository and revision, data/config versions.
 - **Requested outputs:** each deliverable and its depth/format; keep review, research synthesis, design, execution and benchmarking distinct when requested together.
-- **Working location and return:** canonical project directory/file links; substantive chat result with decisive evidence highlights. Use a compact table, code/data excerpt, or visual when useful; attach focused evidence when it improves review or reuse, not a whole-file substitute.
+- **Working location and return:** canonical project directory/file paths (`inline code`, never clickable `file://` links); substantive chat result with decisive evidence highlights, compact tables, or fenced `mermaid`/`html` visuals; `--attachment` only for focused artifacts, not a whole-file substitute.
 - **Current state:** phase, current artifact/candidate versions, gate and passed/blocked criteria, unresolved decision and owner, next transition and owner. For a quick correction, record eligibility and inherited acceptance; for inquiry, record the learning checkpoint.
 - **Scope / authority:** allowed work, consequential exclusions, existing release authority.
 - **Human checkpoints:** scope/approach, numbered roadmap/backlog and named implementation milestone as applicable; actual approval source, timestamp, revision, budget and next reserved pause. Record technical readiness separately. A proposal awaiting approval is an intentional stop, not permission to create or activate children.
@@ -23,7 +23,7 @@ Use the mandatory [ID vocabulary](../docs/terminology.md) for applicable coordin
 
 ## Compact handoff or result
 
-Explain the outcome and reasoning in chat, with decisive evidence/checks, material limits, exact current file links and next owner/decision. Use a concise summary table, relevant code/data excerpt, or visual where it clarifies the result. Keep full documents and raw evidence local; attach only a focused artifact that helps the reader inspect or reuse the result. A link or upload alone is not the response.
+Explain the outcome and reasoning in chat, with decisive evidence/checks, material limits, inline workspace code paths (never clickable `file://` links), and next owner/decision. Use a concise summary table, relevant code/data excerpt, fenced `mermaid`/`html` visual, or focused `--attachment` where it clarifies the result. A path or upload alone is not the response.
 
 Before final delivery, compare every original requested output against actual evidence. Mark each complete, partial, blocked or deferred by an explicit scope decision. State what a review PASS covered. Missing required work prevents an overall complete/ready claim even when a subset passed.
 

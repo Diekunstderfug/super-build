@@ -141,7 +141,8 @@ class PilotTests(unittest.TestCase):
         self.assertEqual(len(self.client.issues), 9)
 
     def test_all_squad_targets_validated_before_writes(self):
-        self.client.squads.pop()
+        required_name = SQUADS[CASES[-1]['squad']]['name']
+        self.client.squads = [s for s in self.client.squads if s['name'] != required_name]
         with self.assertRaises(pilot.PilotError):
             self.seed(True)
         self.assertFalse(self.client.issues)
