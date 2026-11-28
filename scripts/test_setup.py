@@ -181,6 +181,10 @@ class SetupTests(unittest.TestCase):
         self.assertIs(data['multica']['public_to_workspace'], False)
         self.assertIs(args.public_to_workspace, False)
         self.assertIs(args.update_existing, False)
+        self.assertEqual(args.model_map, {})
+        self.assertEqual(args.thinking_map, {})
+        self.assertIsNone(args.max_concurrent_tasks)
+        self.assertEqual(args.runtime_concurrency, {})
         self.assertEqual(len(profiles), 6)
 
     def test_public_to_workspace_and_handoff_mode_plan_apply_and_doctor(self):
@@ -233,6 +237,137 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(restored['agents'][0]['permission_mode'], 'public_to')
         self.assertEqual(restored['agents'][0]['invocation_targets'], [{'target_type': 'workspace'}])
         self.invoke('--remote-only', '--doctor')
+
+    def test_v13_model_thinking_and_concurrency_plan_apply_snapshot_doctor_and_legacy(self):
+        header = (
+            '[multica]\nworkspace_id="workspace-1"\nruntime_id="runtime-1"\n'
+            'squad_profiles=["software-delivery"]\nupdate_existing=true\n'
+            f'[host]\nlocal_runtime_ids=[]\nresearch=false\ntool_root="{self.folder / "tools"}"\n'
+        )
+        for bad_snippet, pattern in (
+            ('model_map="bad"\n', 'model_map must be a table'),
+            ('[model_map]\nunknown="gpt-5.4"\n', 'Unknown role in model_map'),
+            ('[model_map]\nlead=" "\n', 'Model for role lead'),
+            ('[thinking_map]\nlead="VERY HIGH"\n', 'Invalid thinking level'),
+            ('[thinking_map]\nlead=true\n', 'Invalid thinking level'),
+            ('[runtime_concurrency]\nruntime-1=0\n', 'Runtime concurrency limit'),
+            ('[runtime_concurrency]\nruntime-1=51\n', 'Runtime concurrency limit'),
+            ('[runtime_concurrency]\nruntime-1=true\n', 'Runtime concurrency limit'),
+            ('[runtime_concurrency]\nruntime-1="bad"\n', 'Runtime concurrency limit'),
+        ):
+            with self.subTest(bad_snippet=bad_snippet):
+                text = (bad_snippet + header) if not bad_snippet.startswith('[') else (header + bad_snippet)
+                self.config_file.write_text(text)
+                with self.assertRaisesRegex(ValueError, pattern):
+                    self.invoke('--remote-only', '--plan')
+
+        for bad_mct in ('true', '0', '51', '"bad"'):
+            with self.subTest(bad_mct=bad_mct):
+                self.config_file.write_text(header.replace('update_existing=true\n', f'update_existing=true\nmax_concurrent_tasks={bad_mct}\n'))
+                with self.assertRaisesRegex(ValueError, 'max_concurrent_tasks'):
+                    self.invoke('--remote-only', '--plan')
+
+        # Unset 0.13.0+ options remain compatible with 0.7.1 CLI and omitted server fields.
+        self.config_file.write_text(header)
+        with patch.dict(os.environ, {'FAKE_VERSION': 'multica 0.7.1', 'OMIT_V13_FIELDS': '1'}):
+            self.invoke('--remote-only', '--plan')
+            self.invoke('--remote-only', '--apply')
+            self.invoke('--remote-only', '--doctor')
+
+        # Seed prior state with existing runtime cap and prior agent model to verify .before.json snapshot.
+        self.db.write_text(json.dumps({
+            'skills': [],
+            'agents': [{
+                'id': 'agent-1', 'name': 'Lead', 'runtime_id': 'runtime-1',
+                'description': 'old', 'instructions': 'old', 'model': 'old-model',
+                'thinking_level': 'low', 'max_concurrent_tasks': 2, 'skills': [],
+            }],
+            'squads': [],
+            'runtimes': [
+                {'id': 'runtime-1', 'name': 'Local', 'max_concurrent_tasks': 9},
+                {'id': 'runtime-2', 'name': 'GPU'},
+            ],
+            'writes': 0,
+        }))
+        v13_toml = (
+            '[multica]\nworkspace_id="workspace-1"\nruntime_id="runtime-1"\n'
+            'squad_profiles=["software-delivery"]\nupdate_existing=true\nmax_concurrent_tasks=4\n'
+            '[model_map]\nlead="claude-opus-4-7"\nsoftware-engineer="gpt-5.4"\n'
+            '[thinking_map]\nlead="high"\nverifier="xhigh"\n'
+            '[runtime_concurrency]\nruntime-1=3\nruntime-2=5\n'
+            f'[host]\nlocal_runtime_ids=[]\nresearch=false\ntool_root="{self.folder / "tools"}"\n'
+        )
+        self.config_file.write_text(v13_toml)
+
+        # Legacy 0.7.1 CLI fails closed on --plan and --doctor when 0.13.0+ options are configured.
+        with patch.dict(os.environ, {'FAKE_VERSION': 'multica 0.7.1'}):
+            with self.assertRaisesRegex(setup.install_multica.InstallError, '0.13.0'):
+                self.invoke('--remote-only', '--plan')
+            with self.assertRaisesRegex(setup.install_multica.InstallError, '0.13.0'):
+                self.invoke('--remote-only', '--doctor')
+        self.assertEqual(json.loads(self.db.read_text())['writes'], 0)
+
+        # --plan is read-only and reports all 4 options in JSON output.
+        plan_buf = io.StringIO()
+        with patch.object(sys, 'argv', ['setup.py', '--config', str(self.config_file), '--remote-only', '--plan']), contextlib.redirect_stdout(plan_buf):
+            setup.main()
+        plan_text = plan_buf.getvalue()
+        plan_json = json.loads(plan_text[plan_text.index('{\n'):plan_text.rindex('}\n') + 1])
+        self.assertEqual(plan_json['model_map'], {'lead': 'claude-opus-4-7', 'software-engineer': 'gpt-5.4'})
+        self.assertEqual(plan_json['thinking_map'], {'lead': 'high', 'verifier': 'xhigh'})
+        self.assertEqual(plan_json['max_concurrent_tasks'], 4)
+        self.assertEqual(plan_json['runtime_concurrency'], {'runtime-1': 3, 'runtime-2': 5})
+        self.assertEqual(json.loads(self.db.read_text())['writes'], 0)
+
+        before_snapshots = set((setup.ROOT / '.multica/setup').glob('*.before.json'))
+        self.invoke('--remote-only', '--apply')
+        new_snapshots = set((setup.ROOT / '.multica/setup').glob('*.before.json')) - before_snapshots
+        self.assertEqual(len(new_snapshots), 1)
+        snap = json.loads(next(iter(new_snapshots)).read_text())
+        snap_rt = {r['id']: r['max_concurrent_tasks'] for r in snap['runtimes']}
+        self.assertEqual(snap_rt, {'runtime-1': 9, 'runtime-2': None})
+        snap_lead = next(a for a in snap['agents'] if a['name'] == 'Lead')
+        self.assertEqual(snap_lead['model'], 'old-model')
+        self.assertEqual(snap_lead['thinking_level'], 'low')
+        self.assertEqual(snap_lead['max_concurrent_tasks'], 2)
+
+        applied_db = json.loads(self.db.read_text())
+        by_name = {a['name']: a for a in applied_db['agents']}
+        self.assertEqual(by_name['Lead']['model'], 'claude-opus-4-7')
+        self.assertEqual(by_name['Software Engineer']['model'], 'gpt-5.4')
+        self.assertEqual(by_name['Lead']['thinking_level'], 'high')
+        self.assertEqual(by_name['Verifier']['thinking_level'], 'xhigh')
+        self.assertTrue(all(a['max_concurrent_tasks'] == 4 for a in applied_db['agents']))
+        self.assertEqual({r['id']: r.get('max_concurrent_tasks') for r in applied_db['runtimes']}, {'runtime-1': 3, 'runtime-2': 5})
+
+        # Repeat --apply makes zero additional writes, and --doctor passes.
+        self.invoke('--remote-only', '--apply')
+        self.assertEqual(json.loads(self.db.read_text()), applied_db)
+        self.invoke('--remote-only', '--doctor')
+
+        # Drift in model, thinking_level, agent max_concurrent_tasks, or runtime_concurrency is caught by --doctor.
+        for mutate, err_pat in (
+            (lambda d: next(a for a in d['agents'] if a['name'] == 'Lead').update(model='drifted'), 'Cannot verify model'),
+            (lambda d: next(a for a in d['agents'] if a['name'] == 'Verifier').update(thinking_level='low'), 'Cannot verify thinking_level'),
+            (lambda d: next(a for a in d['agents'] if a['name'] == 'Scout').update(max_concurrent_tasks=6), 'Cannot verify max_concurrent_tasks'),
+            (lambda d: next(r for r in d['runtimes'] if r['id'] == 'runtime-1').update(max_concurrent_tasks=7), 'Cannot verify runtime concurrency'),
+        ):
+            drifted = json.loads(json.dumps(applied_db))
+            mutate(drifted)
+            self.db.write_text(json.dumps(drifted))
+            with self.assertRaisesRegex(setup.install_multica.InstallError, err_pat):
+                self.invoke('--remote-only', '--doctor')
+
+        # Clearing runtime-2 concurrency via "none" is detected by --doctor before apply and reconciled by --apply.
+        self.db.write_text(json.dumps(applied_db))
+        self.config_file.write_text(v13_toml.replace('runtime-2=5', 'runtime-2="none"'))
+        with self.assertRaisesRegex(setup.install_multica.InstallError, 'Cannot verify runtime concurrency'):
+            self.invoke('--remote-only', '--doctor')
+        self.invoke('--remote-only', '--apply')
+        self.invoke('--remote-only', '--doctor')
+        rt_final = {r['id']: r for r in json.loads(self.db.read_text())['runtimes']}
+        self.assertEqual(rt_final['runtime-1']['max_concurrent_tasks'], 3)
+        self.assertNotIn('max_concurrent_tasks', rt_final['runtime-2'])
 
 
 if __name__ == '__main__':

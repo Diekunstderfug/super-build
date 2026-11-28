@@ -18,8 +18,10 @@ from pilot_cases import CASES
 
 class FakeClient:
     workspace = 'workspace-test'
+    version = (0, 13, 0)
 
-    def __init__(self):
+    def __init__(self, version=(0, 13, 0)):
+        self.version = version
         self.issues = []
         self.calls = []
         self.runs = []
@@ -34,7 +36,19 @@ class FakeClient:
         if args[:2] == ('squad', 'list'):
             return copy.deepcopy(self.squads)
         if args[:2] == ('issue', 'search'):
-            return copy.deepcopy(self.issues)
+            if '--project' in args and self.version < (0, 13, 0):
+                raise AssertionError('unexpected --project flag on CLI older than 0.13.0')
+            query = args[2].lower()
+            items = [
+                i for i in self.issues
+                if query in i.get('title', '').lower() or query in i.get('description', '').lower()
+            ]
+            if '--project' in args:
+                project_id = args[args.index('--project') + 1]
+                items = [i for i in items if i.get('project_id') == project_id]
+            if '--limit' in args:
+                items = items[:int(args[args.index('--limit') + 1])]
+            return copy.deepcopy(items)
         if args[:2] == ('issue', 'create'):
             value = lambda key: args[args.index(key) + 1]
             issue = dict(id='issue-' + str(len(self.issues) + 1), title=value('--title'),
@@ -241,6 +255,85 @@ class PilotTests(unittest.TestCase):
     def test_truncated_results_are_not_absence(self):
         with self.assertRaises(pilot.PilotError):
             pilot.collection({'issues': [], 'has_more': True}, 'issues')
+
+    def test_project_scoped_search_ignores_busy_other_project_truncation_on_0_13_0(self):
+        self.client.issues = [
+            dict(id=f'noise-{i}', title=f'Unrelated fresh-v5 migration note {i}',
+                 description='mentions fresh-v5 in another project', project_id='other-project',
+                 workspace_id=self.client.workspace, status='done', assignee_id=None, assignee_type=None)
+            for i in range(105)
+        ]
+        self.seed(True)
+        self.assertEqual(sum(i['project_id'] == 'project-test' for i in self.client.issues), 10)
+        searches = [c for c in self.client.calls if c[:2] == ('issue', 'search')]
+        self.assertEqual(searches, [
+            ('issue', 'search', 'fresh-v5', '--project', 'project-test', '--include-closed', '--limit', '100'),
+            ('issue', 'search', 'fresh-v5', '--include-closed', '--limit', '100'),
+        ])
+        self.client.calls.clear()
+        self.seed(True)
+        self.assertEqual(sum(i['project_id'] == 'project-test' for i in self.client.issues), 10)
+        self.assertFalse(any(c[:2] in [('issue', 'create'), ('issue', 'assign')] for c in self.client.calls))
+        pilot.launch(self.client, 'fresh-v5', 'project-test', 'P04', True, Path('/runtime/pilots'))
+
+    def test_project_scoped_search_fails_closed_on_target_truncation_and_cross_project_collisions(self):
+        self.client.issues = [
+            dict(id=f'same-{i}', title=f'Target fresh-v5 noise {i}', description='fresh-v5',
+                 project_id='project-test', workspace_id=self.client.workspace,
+                 status='done', assignee_id=None, assignee_type=None)
+            for i in range(100)
+        ]
+        with self.assertRaisesRegex(pilot.PilotError, 'truncated'):
+            self.seed(True)
+        self.assertFalse(any(c[:2] == ('issue', 'create') for c in self.client.calls))
+
+        noise = [
+            dict(id=f'noise-{i}', title=f'Other fresh-v5 note {i}', description='fresh-v5',
+                 project_id='other-project', workspace_id=self.client.workspace,
+                 status='done', assignee_id=None, assignee_type=None)
+            for i in range(99)
+        ]
+        for collision in [
+            dict(id='cross-marker', title='Copied pilot body',
+                 description=f'Body `{pilot.marker("fresh-v5", CASES[0])}`',
+                 project_id='other-project', workspace_id=self.client.workspace,
+                 status='backlog', assignee_id=None, assignee_type=None),
+            dict(id='cross-title', title=f'[PILOT fresh-v5 {CASES[0]["id"]}] Manual copy',
+                 description='fresh-v5 without marker',
+                 project_id='other-project', workspace_id=self.client.workspace,
+                 status='backlog', assignee_id=None, assignee_type=None),
+        ]:
+            self.client.issues = copy.deepcopy(noise) + [collision]
+            self.client.calls.clear()
+            with self.subTest(collision=collision['id']), self.assertRaisesRegex(pilot.PilotError, 'another project/workspace'):
+                self.seed(True)
+            self.assertFalse(any(c[:2] == ('issue', 'create') for c in self.client.calls))
+
+    def test_legacy_0_7_1_omits_project_flag_and_enforces_workspace_truncation(self):
+        for legacy_version in [(0, 7, 1), (0, 12, 9)]:
+            with self.subTest(version=legacy_version):
+                self.client = FakeClient(version=legacy_version)
+                self.seed(True)
+                searches = [c for c in self.client.calls if c[:2] == ('issue', 'search')]
+                self.assertEqual(searches, [('issue', 'search', 'fresh-v5', '--include-closed', '--limit', '100')])
+                self.client.issues.extend(
+                    dict(id=f'noise-{i}', title=f'Unrelated fresh-v5 {i}', description='fresh-v5',
+                         project_id='other-project', workspace_id=self.client.workspace,
+                         status='done', assignee_id=None, assignee_type=None)
+                    for i in range(100)
+                )
+                with self.assertRaisesRegex(pilot.PilotError, 'truncated'):
+                    self.seed(True)
+
+    def test_client_parses_and_validates_cli_version(self):
+        with patch('pilot_issues.subprocess.run') as run_mock:
+            run_mock.return_value = subprocess.CompletedProcess(['multica', 'version'], 0, 'multica 0.13.0 (commit: abc)\n', '')
+            self.assertEqual(pilot.Client('ws-test').version, (0, 13, 0))
+            run_mock.return_value = subprocess.CompletedProcess(['multica', 'version'], 0, 'multica 0.7.1\n', '')
+            self.assertEqual(pilot.Client('ws-test').version, (0, 7, 1))
+            run_mock.return_value = subprocess.CompletedProcess(['multica', 'version'], 0, 'multica 0.7.0\n', '')
+            with self.assertRaisesRegex(pilot.PilotError, '0.7.1 or newer'):
+                pilot.Client('ws-test')
 
 
 if __name__ == '__main__':

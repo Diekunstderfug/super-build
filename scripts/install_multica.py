@@ -36,6 +36,8 @@ READ_ONLY_COMMANDS = (
     ('squad', 'member', 'list'),
 )
 READ_RETRY_DELAYS = (0.25, 0.75)
+THINKING_LEVEL_RE = re.compile(r'^[a-z0-9][a-z0-9_-]{0,63}$')
+MAX_CONCURRENT_TASKS_RANGE = (1, 50)
 
 
 class InstallError(Exception):
@@ -164,6 +166,164 @@ def parse_runtime_map(raw):
     raise InstallError('Unsupported runtime_map format')
 
 
+def parse_model_map(raw):
+    """Parse per-role model overrides from either a role->model dict or CLI ROLE=MODEL list."""
+    if raw is None:
+        return {}
+    if isinstance(raw, dict):
+        result = {}
+        for role, model in raw.items():
+            if role not in SPECS:
+                raise InstallError(f'Unknown role in model_map: {role}')
+            if not isinstance(model, str) or not model.strip() or any(ch.isspace() or ord(ch) < 32 for ch in model.strip()):
+                raise InstallError(f'Model for role {role} must be a nonempty identifier without whitespace')
+            result[role] = model.strip()
+        return result
+    if isinstance(raw, list):
+        result = {}
+        for entry in raw:
+            if not isinstance(entry, str) or '=' not in entry:
+                raise InstallError(f'Invalid --model-map entry (expected ROLE=MODEL): {entry}')
+            role, model = entry.split('=', 1)
+            role, model = role.strip(), model.strip()
+            if role not in SPECS:
+                raise InstallError(f'Unknown role in --model-map: {role}')
+            if not model or any(ch.isspace() or ord(ch) < 32 for ch in model):
+                raise InstallError(f'Invalid or empty model in --model-map for {role}')
+            if role in result:
+                raise InstallError(f'Duplicate role in --model-map: {role}')
+            result[role] = model
+        return result
+    raise InstallError('Unsupported model_map format')
+
+
+def parse_thinking_map(raw):
+    """Parse per-role thinking-level overrides from a role->level dict or CLI ROLE=LEVEL list."""
+    if raw is None:
+        return {}
+    if isinstance(raw, dict):
+        result = {}
+        for role, level in raw.items():
+            if role not in SPECS:
+                raise InstallError(f'Unknown role in thinking_map: {role}')
+            if not isinstance(level, str) or not THINKING_LEVEL_RE.fullmatch(level.strip()):
+                raise InstallError(
+                    f'Invalid thinking level for role {role}: expected lowercase runtime identifier (e.g. low|medium|high|xhigh|max)'
+                )
+            result[role] = level.strip()
+        return result
+    if isinstance(raw, list):
+        result = {}
+        for entry in raw:
+            if not isinstance(entry, str) or '=' not in entry:
+                raise InstallError(f'Invalid --thinking-map entry (expected ROLE=LEVEL): {entry}')
+            role, level = entry.split('=', 1)
+            role, level = role.strip(), level.strip()
+            if role not in SPECS:
+                raise InstallError(f'Unknown role in --thinking-map: {role}')
+            if not THINKING_LEVEL_RE.fullmatch(level):
+                raise InstallError(
+                    f'Invalid thinking level in --thinking-map for {role}: {level!r} (expected lowercase runtime identifier such as low|medium|high|xhigh|max)'
+                )
+            if role in result:
+                raise InstallError(f'Duplicate role in --thinking-map: {role}')
+            result[role] = level
+        return result
+    raise InstallError('Unsupported thinking_map format')
+
+
+def parse_max_concurrent_tasks(raw):
+    """Validate optional agent max_concurrent_tasks (integer 1..50 per Multica 0.13.0)."""
+    if raw is None:
+        return None
+    if isinstance(raw, bool):
+        raise InstallError('max_concurrent_tasks must be an integer between 1 and 50')
+    if isinstance(raw, int):
+        value = raw
+    elif isinstance(raw, str) and re.fullmatch(r'-?\d+', raw.strip()):
+        value = int(raw.strip())
+    else:
+        raise InstallError('max_concurrent_tasks must be an integer between 1 and 50')
+    lo, hi = MAX_CONCURRENT_TASKS_RANGE
+    if not (lo <= value <= hi):
+        raise InstallError(f'max_concurrent_tasks must be between {lo} and {hi} (got {value})')
+    return value
+
+
+def _parse_runtime_limit(raw, label):
+    lo, hi = MAX_CONCURRENT_TASKS_RANGE
+    if isinstance(raw, bool):
+        raise InstallError(f'Runtime concurrency limit for {label} must be "none" or an integer between {lo} and {hi}')
+    if isinstance(raw, int):
+        if not (lo <= raw <= hi):
+            raise InstallError(f'Runtime concurrency limit for {label} must be "none" or an integer between {lo} and {hi} (got {raw})')
+        return raw
+    if isinstance(raw, str):
+        token = raw.strip()
+        if token.casefold() == 'none':
+            return 'none'
+        if re.fullmatch(r'-?\d+', token):
+            value = int(token)
+            if lo <= value <= hi:
+                return value
+    raise InstallError(f'Runtime concurrency limit for {label} must be "none" or an integer between {lo} and {hi}')
+
+
+def parse_runtime_concurrency(raw):
+    """Parse runtime concurrency caps from a runtime_id->limit dict or CLI RUNTIME_ID=LIMIT|none list."""
+    if raw is None:
+        return {}
+    if isinstance(raw, dict):
+        result = {}
+        for runtime_id, limit in raw.items():
+            if not isinstance(runtime_id, str) or not runtime_id.strip():
+                raise InstallError('Runtime ID in runtime_concurrency must be a nonempty string')
+            key = runtime_id.strip()
+            if key in result:
+                raise InstallError(f'Duplicate runtime ID in runtime_concurrency: {key}')
+            result[key] = _parse_runtime_limit(limit, key)
+        return result
+    if isinstance(raw, list):
+        result = {}
+        for entry in raw:
+            if not isinstance(entry, str) or '=' not in entry:
+                raise InstallError(f'Invalid --runtime-concurrency entry (expected RUNTIME_ID=LIMIT|none): {entry}')
+            runtime_id, limit = entry.split('=', 1)
+            runtime_id = runtime_id.strip()
+            if not runtime_id:
+                raise InstallError('Empty runtime ID in --runtime-concurrency')
+            if runtime_id in result:
+                raise InstallError(f'Duplicate runtime ID in --runtime-concurrency: {runtime_id}')
+            result[runtime_id] = _parse_runtime_limit(limit, runtime_id)
+        return result
+    raise InstallError('Unsupported runtime_concurrency format')
+
+
+def check_cli_version(args):
+    try:
+        version = subprocess.run(['multica', 'version'], capture_output=True, text=True, timeout=15)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise InstallError('Cannot run multica version') from error
+    match = re.search(r'\bmultica\s+(\d+)\.(\d+)\.(\d+)', version.stdout)
+    if version.returncode or not match or tuple(map(int, match.groups())) < (0, 7, 1):
+        raise InstallError('Multica CLI 0.7.1 or newer is required')
+    cli_version = tuple(map(int, match.groups()))
+    v13_flags = []
+    if getattr(args, 'public_to_workspace', False):
+        v13_flags.append('--public-to-workspace')
+    if getattr(args, 'model_map', None):
+        v13_flags.append('--model-map')
+    if getattr(args, 'thinking_map', None):
+        v13_flags.append('--thinking-map')
+    if getattr(args, 'max_concurrent_tasks', None) is not None:
+        v13_flags.append('--max-concurrent-tasks')
+    if getattr(args, 'runtime_concurrency', None):
+        v13_flags.append('--runtime-concurrency')
+    if v13_flags and cli_version < (0, 13, 0):
+        raise InstallError(f'{", ".join(v13_flags)} requires Multica CLI 0.13.0 or newer')
+    return cli_version
+
+
 def resolve_runtimes(args, existing_agents, valid_runtime_ids):
     """Validate default/override runtimes and optionally preserve live agent runtimes."""
     overrides = parse_runtime_map(getattr(args, 'runtime_map', None))
@@ -226,7 +386,7 @@ def verify_agent(args, stem, agent_id, skill_ids, allow_additional=False, check_
         raise InstallError(f'Cannot verify description for {label}')
     if details.get('archived') or details.get('is_archived') or details.get('archived_at'):
         raise InstallError(f'Cannot reuse archived agent {label}')
-    verify_agent_permissions(args, details, label)
+    verify_agent_options(args, details, stem, label)
     if any(skill not in skill_ids for skill in skills):
         raise InstallError(f'Cannot reuse {label}: a required skill is missing from the workspace')
     actual = ids_from_bindings(collection(cli(args, ['agent', 'skills', 'list', agent_id]), 'skills'))
@@ -273,10 +433,98 @@ def verify_agent_permissions(args, details, label):
         )
 
 
+def model_for(args, role):
+    raw = getattr(args, 'model_map', None)
+    mapping = raw if isinstance(raw, dict) else parse_model_map(raw)
+    return mapping.get(role)
+
+
+def thinking_for(args, role):
+    raw = getattr(args, 'thinking_map', None)
+    mapping = raw if isinstance(raw, dict) else parse_thinking_map(raw)
+    return mapping.get(role)
+
+
+def max_concurrent_tasks_for(args):
+    raw = getattr(args, 'max_concurrent_tasks', None)
+    return raw if (raw is None or (isinstance(raw, int) and not isinstance(raw, bool))) else parse_max_concurrent_tasks(raw)
+
+
+def verify_agent_options(args, details, stem, label):
+    verify_agent_permissions(args, details, label)
+    expected_model = model_for(args, stem)
+    if expected_model is not None and details.get('model') != expected_model:
+        raise InstallError(
+            f'Cannot verify model for {label} (expected {expected_model!r}, got {details.get("model")!r}); refresh incompatible agents explicitly before reuse'
+        )
+    expected_thinking = thinking_for(args, stem)
+    if expected_thinking is not None and details.get('thinking_level') != expected_thinking:
+        raise InstallError(
+            f'Cannot verify thinking_level for {label} (expected {expected_thinking!r}, got {details.get("thinking_level")!r}); refresh incompatible agents explicitly before reuse'
+        )
+    expected_tasks = max_concurrent_tasks_for(args)
+    actual_tasks = details.get('max_concurrent_tasks')
+    if expected_tasks is not None and (isinstance(actual_tasks, bool) or actual_tasks != expected_tasks):
+        raise InstallError(
+            f'Cannot verify max_concurrent_tasks for {label} (expected {expected_tasks}, got {actual_tasks!r}); refresh incompatible agents explicitly before reuse'
+        )
+
+
+def agent_options_match(args, details, stem):
+    if getattr(args, 'public_to_workspace', False) and not agent_is_public_to_workspace(details):
+        return False
+    expected_model = model_for(args, stem)
+    if expected_model is not None and details.get('model') != expected_model:
+        return False
+    expected_thinking = thinking_for(args, stem)
+    if expected_thinking is not None and details.get('thinking_level') != expected_thinking:
+        return False
+    expected_tasks = max_concurrent_tasks_for(args)
+    actual_tasks = details.get('max_concurrent_tasks')
+    if expected_tasks is not None and (isinstance(actual_tasks, bool) or actual_tasks != expected_tasks):
+        return False
+    return True
+
+
 def agent_permission_flags(args):
     if getattr(args, 'public_to_workspace', False):
         return ['--permission-mode', 'public_to', '--public-to-workspace']
     return []
+
+
+def agent_option_flags(args, stem):
+    flags = list(agent_permission_flags(args))
+    model = model_for(args, stem)
+    if model is not None:
+        flags += ['--model', model]
+    thinking = thinking_for(args, stem)
+    if thinking is not None:
+        flags += ['--thinking-level', thinking]
+    max_tasks = max_concurrent_tasks_for(args)
+    if max_tasks is not None:
+        flags += ['--max-concurrent-tasks', str(max_tasks)]
+    return flags
+
+
+def runtime_concurrency_matches(runtime_item, expected):
+    actual = runtime_item.get('max_concurrent_tasks')
+    if expected == 'none':
+        return actual is None
+    return not isinstance(actual, bool) and actual == expected
+
+
+def verify_runtime_concurrency(runtimes, runtime_concurrency):
+    if not runtime_concurrency:
+        return
+    by_id = {id_value(item): item for item in runtimes}
+    for runtime_id, expected in runtime_concurrency.items():
+        item = by_id.get(runtime_id)
+        if item is None:
+            raise InstallError(f'Runtime ID not found in workspace read-back: {runtime_id}')
+        if not runtime_concurrency_matches(item, expected):
+            raise InstallError(
+                f'Cannot verify runtime concurrency for {runtime_id} (expected {expected}, got {item.get("max_concurrent_tasks")!r})'
+            )
 
 
 def verify_squad_handoff_mode(detail, label):
@@ -407,19 +655,24 @@ def sync_profiles(args, profiles):
         raise InstallError('--update-existing and --reuse-existing cannot be combined')
     if getattr(args, 'preserve_existing_runtimes', False) and not (args.update_existing or args.reuse_existing):
         raise InstallError('--preserve-existing-runtimes requires --update-existing or --reuse-existing')
-    try:
-        version = subprocess.run(['multica', 'version'], capture_output=True, text=True, timeout=15)
-    except (OSError, subprocess.TimeoutExpired) as error:
-        raise InstallError('Cannot run multica version') from error
-    match = re.search(r'\bmultica\s+(\d+)\.(\d+)\.(\d+)', version.stdout)
-    if version.returncode or not match or tuple(map(int, match.groups())) < (0, 7, 1):
-        raise InstallError('Multica CLI 0.7.1 or newer is required')
-    cli_version = tuple(map(int, match.groups()))
-    if getattr(args, 'public_to_workspace', False) and cli_version < (0, 13, 0):
-        raise InstallError('--public-to-workspace requires Multica CLI 0.13.0 or newer')
+    parse_runtime_map(getattr(args, 'runtime_map', None))
+    model_map = parse_model_map(getattr(args, 'model_map', None))
+    thinking_map = parse_thinking_map(getattr(args, 'thinking_map', None))
+    max_concurrent_tasks = parse_max_concurrent_tasks(getattr(args, 'max_concurrent_tasks', None))
+    runtime_concurrency = parse_runtime_concurrency(getattr(args, 'runtime_concurrency', None))
+    work_args = copy.copy(args)
+    work_args.runtime_id = args.runtime_id.strip()
+    work_args.model_map = model_map
+    work_args.thinking_map = thinking_map
+    work_args.max_concurrent_tasks = max_concurrent_tasks
+    work_args.runtime_concurrency = runtime_concurrency
+    cli_version = check_cli_version(work_args)
     manifest = prepare_bundle()
     runtimes = collection(cli(args, ['runtime', 'list']), 'runtimes')
-    valid_runtime_ids = {id_value(item) for item in runtimes}
+    runtimes_by_id = {id_value(item): item for item in runtimes}
+    valid_runtime_ids = set(runtimes_by_id)
+    if any(rt_id not in valid_runtime_ids for rt_id in runtime_concurrency):
+        raise InstallError('Runtime ID in runtime_concurrency not found in the selected workspace')
     existing_agents = matching_objects(
         collection(cli(args, ['agent', 'list', '--include-archived']), 'agents'),
         [label for label, _, _ in SPECS.values()], 'Agent',
@@ -431,8 +684,6 @@ def sync_profiles(args, profiles):
     )
     existing_skills = matching_objects(collection(cli(args, ['skill', 'list']), 'skills'), SKILLS, 'Skill')
     effective_map = resolve_runtimes(args, existing_agents, valid_runtime_ids)
-    work_args = copy.copy(args)
-    work_args.runtime_id = args.runtime_id.strip()
     work_args.runtime_map = effective_map
     work_args._cli_version = cli_version
     collisions = [f'agent: {label}' for label, _, _ in SPECS.values()
@@ -445,6 +696,7 @@ def sync_profiles(args, profiles):
     if collisions:
         raise InstallError('Existing names found; no workspace changes made: ' + ', '.join(collisions))
     if work_args.reuse_existing:
+        verify_runtime_concurrency(runtimes, runtime_concurrency)
         managed_squads = matching_objects(all_squads, [s['name'] for s in prepare.SQUADS.values()], 'Squad')
         for squad_item in managed_squads.values():
             squad_detail = object_response(cli(work_args, ['squad', 'get', id_value(squad_item)]), 'squad')
@@ -496,7 +748,7 @@ def sync_profiles(args, profiles):
                 required = {reuse_skills[name] for name in SPECS[stem][1] if name in reuse_skills}
                 if (detail.get('instructions') == prompt and detail.get('description') == SPECS[stem][2]
                         and str(detail.get('runtime_id', '')) == runtime_for(work_args, stem)
-                        and (not getattr(work_args, 'public_to_workspace', False) or agent_is_public_to_workspace(detail))
+                        and agent_options_match(work_args, detail, stem)
                         and all(name in reuse_skills for name in SPECS[stem][1])
                         and original_bindings[stem] == required):
                     unchanged_agents.add(stem)
@@ -507,6 +759,14 @@ def sync_profiles(args, profiles):
     non_default = {stem: runtime_for(work_args, stem) for stem in SPECS if runtime_for(work_args, stem) != work_args.runtime_id}
     if non_default:
         print('Runtime overrides: ' + ', '.join(f'{SPECS[s][0]}={rt}' for s, rt in non_default.items()))
+    if model_map:
+        print('Model overrides: ' + ', '.join(f'{SPECS[s][0]}={model_map[s]}' for s in SPECS if s in model_map))
+    if thinking_map:
+        print('Thinking overrides: ' + ', '.join(f'{SPECS[s][0]}={thinking_map[s]}' for s in SPECS if s in thinking_map))
+    if max_concurrent_tasks is not None:
+        print(f'Agent max concurrent tasks: {max_concurrent_tasks}')
+    if runtime_concurrency:
+        print('Runtime concurrency: ' + ', '.join(f'{rt}={limit}' for rt, limit in runtime_concurrency.items()))
     if getattr(work_args, 'public_to_workspace', False):
         print('Agent permissions: public_to (--public-to-workspace)')
     if len(squad_targets) == 1:
@@ -534,10 +794,16 @@ def sync_profiles(args, profiles):
               ', '.join(f'{name} ({skill_id})' for name, skill_id in overwrite_targets.items()))
     if work_args.update_existing:
         print('Update existing objects in place; shared agents and skills may affect other squads.')
+        updated_fields = ['name', 'description', 'instructions', 'runtime']
+        if model_map:
+            updated_fields.append('mapped models (--model-map)')
+        if thinking_map:
+            updated_fields.append('mapped thinking levels (--thinking-map)')
+        if max_concurrent_tasks is not None:
+            updated_fields.append('max concurrent tasks (--max-concurrent-tasks)')
         if getattr(work_args, 'public_to_workspace', False):
-            print('Agent name, description, instructions, runtime, workspace invocation permissions (--public-to-workspace) and skill bindings will be updated; other agent settings are preserved.')
-        else:
-            print('Agent name, description, instructions, runtime and skill bindings will be updated; other agent settings are preserved.')
+            updated_fields.append('workspace invocation permissions (--public-to-workspace)')
+        print(f'Agent {", ".join(updated_fields)} and skill bindings will be updated; other agent settings are preserved.')
         for stem, agent_id in reuse_agents.items():
             print(f'  Update agent {SPECS[stem][0]} ({agent_id}); runtime: {runtime_for(work_args, stem)}; current skill IDs: {", ".join(sorted(original_bindings[stem])) or "none"}; desired skills: {", ".join(SPECS[stem][1])}')
         for profile_key, target_name, (squad_id, _, current_members) in squad_plans:
@@ -570,16 +836,26 @@ def sync_profiles(args, profiles):
         if stem in reuse_agents:
             if work_args.update_existing and stem not in unchanged_agents:
                 agent_id = agents[stem]
-                cli(work_args, ['agent', 'update', agent_id, '--name', label, '--runtime-id', runtime_for(work_args, stem), '--description', description, '--instructions', prompt, *agent_permission_flags(work_args)])
+                cli(work_args, ['agent', 'update', agent_id, '--name', label, '--runtime-id', runtime_for(work_args, stem), '--description', description, '--instructions', prompt, *agent_option_flags(work_args, stem)])
                 print(f'Updated agent {label}: {agent_id}', flush=True)
                 cli(work_args, ['agent', 'skills', 'set', agent_id, '--skill-ids', ','.join(skill_ids[s] for s in skills)])
                 verify_agent(work_args, stem, agent_id, skill_ids, check_description=True)
             continue
-        obj = object_response(cli(work_args, ['agent', 'create', '--name', label, '--runtime-id', runtime_for(work_args, stem), '--description', description, '--instructions', prompt, *agent_permission_flags(work_args)]), 'agent')
+        obj = object_response(cli(work_args, ['agent', 'create', '--name', label, '--runtime-id', runtime_for(work_args, stem), '--description', description, '--instructions', prompt, *agent_option_flags(work_args, stem)]), 'agent')
         agent_id = agents[stem] = id_value(obj)
         print(f'Created agent {label}: {agent_id}', flush=True)
         cli(work_args, ['agent', 'skills', 'add', agent_id, '--skill-ids', ','.join(skill_ids[s] for s in skills)])
         verify_agent(work_args, stem, agent_id, skill_ids)
+    if runtime_concurrency:
+        if not work_args.reuse_existing:
+            for rt_id, limit in runtime_concurrency.items():
+                if work_args.update_existing and runtime_concurrency_matches(runtimes_by_id[rt_id], limit):
+                    continue
+                updated_rt = object_response(cli(work_args, ['runtime', 'concurrency', rt_id, str(limit)]), 'runtime')
+                if id_value(updated_rt) != rt_id:
+                    raise InstallError(f'Runtime concurrency update for {rt_id} returned unexpected ID')
+                print(f'Updated runtime concurrency {rt_id}: {limit}', flush=True)
+        verify_runtime_concurrency(collection(cli(work_args, ['runtime', 'list']), 'runtimes'), runtime_concurrency)
     # Check reused objects again before attaching them; never edit their bindings.
     for name, skill_id in reuse_skills.items():
         verify_skill(work_args, name, skill_id, manifest)
@@ -602,6 +878,10 @@ def parse_args():
     parser.add_argument('--runtime-id', required=True, help='Default runtime ID for reusable agents')
     parser.add_argument('--runtime-map', action='append', default=[], metavar='ROLE=RUNTIME_ID', help='Override runtime ID for a specific role (repeatable)')
     parser.add_argument('--preserve-existing-runtimes', action='store_true', help='Keep existing managed agents current workspace runtime IDs unless overridden via --runtime-map; requires --update-existing or --reuse-existing')
+    parser.add_argument('--model-map', action='append', default=[], metavar='ROLE=MODEL', help='Override model identifier for a specific role (--model on agent create/update; repeatable, requires Multica 0.13.0+)')
+    parser.add_argument('--thinking-map', action='append', default=[], metavar='ROLE=LEVEL', help='Override reasoning/thinking level for a specific role (--thinking-level on agent create/update, e.g. low|medium|high|xhigh|max; repeatable, requires Multica 0.13.0+)')
+    parser.add_argument('--max-concurrent-tasks', metavar='N', help='Set max concurrent runs per managed agent (1-50 via --max-concurrent-tasks on agent create/update; requires Multica 0.13.0+)')
+    parser.add_argument('--runtime-concurrency', action='append', default=[], metavar='RUNTIME_ID=LIMIT', help='Set or clear a runtime-wide concurrency cap (1-50 or none via multica runtime concurrency; repeatable, requires Multica 0.13.0+)')
     parser.add_argument('--public-to-workspace', action='store_true', help='Grant all workspace members invocation permission on managed agents (--permission-mode public_to --public-to-workspace; requires Multica 0.13.0+)')
     parser.add_argument('--profile', help='Configured Multica CLI profile')
     parser.add_argument('--squad-profile', choices=(*prepare.SQUADS, 'all'), default='research-engineering', help='Workflow policy and squad membership')

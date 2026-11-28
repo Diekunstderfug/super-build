@@ -21,7 +21,7 @@ The checks cover complete resource packaging, deterministic archives, unsafe-pat
 
 | Check | Observed result |
 | --- | --- |
-| Offline script suite | 81 tests passed. |
+| Offline script suite | 92 tests passed. |
 | Quantity-analysis example | 10 tests passed. |
 | Article-preview example | 12 tests passed. |
 | Generated package | Nine agent prompts, six squad policies and thirteen complete skill archives generated. |

@@ -15,7 +15,17 @@ SQUAD_POLICY_COMMON = {
     profile: ("squads/research-common.md" if profile == "open-research" else "squads/common.md")
     for profile in SQUADS
 }
-RESOURCE_DIRS = {"references", "assets", "templates"}
+RESOURCE_ALLOWLIST = {
+    "references": {".md"},
+    "templates": {".md"},
+    "scripts": {".py", ".sh"},
+    "assets": {".md", ".json", ".csv", ".svg", ".png"},
+}
+RESOURCE_DIRS = set(RESOURCE_ALLOWLIST)
+MAX_SKILL_ENTRYPOINT_BYTES = 1_048_576
+MAX_SKILL_FILES = 512
+MAX_SKILL_TOTAL_BYTES = 8_388_608
+PNG_MAGIC = b"\x89PNG\r\n\x1a\n"
 
 
 def checked_path(root, relative):
@@ -39,45 +49,89 @@ def read_text(root, relative):
     return content
 
 
+def validate_utf8_nonempty(content, display):
+    try:
+        text = content.decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise ValueError(f"Invalid UTF-8 in skill resource: {display}") from error
+    if not text.strip():
+        raise ValueError(f"Source is empty: {display}")
+
+
+def check_allowed_skill_file(rel_root, relative):
+    if any(part.startswith(".") or part == "__pycache__" for part in relative.parts):
+        raise ValueError(f"Unexpected skill resource: {rel_root}")
+    if relative == Path("SKILL.md"):
+        return
+    section = relative.parts[0] if len(relative.parts) > 1 else None
+    if section not in RESOURCE_ALLOWLIST or relative.suffix not in RESOURCE_ALLOWLIST[section]:
+        raise ValueError(f"Unexpected skill resource: {rel_root}")
+
+
+def validate_skill_content(rel_root, relative, content):
+    if relative == Path("SKILL.md"):
+        validate_utf8_nonempty(content, rel_root)
+        if len(content) > MAX_SKILL_ENTRYPOINT_BYTES:
+            raise ValueError(
+                f"Skill entrypoint exceeds {MAX_SKILL_ENTRYPOINT_BYTES} bytes: {rel_root}"
+            )
+        return
+    if relative.suffix == ".png":
+        if not content:
+            raise ValueError(f"Source is empty: {rel_root}")
+        if not content.startswith(PNG_MAGIC) or len(content) <= len(PNG_MAGIC):
+            raise ValueError(f"Invalid PNG header in skill resource: {rel_root}")
+        return
+    validate_utf8_nonempty(content, rel_root)
+
+
 def skill_files(root, name):
     base = checked_path(root, f"skills/{name}")
-    # All current resources are Markdown. Fail on unexpected content rather than
-    # silently omitting resources or shipping caches, credentials, or local files.
+    # Allow only vetted Open Agent Skills layouts and formats. Fail closed on
+    # unexpected content rather than omitting resources or shipping secrets/caches.
     read_text(root, f"skills/{name}/SKILL.md")
     files = {}
 
     def visit(directory):
         for path in sorted(directory.iterdir()):
-            checked_path(root, path.relative_to(root))
+            rel_root = path.relative_to(root)
+            checked_path(root, rel_root)
             relative = path.relative_to(base)
             if path.is_dir():
                 if relative.parts[0] not in RESOURCE_DIRS or any(
                     part.startswith(".") or part == "__pycache__" for part in relative.parts
                 ):
-                    raise ValueError(f"Unexpected skill directory: {path.relative_to(root)}")
+                    raise ValueError(f"Unexpected skill directory: {rel_root}")
                 visit(path)
-            elif path.is_file() and (
-                relative == Path("SKILL.md")
-                or len(relative.parts) > 1
-                and relative.parts[0] in RESOURCE_DIRS
-                and path.suffix == ".md"
-                and not any(part.startswith(".") for part in relative.parts)
-            ):
-                files[relative.as_posix()] = path.read_bytes()
+            elif path.is_file():
+                check_allowed_skill_file(rel_root, relative)
+                content = path.read_bytes()
+                validate_skill_content(rel_root, relative, content)
+                files[relative.as_posix()] = content
             else:
-                raise ValueError(f"Unexpected skill resource: {path.relative_to(root)}")
+                raise ValueError(f"Unexpected skill resource: {rel_root}")
 
     visit(base)
+    if len(files) > MAX_SKILL_FILES:
+        raise ValueError(
+            f"Skill {name} exceeds {MAX_SKILL_FILES} files ({len(files)})"
+        )
+    total_bytes = sum(len(content) for content in files.values())
+    if total_bytes > MAX_SKILL_TOTAL_BYTES:
+        raise ValueError(
+            f"Skill {name} exceeds {MAX_SKILL_TOTAL_BYTES} uncompressed bytes ({total_bytes})"
+        )
     return dict(sorted(files.items()))
 
 
 def make_archive(files):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", compression=zipfile.ZIP_DEFLATED) as archive:
-        for name, content in files.items():
+        for name, content in sorted(files.items()):
             entry = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
             entry.create_system = 3
-            entry.external_attr = 0o100644 << 16
+            mode = 0o100755 if Path(name).parts[0] == "scripts" else 0o100644
+            entry.external_attr = mode << 16
             entry.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(entry, content)
     return buffer.getvalue()

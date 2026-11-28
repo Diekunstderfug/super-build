@@ -26,11 +26,24 @@ def config(path):
     if not profiles or not isinstance(profiles, list) or set(profiles) - set(SQUADS) or len(profiles) != len(set(profiles)):
         raise ValueError('squad_profiles must name unique known squad profiles')
     overrides = data.get('runtime_map', {})
-    if set(overrides) - set(SPECS):
+    if not isinstance(overrides, dict) or set(overrides) - set(SPECS):
         raise ValueError('runtime_map contains an unknown role')
     public_to_workspace = multica.get('public_to_workspace', False)
     if not isinstance(public_to_workspace, bool):
         raise ValueError('public_to_workspace must be a boolean')
+    for section in ('model_map', 'thinking_map', 'runtime_concurrency'):
+        if section in multica:
+            raise ValueError(f'{section} must be a top-level table, not inside [multica]')
+        if section in data and not isinstance(data[section], dict):
+            raise ValueError(f'{section} must be a table')
+    try:
+        overrides = install_multica.parse_runtime_map(overrides)
+        model_map = install_multica.parse_model_map(data.get('model_map'))
+        thinking_map = install_multica.parse_thinking_map(data.get('thinking_map'))
+        max_concurrent_tasks = install_multica.parse_max_concurrent_tasks(multica.get('max_concurrent_tasks'))
+        runtime_concurrency = install_multica.parse_runtime_concurrency(data.get('runtime_concurrency'))
+    except install_multica.InstallError as error:
+        raise ValueError(str(error)) from error
     root = Path(host.get('tool_root', '.multica/tools')).expanduser()
     if not root.is_absolute():
         root = ROOT / root
@@ -52,6 +65,9 @@ def config(path):
                               overwrite_skills=False, apply=False, runtime_map=overrides,
                               preserve_existing_runtimes=bool(multica.get('preserve_existing_runtimes', False)),
                               public_to_workspace=public_to_workspace,
+                              model_map=model_map, thinking_map=thinking_map,
+                              max_concurrent_tasks=max_concurrent_tasks,
+                              runtime_concurrency=runtime_concurrency,
                               runtime_context={runtime: context for runtime in ids})
     return data, args, profiles, root, research
 
@@ -86,6 +102,14 @@ def native_plan(data):
 
 def verify_workspace(args, profiles):
     """Read back every shared role/skill and selected squad without mutation."""
+    work_args = copy.copy(args)
+    work_args.runtime_id = args.runtime_id.strip()
+    work_args.runtime_map = install_multica.parse_runtime_map(args.runtime_map)
+    work_args.model_map = install_multica.parse_model_map(getattr(args, 'model_map', None))
+    work_args.thinking_map = install_multica.parse_thinking_map(getattr(args, 'thinking_map', None))
+    work_args.max_concurrent_tasks = install_multica.parse_max_concurrent_tasks(getattr(args, 'max_concurrent_tasks', None))
+    work_args.runtime_concurrency = install_multica.parse_runtime_concurrency(getattr(args, 'runtime_concurrency', None))
+    install_multica.check_cli_version(work_args)
     manifest = install_multica.prepare_bundle()
     skill_items = install_multica.collection(install_multica.cli(args, ['skill', 'list']), 'skills')
     skills = install_multica.matching_objects(skill_items, SKILLS, 'Skill')
@@ -97,14 +121,15 @@ def verify_workspace(args, profiles):
         install_multica.verify_skill(args, name, ids[name], manifest)
     agent_items = install_multica.collection(install_multica.cli(args, ['agent', 'list', '--include-archived']), 'agents')
     agents = install_multica.matching_objects(agent_items, [v[0] for v in SPECS.values()], 'Agent')
-    work_args = copy.copy(args)
-    work_args.runtime_id = args.runtime_id.strip()
-    work_args.runtime_map = install_multica.parse_runtime_map(args.runtime_map)
-    if getattr(args, 'preserve_existing_runtimes', False):
+    runtimes = None
+    if getattr(args, 'preserve_existing_runtimes', False) or work_args.runtime_concurrency:
         runtimes = install_multica.collection(install_multica.cli(args, ['runtime', 'list']), 'runtimes')
+    if getattr(args, 'preserve_existing_runtimes', False):
         valid_ids = {install_multica.id_value(item) for item in runtimes}
         work_args.reuse_existing = True
         work_args.runtime_map = install_multica.resolve_runtimes(work_args, agents, valid_ids)
+    if work_args.runtime_concurrency:
+        install_multica.verify_runtime_concurrency(runtimes, work_args.runtime_concurrency)
     role_ids = {}
     for role, (name, _, _) in SPECS.items():
         if name.casefold() not in agents:
@@ -132,7 +157,7 @@ def verify_workspace(args, profiles):
 
 def snapshot_managed(args, profiles, destination):
     """Keep only fields needed to inspect/recover managed configuration changes."""
-    snapshot = {'workspace': args.workspace_id, 'agents': [], 'skills': [], 'squads': []}
+    snapshot = {'workspace': args.workspace_id, 'agents': [], 'skills': [], 'squads': [], 'runtimes': []}
     targets = {'agent': {value[0].casefold() for value in SPECS.values()},
                'skill': {name.casefold() for name in SKILLS},
                'squad': {SQUADS[p]['name'].casefold() for p in profiles}}
@@ -143,7 +168,7 @@ def snapshot_managed(args, profiles, destination):
                 continue
             command = [kind, 'get', str(item['id'])] + (['--with-content'] if kind == 'skill' else [])
             detail = install_multica.object_response(install_multica.cli(args, command), kind)
-            fields = {'agent': ('id', 'name', 'description', 'instructions', 'runtime_id', 'permission_mode', 'invocation_targets', 'visibility'),
+            fields = {'agent': ('id', 'name', 'description', 'instructions', 'runtime_id', 'model', 'thinking_level', 'max_concurrent_tasks', 'permission_mode', 'invocation_targets', 'visibility'),
                       'skill': ('id', 'name', 'content', 'files'),
                       'squad': ('id', 'name', 'instructions', 'leader_id', 'handoff_mode')}[kind]
             saved = {key: detail[key] for key in fields if key in detail}
@@ -152,6 +177,14 @@ def snapshot_managed(args, profiles, destination):
             elif kind == 'squad':
                 saved['members'] = install_multica.cli(args, ['squad', 'member', 'list', str(item['id'])])
             snapshot[kind + 's'].append(saved)
+    runtime_targets = ({install_multica.runtime_for(args, role).strip() for role in SPECS}
+                       | set(install_multica.parse_runtime_concurrency(getattr(args, 'runtime_concurrency', None))))
+    for item in install_multica.collection(install_multica.cli(args, ['runtime', 'list']), 'runtimes'):
+        rt_id = str(item.get('id', '')).strip()
+        if rt_id in runtime_targets:
+            saved_rt = {key: item[key] for key in ('id', 'name') if key in item}
+            saved_rt['max_concurrent_tasks'] = item.get('max_concurrent_tasks')
+            snapshot['runtimes'].append(saved_rt)
     with open(destination, 'x', opener=lambda path, flags: os.open(path, flags, 0o600)) as output:
         json.dump(snapshot, output, indent=2)
 
@@ -200,6 +233,9 @@ def main():
     print(json.dumps({'tools': None if options.remote_only else str(bootstrap_tools.target(tool_root, research)),
                       'research_pack': research, 'remote_only': options.remote_only,
                       'public_to_workspace': args.public_to_workspace,
+                      'model_map': args.model_map, 'thinking_map': args.thinking_map,
+                      'max_concurrent_tasks': args.max_concurrent_tasks,
+                      'runtime_concurrency': args.runtime_concurrency,
                       'native_skills': [{'target': str(p), 'action': a} for _, p, a in native],
                       'squads': profiles, 'apply': options.apply}, indent=2))
     if not options.apply:
@@ -215,7 +251,7 @@ def main():
             state['steps'].append(step)
             journal.write_text(json.dumps(state, indent=2) + '\n')
         try:
-            if args.update_existing and not options.host_only:
+            if (args.update_existing or args.runtime_concurrency) and not options.host_only:
                 snapshot = journal.with_suffix('.before.json')
                 snapshot_managed(args, profiles, snapshot)
                 record({'before_configuration': str(snapshot)})

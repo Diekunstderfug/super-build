@@ -47,7 +47,10 @@ class Client:
         self.prefix = ['multica'] + (['--profile', profile] if profile else []) + ['--workspace-id', workspace]
         result = subprocess.run(['multica', 'version'], capture_output=True, text=True, timeout=15)
         version = re.search(r'\bmultica\s+(\d+)\.(\d+)\.(\d+)', result.stdout)
-        if result.returncode or not version or tuple(map(int, version.groups())) < (0, 7, 1):
+        if result.returncode or not version:
+            raise PilotError('Multica CLI 0.7.1 or newer is required')
+        self.version = tuple(map(int, version.groups()))
+        if self.version < (0, 7, 1):
             raise PilotError('Multica CLI 0.7.1 or newer is required')
 
     def call(self, *command):
@@ -96,25 +99,52 @@ def init_fixtures(workdir, batch):
     return destination
 
 
+def _inspect_pilot_issue(client, batch, project, issue, found):
+    cross_scope = (issue.get('project_id') != project
+                   or issue.get('workspace_id', client.workspace) != client.workspace)
+    for case in CASES:
+        token = f'`{marker(batch, case)}`'
+        has_title = issue.get('title', '').startswith(f'[PILOT {batch} {case["id"]}]')
+        if token not in issue.get('description', ''):
+            if has_title:
+                if cross_scope:
+                    raise PilotError('This batch already exists in another project/workspace; choose a new batch identifier')
+                raise PilotError('Pilot title exists but its identity marker is missing; inspect before retrying')
+            continue
+        if cross_scope:
+            raise PilotError('This batch already exists in another project/workspace; choose a new batch identifier')
+        if case['id'] in found:
+            raise PilotError(f'Duplicate pilot identity: {case["id"]}; resolve it manually')
+        found[case['id']] = issue
+
+
 def find_existing(client, batch, project):
+    if getattr(client, 'version', (0, 13, 0)) >= (0, 13, 0):
+        project_items = collection(client.call('issue', 'search', batch, '--project', project,
+                                               '--include-closed', '--limit', '100'), 'issues')
+        if len(project_items) >= 100:
+            raise PilotError('Pilot search may be truncated; use a narrower/new batch after inspecting existing tickets')
+        found, seen = {}, set()
+        for item in project_items:
+            item_id = str(item['id'])
+            seen.add(item_id)
+            _inspect_pilot_issue(client, batch, project, obj(client.call('issue', 'get', item_id)), found)
+        workspace_items = collection(client.call('issue', 'search', batch,
+                                                 '--include-closed', '--limit', '100'), 'issues')
+        for item in workspace_items:
+            item_id = str(item['id'])
+            if item_id in seen:
+                continue
+            seen.add(item_id)
+            _inspect_pilot_issue(client, batch, project, obj(client.call('issue', 'get', item_id)), found)
+        return found
     items = collection(client.call('issue', 'search', batch,
                                    '--include-closed', '--limit', '100'), 'issues')
     if len(items) >= 100:
         raise PilotError('Pilot search may be truncated; use a narrower/new batch after inspecting existing tickets')
     found = {}
     for item in items:
-        issue = obj(client.call('issue', 'get', str(item['id'])))
-        for case in CASES:
-            token = f'`{marker(batch, case)}`'
-            if token not in issue.get('description', ''):
-                if issue.get('title', '').startswith(f'[PILOT {batch} {case["id"]}]'):
-                    raise PilotError('Pilot title exists but its identity marker is missing; inspect before retrying')
-                continue
-            if issue.get('project_id') != project or issue.get('workspace_id', client.workspace) != client.workspace:
-                raise PilotError('This batch already exists in another project/workspace; choose a new batch identifier')
-            if case['id'] in found:
-                raise PilotError(f'Duplicate pilot identity: {case["id"]}; resolve it manually')
-            found[case['id']] = issue
+        _inspect_pilot_issue(client, batch, project, obj(client.call('issue', 'get', str(item['id']))), found)
     return found
 
 

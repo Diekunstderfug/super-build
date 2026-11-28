@@ -9,6 +9,8 @@ update_existing = false
 public_to_workspace = false
 # Set true with `scripts/setup.py --remote-only` (requires update_existing = true for --plan/--apply; --remote-only --doctor works read-only) to keep existing agents' heterogeneous runtime IDs unless overridden in [runtime_map].
 # preserve_existing_runtimes = false
+# Optional per-agent concurrent run cap (1-50 via --max-concurrent-tasks on agent create/update; requires Multica 0.13.0+; omit to preserve Multica's default of 6 or existing agent values).
+# max_concurrent_tasks = 6
 
 [host]
 # This is an explicit placement declaration, not something inferred from an ID.
@@ -20,6 +22,20 @@ research = true
 # this host. Bootstrap remote hosts separately; do not claim local checks there.
 [runtime_map]
 # software-engineer = "ANOTHER-LOCAL-RUNTIME-UUID"
+
+# Optional per-role model overrides (--model on agent create/update; requires Multica 0.13.0+).
+[model_map]
+# lead = "claude-opus-4-7"
+# software-engineer = "gpt-5.4"
+
+# Optional per-role reasoning/thinking overrides (--thinking-level on agent create/update, e.g. Claude low|medium|high|xhigh|max or runtime model catalog identifier; requires Multica 0.13.0+).
+[thinking_map]
+# lead = "high"
+# verifier = "xhigh"
+
+# Optional runtime-wide concurrent run caps across all agents bound to each runtime (`1`..`50` or `"none"` via `multica runtime concurrency <runtime-id> <limit|none>`; requires Multica 0.13.0+).
+[runtime_concurrency]
+# "REPLACE-WITH-RUNTIME-UUID-FROM-THAT-WORKSPACE" = 4
 
 [native]
 # Optional explicit skill discovery directories for independently started CLIs.

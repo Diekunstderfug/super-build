@@ -11,7 +11,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts' / 'install_multica.py'
 FAKE = r'''#!/usr/bin/env python3
-import json,os,pathlib,sys,zipfile
+import json,os,pathlib,re,sys,zipfile
 p=pathlib.Path(os.environ['FAKE_DB'])
 d=json.loads(p.read_text()) if p.exists() else {'skills':[], 'agents':[], 'squads':[], 'runtimes':[{'id':'runtime-1','name':'Local'}], 'writes':0}
 a=sys.argv[1:]
@@ -26,11 +26,22 @@ def val(flag): return a[a.index(flag)+1]
 def created(kind, obj):
  number=max([int(x['id'].split('-')[-1]) for x in d[kind+'s'] if x['id'].startswith(kind+'-') and x['id'].split('-')[-1].isdigit()]+[0])+1
  obj['id']=kind+'-'+str(number); d[kind+'s'].append(obj); return obj
-write = any(a[:2]==x for x in [['skill','import'],['agent','create'],['agent','update'],['squad','create'],['squad','update']]) or a[:3] in [['agent','skills','add'],['agent','skills','set'],['squad','member','add'],['squad','member','remove'],['squad','member','set-role']]
+write = any(a[:2]==x for x in [['skill','import'],['agent','create'],['agent','update'],['squad','create'],['squad','update'],['runtime','concurrency']]) or a[:3] in [['agent','skills','add'],['agent','skills','set'],['squad','member','add'],['squad','member','remove'],['squad','member','set-role']]
 if write:
  d['writes']+=1
  if os.getenv('FAIL_AT') == str(d['writes']): p.write_text(json.dumps(d)); sys.exit(7)
 if a[:2] == ['runtime','list']: out=d['runtimes']
+elif a[:2] == ['runtime','concurrency']:
+ if is_legacy or len(a) != 6 or a[4:] != ['--output','json']: sys.exit(5)
+ out=next((x for x in d['runtimes'] if x['id']==a[2]), None)
+ if out is None: sys.exit(5)
+ lim=a[3]
+ if lim.lower()=='none':
+  out.pop('max_concurrent_tasks',None)
+ else:
+  n=int(lim)
+  if not 1<=n<=50: sys.exit(5)
+  if not omit_v13: out['max_concurrent_tasks']=n
 elif a[:2] in [['skill','list'],['agent','list'],['squad','list']]: out=d[a[0]+'s']
 elif a[:2] == ['skill','import']:
  with zipfile.ZipFile(val('--file')) as z:
@@ -47,7 +58,7 @@ elif a[:2] == ['skill','import']:
   out=created('skill', {'name':name,'content':files.pop('SKILL.md'),'files':[{'path':k,'content':v} for k,v in files.items()]})
 elif a[:2] == ['skill','get']: out=next(x for x in d['skills'] if x['id']==a[2])
 elif a[:2] == ['agent','create']:
- if is_legacy and ('--permission-mode' in a or '--public-to-workspace' in a): sys.exit(5)
+ if is_legacy and any(f in a for f in ('--permission-mode','--public-to-workspace','--model','--thinking-level','--max-concurrent-tasks')): sys.exit(5)
  pm=val('--permission-mode') if '--permission-mode' in a else 'private'
  if pm not in ('private','public_to'): sys.exit(5)
  ptw='--public-to-workspace' in a
@@ -56,13 +67,42 @@ elif a[:2] == ['agent','create']:
  if not omit_v13:
   base['permission_mode']=pm
   base['invocation_targets']=[{'target_type':'workspace'}] if ptw else []
+  base['max_concurrent_tasks']=6
+ if '--model' in a:
+  m=val('--model')
+  if not m or any(c.isspace() for c in m): sys.exit(5)
+  if not omit_v13: base['model']=m
+ if '--thinking-level' in a:
+  tl=val('--thinking-level')
+  if tl and not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,63}', tl): sys.exit(5)
+  if tl and not omit_v13: base['thinking_level']=tl
+ if '--max-concurrent-tasks' in a:
+  mct=int(val('--max-concurrent-tasks'))
+  if not 1<=mct<=50: sys.exit(5)
+  if not omit_v13: base['max_concurrent_tasks']=mct
  out=created('agent',base)
 elif a[:2] == ['agent','get']: out=next(x for x in d['agents'] if x['id']==a[2])
 elif a[:2] == ['agent','update']:
- if is_legacy and ('--permission-mode' in a or '--public-to-workspace' in a): sys.exit(5)
+ if is_legacy and any(f in a for f in ('--permission-mode','--public-to-workspace','--model','--thinking-level','--max-concurrent-tasks')): sys.exit(5)
  out=next(x for x in d['agents'] if x['id']==a[2])
  for flag,key in [('--name','name'),('--runtime-id','runtime_id'),('--description','description'),('--instructions','instructions')]:
   if flag in a: out[key]=val(flag)
+ if '--model' in a:
+  m=val('--model')
+  if m and any(c.isspace() for c in m): sys.exit(5)
+  if not omit_v13:
+   if m=='': out.pop('model',None)
+   else: out['model']=m
+ if '--thinking-level' in a:
+  tl=val('--thinking-level')
+  if tl and not re.fullmatch(r'[a-z0-9][a-z0-9_-]{0,63}', tl): sys.exit(5)
+  if not omit_v13:
+   if tl=='': out.pop('thinking_level',None)
+   else: out['thinking_level']=tl
+ if '--max-concurrent-tasks' in a:
+  mct=int(val('--max-concurrent-tasks'))
+  if not 1<=mct<=50: sys.exit(5)
+  if not omit_v13: out['max_concurrent_tasks']=mct
  if '--permission-mode' in a or '--public-to-workspace' in a:
   if '--permission-mode' not in a: sys.exit(5)
   pm=val('--permission-mode')
@@ -117,6 +157,12 @@ if os.getenv('TAMPER_AGENT') and a[:2] == ['agent','get'] and d['writes'] > int(
 if os.getenv('TAMPER_PERMISSION') and a[:2] == ['agent','get'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')):
  tp=os.getenv('TAMPER_PERMISSION')
  out={**out,'permission_mode':'private','invocation_targets':[]} if tp=='private' else {**out,'permission_mode':'public_to','invocation_targets':[{'target_type':'member','target_id':'user-1'}]}
+if os.getenv('TAMPER_MODEL') and a[:2] == ['agent','get'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')): out={**out,'model':os.getenv('TAMPER_MODEL')}
+if os.getenv('TAMPER_THINKING') and a[:2] == ['agent','get'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')): out={**out,'thinking_level':os.getenv('TAMPER_THINKING')}
+if os.getenv('TAMPER_MAX_TASKS') and a[:2] == ['agent','get'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')): out={**out,'max_concurrent_tasks':int(os.getenv('TAMPER_MAX_TASKS'))}
+if os.getenv('TAMPER_RUNTIME_CONCURRENCY') and a[:2] == ['runtime','list'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')):
+ trc=os.getenv('TAMPER_RUNTIME_CONCURRENCY')
+ out=[{k:v for k,v in r.items() if k!='max_concurrent_tasks'} if trc=='omit' else {**r,'max_concurrent_tasks':int(trc)} for r in out]
 if os.getenv('TAMPER_SQUAD') and a[:2] == ['squad','get'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')): out={**out,'leader_id':'wrong'}
 if os.getenv('TAMPER_HANDOFF') and a[:2] == ['squad','get'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')): out={**out,'handoff_mode':os.getenv('TAMPER_HANDOFF')}
 if os.getenv('TAMPER_HUMAN') and a[:3] == ['squad','member','list'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')):
@@ -732,17 +778,212 @@ class InstallerTests(unittest.TestCase):
         update = self.run_installer('--update-existing', '--apply', **legacy_env)
         self.assertEqual(update.returncode, 0, update.stderr)
 
-        # --public-to-workspace requires 0.13.0+ CLI and fails closed before writes on 0.7.1.
+        # --public-to-workspace and 0.13.0+ model/thinking/concurrency flags fail closed before writes on 0.7.1.
         before = self.state()
-        old_ptw = self.run_installer('--update-existing', '--public-to-workspace', '--apply', **legacy_env)
-        self.assertNotEqual(old_ptw.returncode, 0)
-        self.assertIn('0.13.0', old_ptw.stderr)
-        self.assertEqual(self.state(), before)
+        for v13_args in (
+            ('--public-to-workspace',),
+            ('--model-map', 'lead=claude-opus-4-7'),
+            ('--thinking-map', 'lead=high'),
+            ('--max-concurrent-tasks', '4'),
+            ('--runtime-concurrency', 'runtime-1=3'),
+        ):
+            with self.subTest(v13_args=v13_args):
+                old_opt = self.run_installer('--update-existing', *v13_args, '--apply', **legacy_env)
+                self.assertNotEqual(old_opt.returncode, 0)
+                self.assertIn('0.13.0', old_opt.stderr)
+                self.assertEqual(self.state(), before)
 
-        # 0.13.0 CLI against an older server omitting permission/handoff JSON fields tolerates absence.
+        # 0.13.0 CLI against an older server omitting permission/handoff JSON fields tolerates absence when model/thinking/concurrency unset.
         self.db.unlink()
         older_server = self.run_installer('--public-to-workspace', '--apply', OMIT_V13_FIELDS='1')
         self.assertEqual(older_server.returncode, 0, older_server.stderr)
+
+    def test_model_thinking_and_agent_concurrency_preview_create_update_reuse_and_tamper(self):
+        self.db.write_text(json.dumps({
+            'skills': [], 'agents': [], 'squads': [],
+            'runtimes': [{'id': 'runtime-1', 'name': 'Local'}], 'writes': 0,
+        }))
+        for bad_args in (
+            ('--model-map', 'noequals'),
+            ('--model-map', 'unknown-role=gpt-5.4'),
+            ('--model-map', 'lead='),
+            ('--model-map', 'lead=claude sonnet'),
+            ('--model-map', 'lead=m1', '--model-map', 'lead=m2'),
+            ('--thinking-map', 'noequals'),
+            ('--thinking-map', 'unknown-role=high'),
+            ('--thinking-map', 'lead='),
+            ('--thinking-map', 'lead=HIGH'),
+            ('--thinking-map', 'lead=very high'),
+            ('--thinking-map', 'lead=high!'),
+            ('--thinking-map', 'lead=low', '--thinking-map', 'lead=high'),
+            ('--max-concurrent-tasks', '0'),
+            ('--max-concurrent-tasks', '-1'),
+            ('--max-concurrent-tasks', '51'),
+            ('--max-concurrent-tasks', 'abc'),
+        ):
+            with self.subTest(bad_args=bad_args):
+                bad = self.run_installer(*bad_args, '--apply')
+                self.assertNotEqual(bad.returncode, 0)
+                self.assertEqual(self.state()['writes'], 0)
+
+        opts = (
+            '--model-map', 'lead=claude-opus-4-7',
+            '--model-map', 'software-engineer=gpt-5.4',
+            '--thinking-map', 'lead=high',
+            '--thinking-map', 'verifier=xhigh',
+            '--max-concurrent-tasks', '4',
+        )
+        preview = self.run_installer(*opts)
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn('Model overrides: Lead=claude-opus-4-7, Software Engineer=gpt-5.4', preview.stdout)
+        self.assertIn('Thinking overrides: Lead=high, Verifier=xhigh', preview.stdout)
+        self.assertIn('Agent max concurrent tasks: 4', preview.stdout)
+        self.assertEqual(self.state()['writes'], 0)
+
+        created = self.run_installer(*opts, '--apply')
+        self.assertEqual(created.returncode, 0, created.stderr)
+        initial = self.state()
+        by_name = {a['name']: a for a in initial['agents']}
+        self.assertEqual(by_name['Lead']['model'], 'claude-opus-4-7')
+        self.assertEqual(by_name['Software Engineer']['model'], 'gpt-5.4')
+        self.assertNotIn('model', by_name['Scout'])
+        self.assertEqual(by_name['Lead']['thinking_level'], 'high')
+        self.assertEqual(by_name['Verifier']['thinking_level'], 'xhigh')
+        self.assertNotIn('thinking_level', by_name['Scout'])
+        self.assertTrue(all(a['max_concurrent_tasks'] == 4 for a in initial['agents']))
+
+        # Reuse rejects mismatched model, thinking_level, or max_concurrent_tasks before writes.
+        for mismatch in (
+            ('--model-map', 'lead=claude-sonnet-4-6'),
+            ('--model-map', 'scout=gpt-5.4'),
+            ('--thinking-map', 'lead=low'),
+            ('--thinking-map', 'scout=medium'),
+            ('--max-concurrent-tasks', '6'),
+        ):
+            with self.subTest(mismatch=mismatch):
+                bad_reuse = self.run_installer('--squad-profile', 'open-research', '--reuse-existing', *mismatch, '--apply')
+                self.assertNotEqual(bad_reuse.returncode, 0)
+                self.assertEqual(self.state(), initial)
+
+        # Reuse succeeds when matching overrides are supplied (and also when overrides are omitted).
+        reuse_ok = self.run_installer('--squad-profile', 'open-research', '--reuse-existing', *opts, '--apply')
+        self.assertEqual(reuse_ok.returncode, 0, reuse_ok.stderr)
+        self.assertEqual(self.state()['agents'], initial['agents'])
+        reuse_unmapped = self.run_installer('--squad-profile', 'software-delivery', '--reuse-existing', '--apply')
+        self.assertEqual(reuse_unmapped.returncode, 0, reuse_unmapped.stderr)
+
+        # Update reconciles mapped overrides while preserving unmapped agents' custom model/thinking_level.
+        seeded = self.state()
+        scout = next(a for a in seeded['agents'] if a['name'] == 'Scout')
+        scout['model'] = 'custom-scout-model'
+        scout['thinking_level'] = 'minimal'
+        self.db.write_text(json.dumps(seeded))
+        updated = self.run_installer(
+            '--update-existing',
+            '--model-map', 'lead=claude-sonnet-4-6',
+            '--thinking-map', 'lead=max',
+            '--max-concurrent-tasks', '8',
+            '--apply',
+        )
+        self.assertEqual(updated.returncode, 0, updated.stderr)
+        after = self.state()
+        after_by_name = {a['name']: a for a in after['agents']}
+        self.assertEqual(after_by_name['Lead']['model'], 'claude-sonnet-4-6')
+        self.assertEqual(after_by_name['Lead']['thinking_level'], 'max')
+        self.assertEqual(after_by_name['Scout']['model'], 'custom-scout-model')
+        self.assertEqual(after_by_name['Scout']['thinking_level'], 'minimal')
+        self.assertTrue(all(a['max_concurrent_tasks'] == 8 for a in after['agents']))
+
+        # Repeat --update-existing with identical options makes zero writes.
+        repeat = self.run_installer(
+            '--update-existing',
+            '--model-map', 'lead=claude-sonnet-4-6',
+            '--thinking-map', 'lead=max',
+            '--max-concurrent-tasks', '8',
+            '--apply',
+        )
+        self.assertEqual(repeat.returncode, 0, repeat.stderr)
+        self.assertEqual(self.state(), after)
+
+        # Tampered or omitted read-back fails closed when explicitly configured.
+        for env_case in (
+            {'TAMPER_MODEL': 'tampered-model'},
+            {'TAMPER_THINKING': 'low'},
+            {'TAMPER_MAX_TASKS': '2'},
+            {'OMIT_V13_FIELDS': '1'},
+        ):
+            with self.subTest(env_case=env_case):
+                self.db.unlink()
+                tampered = self.run_installer(*opts, '--apply', TAMPER_AFTER='0', **env_case)
+                self.assertNotEqual(tampered.returncode, 0)
+                self.assertNotIn('read-back passed', tampered.stdout)
+
+    def test_runtime_concurrency_preview_apply_reuse_update_clear_and_tamper(self):
+        base_db = {
+            'skills': [], 'agents': [], 'squads': [],
+            'runtimes': [{'id': 'runtime-1', 'name': 'Local'}, {'id': 'runtime-2', 'name': 'GPU'}],
+            'writes': 0,
+        }
+        self.db.write_text(json.dumps(base_db))
+        for bad_args in (
+            ('--runtime-concurrency', 'noequals'),
+            ('--runtime-concurrency', '=4'),
+            ('--runtime-concurrency', 'runtime-1=0'),
+            ('--runtime-concurrency', 'runtime-1=-3'),
+            ('--runtime-concurrency', 'runtime-1=51'),
+            ('--runtime-concurrency', 'runtime-1=bad'),
+            ('--runtime-concurrency', 'runtime-1=2', '--runtime-concurrency', 'runtime-1=4'),
+            ('--runtime-concurrency', 'missing-runtime=4'),
+        ):
+            with self.subTest(bad_args=bad_args):
+                bad = self.run_installer(*bad_args, '--apply')
+                self.assertNotEqual(bad.returncode, 0)
+                self.assertEqual(self.state()['writes'], 0)
+
+        preview = self.run_installer('--runtime-concurrency', 'runtime-1=3', '--runtime-concurrency', 'runtime-2=none')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn('Runtime concurrency: runtime-1=3, runtime-2=none', preview.stdout)
+        self.assertEqual(self.state()['writes'], 0)
+
+        applied = self.run_installer('--runtime-concurrency', 'runtime-1=3', '--runtime-concurrency', 'runtime-2=2', '--apply')
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        capped = self.state()
+        rt_by_id = {r['id']: r for r in capped['runtimes']}
+        self.assertEqual(rt_by_id['runtime-1']['max_concurrent_tasks'], 3)
+        self.assertEqual(rt_by_id['runtime-2']['max_concurrent_tasks'], 2)
+
+        # Reuse fails closed if runtime concurrency differs, and succeeds without extra runtime writes when matching.
+        bad_reuse = self.run_installer('--squad-profile', 'open-research', '--reuse-existing', '--runtime-concurrency', 'runtime-1=5', '--apply')
+        self.assertNotEqual(bad_reuse.returncode, 0)
+        self.assertEqual(self.state(), capped)
+
+        ok_reuse = self.run_installer('--squad-profile', 'open-research', '--reuse-existing', '--runtime-concurrency', 'runtime-1=3', '--apply')
+        self.assertEqual(ok_reuse.returncode, 0, ok_reuse.stderr)
+
+        # Repeat --update-existing is idempotent, and 'none' clears an existing runtime limit.
+        before_repeat = self.state()
+        repeat = self.run_installer('--update-existing', '--runtime-concurrency', 'runtime-1=3', '--runtime-concurrency', 'runtime-2=2', '--apply')
+        self.assertEqual(repeat.returncode, 0, repeat.stderr)
+        self.assertEqual(self.state(), before_repeat)
+
+        cleared = self.run_installer('--update-existing', '--runtime-concurrency', 'runtime-2=none', '--apply')
+        self.assertEqual(cleared.returncode, 0, cleared.stderr)
+        after_clear = self.state()
+        rt_after = {r['id']: r for r in after_clear['runtimes']}
+        self.assertEqual(rt_after['runtime-1']['max_concurrent_tasks'], 3)
+        self.assertNotIn('max_concurrent_tasks', rt_after['runtime-2'])
+
+        repeat_clear = self.run_installer('--update-existing', '--runtime-concurrency', 'runtime-2=none', '--apply')
+        self.assertEqual(repeat_clear.returncode, 0, repeat_clear.stderr)
+        self.assertEqual(self.state(), after_clear)
+
+        # Tampered runtime list read-back fails closed for both integer caps and 'none'.
+        for flag_val, tamper_val in (('runtime-1=4', 'omit'), ('runtime-1=none', '4')):
+            with self.subTest(flag_val=flag_val, tamper_val=tamper_val):
+                self.db.write_text(json.dumps(base_db))
+                bad_rt = self.run_installer('--runtime-concurrency', flag_val, '--apply', TAMPER_AFTER='0', TAMPER_RUNTIME_CONCURRENCY=tamper_val)
+                self.assertNotEqual(bad_rt.returncode, 0)
+                self.assertIn('runtime concurrency', bad_rt.stderr)
 
 
 if __name__ == '__main__':
