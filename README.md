@@ -39,7 +39,7 @@ sequenceDiagram
     Lead-->>You: Result or next decision
 ```
 
-**Backlog parks work.** A ready squad assignment wakes Lead; its exact roster mention starts the selected agent. Lead records its decision and ends the dispatch run. Workers post substantive results through the supplied return route. In this kit's comment-return route, a plain result comment lets Multica wake Lead. Squad instructions reach Lead, so each assignment carries the context the worker needs. See the official [squad execution and callback rules](https://multica.ai/docs/squads).
+**Backlog parks work.** Squads run with `--handoff-mode leader` (pinned during setup and refresh so accidental `direct` peer handoffs do not bypass Lead coordination). A ready squad assignment wakes Lead; its exact roster mention starts the selected agent, and Lead records its decision and ends the dispatch run. Workers post substantive results through the supplied return route (using `--parent <trigger-comment-id>` when replying in comment-triggered runs), and a plain result comment lets Multica wake Lead. On **squad-assigned issues**, Multica `0.13.0+` injects a Squad Member Brief (`multica squad briefs <squad-id>`) including squad instructions into any activated member, whereas **individually assigned child issues** (`--to-id <agent-id>`) and direct specialist runs do not receive squad instructions—so keeping specialists squad-agnostic and passing a concise 2–4 bullet brief on every assignment remains essential. See the official [squad execution and callback rules](https://multica.ai/docs/squads).
 
 Blocking review findings send the affected work back to its owner for repair and a focused recheck. A human checkpoint resumes only when the relevant approval is present. Lead checks existing work before dispatching so a callback does not create another copy of the same assignment. The [leader loop guide](docs/leader-loop.md) covers these decisions.
 
@@ -79,7 +79,7 @@ The same agent identities can serve several squads. Runtime access and permissio
 
 ## Install and test a fresh workspace
 
-Run on the machine and account that will execute the agents. Use Python 3.12 or newer for the full dependency pack and an authenticated Multica CLI 0.7.1 or newer.
+Run on the machine and account that will execute the agents. Use Python 3.12 or newer for the full dependency pack and an authenticated Multica CLI 0.7.1 or newer (`0.13.0+` recommended for Squad Member Briefs, `--handoff-mode leader` pinning, `issue wakeup` subcommands, and workspace-shared agent permissions).
 
 ```bash
 multica auth status
@@ -88,7 +88,7 @@ multica --workspace-id WORKSPACE_UUID runtime list --output json
 cp setup.example.toml setup.local.toml
 ```
 
-Replace `WORKSPACE_UUID` with the selected workspace ID. In `setup.local.toml`, set `multica.workspace_id` and `multica.runtime_id`. Add that runtime to `host.local_runtime_ids` only if it runs on this host. A workspace member ID is different from a runtime ID. For a named CLI connection, use the same profile for discovery and configuration.
+Replace `WORKSPACE_UUID` with the selected workspace ID. In `setup.local.toml`, set `multica.workspace_id` and `multica.runtime_id`. Add that runtime to `host.local_runtime_ids` only if it runs on this host. A workspace member ID is different from a runtime ID. `multica agent create` defaults to owner-private (`private`); in a shared team workspace, set `public_to_workspace = true` under `[multica]` in `setup.local.toml` (or pass `--public-to-workspace` to `scripts/install_multica.py`, which sets `--permission-mode public_to --public-to-workspace`) so workspace teammates can invoke the installed agents. For a named CLI connection, use the same profile for discovery and configuration.
 
 ```bash
 python3 -B scripts/setup.py --config setup.local.toml --plan
@@ -98,7 +98,7 @@ python3 -B scripts/setup.py --config setup.local.toml --doctor
 
 Setup provisions pinned host tools and configures the agents, methods, and squads. Doctor checks host/configuration readiness; observe actual agent routing separately. Follow the [complete setup and generic pilot guide](docs/new-workspace-pilot.md). For an existing installation, use the [refresh guide](docs/multica-installation.md); a deliberate refresh needs `update_existing=true`. The [manual configuration guide](integrations/multica/README.md) is also available.
 
-Official Multica references: [agent configuration](https://multica.ai/docs/agents-create), [skills](https://multica.ai/docs/skills), [squad setup](https://multica.ai/docs/squads), and the [complete tutorial](https://multica.ai/docs/tutorial). Architecture and setup references checked **2026-11-02**.
+Official Multica references: [agent configuration](https://multica.ai/docs/agents-create), [skills](https://multica.ai/docs/skills), [squad setup](https://multica.ai/docs/squads), and the [complete tutorial](https://multica.ai/docs/tutorial). Architecture and setup references checked **2026-11-28**.
 
 ## Working depth and evidence
 

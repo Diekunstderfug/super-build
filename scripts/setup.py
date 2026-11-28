@@ -28,6 +28,9 @@ def config(path):
     overrides = data.get('runtime_map', {})
     if set(overrides) - set(SPECS):
         raise ValueError('runtime_map contains an unknown role')
+    public_to_workspace = multica.get('public_to_workspace', False)
+    if not isinstance(public_to_workspace, bool):
+        raise ValueError('public_to_workspace must be a boolean')
     root = Path(host.get('tool_root', '.multica/tools')).expanduser()
     if not root.is_absolute():
         root = ROOT / root
@@ -48,6 +51,7 @@ def config(path):
                               update_existing=multica.get('update_existing', False), reuse_existing=False,
                               overwrite_skills=False, apply=False, runtime_map=overrides,
                               preserve_existing_runtimes=bool(multica.get('preserve_existing_runtimes', False)),
+                              public_to_workspace=public_to_workspace,
                               runtime_context={runtime: context for runtime in ids})
     return data, args, profiles, root, research
 
@@ -116,7 +120,8 @@ def verify_workspace(args, profiles):
         squad_id = install_multica.id_value(squads[name.casefold()])
         detail = install_multica.object_response(install_multica.cli(args, ['squad', 'get', squad_id]), 'squad')
         expected = (install_multica.BUNDLE / 'squads' / (profile + '.md')).read_text()
-        if detail.get('instructions') != expected or detail.get('leader_id') != role_ids['lead']:
+        if (detail.get('instructions') != expected or detail.get('leader_id') != role_ids['lead']
+                or detail.get('handoff_mode') not in (None, 'leader')):
             raise ValueError(f'Squad configuration differs: {name}')
         members = install_multica.collection(install_multica.cli(args, ['squad', 'member', 'list', squad_id]), 'members')
         actual = [m['member_id'] for m in members if m.get('member_type') == 'agent' and m.get('member_id') != role_ids['lead']]
@@ -138,9 +143,9 @@ def snapshot_managed(args, profiles, destination):
                 continue
             command = [kind, 'get', str(item['id'])] + (['--with-content'] if kind == 'skill' else [])
             detail = install_multica.object_response(install_multica.cli(args, command), kind)
-            fields = {'agent': ('id', 'name', 'description', 'instructions', 'runtime_id'),
+            fields = {'agent': ('id', 'name', 'description', 'instructions', 'runtime_id', 'permission_mode', 'invocation_targets', 'visibility'),
                       'skill': ('id', 'name', 'content', 'files'),
-                      'squad': ('id', 'name', 'instructions', 'leader_id')}[kind]
+                      'squad': ('id', 'name', 'instructions', 'leader_id', 'handoff_mode')}[kind]
             saved = {key: detail[key] for key in fields if key in detail}
             if kind == 'agent':
                 saved['skills'] = install_multica.cli(args, ['agent', 'skills', 'list', str(item['id'])])
@@ -194,6 +199,7 @@ def main():
         install_multica.sync_profiles(copy.copy(args), profiles)
     print(json.dumps({'tools': None if options.remote_only else str(bootstrap_tools.target(tool_root, research)),
                       'research_pack': research, 'remote_only': options.remote_only,
+                      'public_to_workspace': args.public_to_workspace,
                       'native_skills': [{'target': str(p), 'action': a} for _, p, a in native],
                       'squads': profiles, 'apply': options.apply}, indent=2))
     if not options.apply:

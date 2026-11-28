@@ -1,28 +1,22 @@
 ---
 name: explain-work
-description: Explain research, analysis, technical design, or implemented work in terms of stakeholder need, mechanism, tradeoffs, evidence, and project fit. Use for a quick rundown, design walkthrough, stakeholder explanation, or an optional teaching conversation; it does not automatically create a specification or course.
+description: Explain research, analysis, design, or code in terms of stakeholder need, mechanism, tradeoffs, evidence, and project fit. Use for quick rundowns, design walkthroughs, stakeholder briefings, or optional teaching—without creating unrequested specs or courses.
 ---
 
 # Explain the work and its purpose
 
-## Choose the explanation the reader needs
+## Match reader, depth, and artifacts
 
-Identify what the reader wants to understand or decide and their baseline context; ask a focused question only when a missing distinction materially changes the explanation. Keep quick rundowns quick, and if an explanation did not land, change framing or example rather than repeating the same terms at greater length. Select only needed parts of this method—use [explanation patterns](references/explanation-patterns.md) for deeper walkthroughs or contrasting audiences.
+Identify what the reader needs to understand or decide and their baseline context, asking a question only when a missing distinction materially alters the explanation. Keep quick rundowns brief; if an explanation misses, shift framing or example rather than repeating terms longer, consulting [explanation patterns](references/explanation-patterns.md) for walkthroughs or contrasting audiences.
 
-## Establish what the artifacts support
+Inspect the backing artifact (task, paper, data/result, design, code/diff, test output, brief), preserving source/candidate identity and surfacing doc-vs-code mismatches. Keep **proposed**, **implemented**, **inspected**, **tested**, **measured**, and **verified** claims distinct (local tests prove neither adoption, production readiness, nor business impact); cite artifacts beside claims, flag evidence gaps, and present unbuilt designs as proposals rather than fictional builds.
 
-Inspect the source backing the explanation (task, paper, data/result, design, code/diff, test output, or product brief), preserving candidate/source identity and surfacing any doc-vs-code discrepancies. Keep **proposed**, **implemented**, **inspected**, **tested**, **measured**, and **verified** claims distinct (local tests establish neither adoption, production readiness, nor business benefit). Cite decisive artifacts near each claim, flag missing evidence, and explain unbuilt designs as proposals without reconstructing fictional implementations.
+## Connect purpose, mechanism, and project fit
 
-## Connect purpose, mechanism, and fit
+Lead with the stakeholder situation and useful outcome, then trace one concrete case (`trigger → decisions/transformations → output → consequence`), defining new terms on first use while keeping project vocabulary. State the decisive tradeoff (recorded rationale vs your interpretation), relevant failure/counterexample cases, and a clarifying example or diagram without decorative architecture sprawl.
 
-Open with the useful outcome and stakeholder situation, then trace one concrete case (trigger → decisions/transformations → output → consequence), defining unfamiliar terms on first use while preserving established project vocabulary. Explain why the design fits—its decisive tradeoff (separating recorded rationale from interpretation), relevant failure conditions/counterexamples, and clarifying diagrams or worked examples without decorative architecture sprawl.
+Chain project impact only as far as evidence reaches (`capability → behavior change → outcome improvement`), surfacing dependencies and operating assumptions without turning plausible benefits into proven fit or research findings into feature mandates.
 
-Link work to project outcomes only along supported steps: capability changes behavior → changed behavior may improve an outcome → evidence must support each claim. Surface dependencies and operating assumptions without turning plausible benefits into established fit or research results into feature mandates.
+## Optional teaching and clean finish
 
-## Explain interactively when useful
-
-For teaching, explain one coherent idea, walk through an example, and offer a small application or teach-back prompt—targeting specific misconceptions. Keep participation optional: never quiz before answering a simple question, claim mastery without a response, or turn follow-ups into a course or mandatory loop.
-
-## Finish at the requested depth
-
-Deliver a usable explanation with material uncertainty and a next decision only when needed. Persistent notes or formal deliverables require explicit workflow/request scope; this skill never initiates implementation, dispatches agents, approves technical work, or adds gates, terminology, or retry counters.
+When teaching, cover one coherent idea + concrete example and offer an optional application or teach-back prompt targeting likely misconceptions—never quiz before answering a direct question, claim mastery without a reply, or turn follow-ups into a course/loop. Close at requested depth with material uncertainty and any needed next decision; persistent notes/specs require explicit request scope, and this skill never starts builds, dispatches agents, grants technical approval, or adds gates/IDs/retry counters.

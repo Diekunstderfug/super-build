@@ -15,7 +15,10 @@ import json,os,pathlib,sys,zipfile
 p=pathlib.Path(os.environ['FAKE_DB'])
 d=json.loads(p.read_text()) if p.exists() else {'skills':[], 'agents':[], 'squads':[], 'runtimes':[{'id':'runtime-1','name':'Local'}], 'writes':0}
 a=sys.argv[1:]
-if a == ['version']: print('multica 0.7.1'); sys.exit(0)
+ver=os.getenv('FAKE_VERSION','multica 0.13.0')
+is_legacy=ver.startswith('multica 0.7.')
+omit_v13=bool(os.getenv('OMIT_V13_FIELDS'))
+if a == ['version']: print(ver); sys.exit(0)
 if a[:1] == ['--profile']: a=a[2:]
 if a[:1] != ['--workspace-id'] or a[1] != 'workspace-1': sys.exit(8)
 a=a[2:]
@@ -43,23 +46,52 @@ elif a[:2] == ['skill','import']:
   if strategy != 'fail': sys.exit(9)
   out=created('skill', {'name':name,'content':files.pop('SKILL.md'),'files':[{'path':k,'content':v} for k,v in files.items()]})
 elif a[:2] == ['skill','get']: out=next(x for x in d['skills'] if x['id']==a[2])
-elif a[:2] == ['agent','create']: out=created('agent',{'name':val('--name'),'runtime_id':val('--runtime-id'),'description':val('--description'),'instructions':val('--instructions'),'skills':[]})
+elif a[:2] == ['agent','create']:
+ if is_legacy and ('--permission-mode' in a or '--public-to-workspace' in a): sys.exit(5)
+ pm=val('--permission-mode') if '--permission-mode' in a else 'private'
+ if pm not in ('private','public_to'): sys.exit(5)
+ ptw='--public-to-workspace' in a
+ if ptw and ('--permission-mode' not in a or pm != 'public_to'): sys.exit(5)
+ base={'name':val('--name'),'runtime_id':val('--runtime-id'),'description':val('--description'),'instructions':val('--instructions'),'skills':[]}
+ if not omit_v13:
+  base['permission_mode']=pm
+  base['invocation_targets']=[{'target_type':'workspace'}] if ptw else []
+ out=created('agent',base)
 elif a[:2] == ['agent','get']: out=next(x for x in d['agents'] if x['id']==a[2])
 elif a[:2] == ['agent','update']:
+ if is_legacy and ('--permission-mode' in a or '--public-to-workspace' in a): sys.exit(5)
  out=next(x for x in d['agents'] if x['id']==a[2])
  for flag,key in [('--name','name'),('--runtime-id','runtime_id'),('--description','description'),('--instructions','instructions')]:
   if flag in a: out[key]=val(flag)
+ if '--permission-mode' in a or '--public-to-workspace' in a:
+  if '--permission-mode' not in a: sys.exit(5)
+  pm=val('--permission-mode')
+  if pm not in ('private','public_to'): sys.exit(5)
+  ptw='--public-to-workspace' in a
+  if ptw and pm != 'public_to': sys.exit(5)
+  if not omit_v13:
+   out['permission_mode']=pm
+   out['invocation_targets']=[{'target_type':'workspace'}] if ptw else ([] if pm=='private' else out.get('invocation_targets',[]))
 elif a[:3] == ['agent','skills','add']:
  out=next(x for x in d['agents'] if x['id']==a[3]); out['skills']=list(dict.fromkeys(out['skills']+val('--skill-ids').split(',')))
 elif a[:3] == ['agent','skills','set']:
  out=next(x for x in d['agents'] if x['id']==a[3]); out['skills']=val('--skill-ids').split(',')
 elif a[:3] == ['agent','skills','list']:
  out=[{'id':x} for x in next(x for x in d['agents'] if x['id']==a[3])['skills']]
-elif a[:2] == ['squad','create']: out=created('squad',{'name':val('--name'),'leader_id':val('--leader'),'members':[]})
+elif a[:2] == ['squad','create']:
+ if '--handoff-mode' in a: sys.exit(5)
+ base={'name':val('--name'),'leader_id':val('--leader'),'members':[]}
+ if not omit_v13: base['handoff_mode']='leader'
+ out=created('squad',base)
 elif a[:2] == ['squad','update']:
+ if is_legacy and '--handoff-mode' in a: sys.exit(5)
  out=next(x for x in d['squads'] if x['id']==a[2])
  for flag,key in [('--name','name'),('--leader','leader_id'),('--instructions','instructions')]:
   if flag in a: out[key]=val(flag)
+ if '--handoff-mode' in a:
+  hm=val('--handoff-mode')
+  if hm not in ('leader','direct'): sys.exit(5)
+  if not omit_v13: out['handoff_mode']=hm
 elif a[:3] == ['squad','member','add']:
  out=next(x for x in d['squads'] if x['id']==a[3]); out['members'].append({'member_id':val('--member-id'),'member_type':'agent','role':val('--role')})
 elif a[:3] == ['squad','member','remove']:
@@ -82,7 +114,11 @@ if not write and os.getenv('FAKE_READ_LOG'):
  rp.write_text(json.dumps(rl))
 if os.getenv('TAMPER_SKILL') and a[:2] == ['skill','get']: out={**out,'content':'wrong'}
 if os.getenv('TAMPER_AGENT') and a[:2] == ['agent','get'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')): out={**out,'description':'wrong'}
+if os.getenv('TAMPER_PERMISSION') and a[:2] == ['agent','get'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')):
+ tp=os.getenv('TAMPER_PERMISSION')
+ out={**out,'permission_mode':'private','invocation_targets':[]} if tp=='private' else {**out,'permission_mode':'public_to','invocation_targets':[{'target_type':'member','target_id':'user-1'}]}
 if os.getenv('TAMPER_SQUAD') and a[:2] == ['squad','get'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')): out={**out,'leader_id':'wrong'}
+if os.getenv('TAMPER_HANDOFF') and a[:2] == ['squad','get'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')): out={**out,'handoff_mode':os.getenv('TAMPER_HANDOFF')}
 if os.getenv('TAMPER_HUMAN') and a[:3] == ['squad','member','list'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')):
  if os.getenv('TAMPER_HUMAN') == 'remove': out=[m for m in out if m['member_type'] != 'member']
  else: out=[{**m,'role':'changed'} if m['member_type'] == 'member' else m for m in out]
@@ -584,6 +620,129 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(calls.get('agent list', 0), 1)
         self.assertEqual(calls.get('skill get', 0), 13)
         self.assertEqual(calls.get('agent get', 0), 9)
+
+    def test_handoff_mode_pinned_on_create_reconciled_on_update_and_enforced_on_reuse_and_readback(self):
+        preview = self.run_installer()
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn('Squad handoff mode: leader', preview.stdout)
+
+        created = self.run_installer('--apply')
+        self.assertEqual(created.returncode, 0, created.stderr)
+        db = self.state()
+        self.assertEqual(db['squads'][0]['handoff_mode'], 'leader')
+        self.assertTrue(all(a['permission_mode'] == 'private' and a['invocation_targets'] == [] for a in db['agents']))
+
+        # Drift to 'direct' is rejected on --reuse-existing before writes, even when adding a second squad.
+        drifted = json.loads(json.dumps(db))
+        drifted['squads'][0]['handoff_mode'] = 'direct'
+        # Unrelated custom squads may use direct mode without blocking managed squads.
+        drifted['squads'].append({'id': 'custom-squad', 'name': 'Unrelated Team Squad', 'leader_id': 'agent-1', 'members': [], 'handoff_mode': 'direct'})
+        self.db.write_text(json.dumps(drifted))
+        reuse_fail = self.run_installer('--squad-profile', 'software-delivery', '--reuse-existing', '--apply')
+        self.assertNotEqual(reuse_fail.returncode, 0)
+        self.assertIn('handoff_mode', reuse_fail.stderr)
+        self.assertEqual(self.state(), drifted)
+
+        # --update-existing reconciles 'direct' drift back to 'leader' even when instructions/leader/members match.
+        upd_preview = self.run_installer('--update-existing')
+        self.assertEqual(upd_preview.returncode, 0, upd_preview.stderr)
+        self.assertIn('handoff mode (leader)', upd_preview.stdout)
+        self.assertEqual(self.state(), drifted)
+
+        reconciled = self.run_installer('--update-existing', '--apply')
+        self.assertEqual(reconciled.returncode, 0, reconciled.stderr)
+        after = self.state()
+        self.assertEqual(after['squads'][0]['handoff_mode'], 'leader')
+        self.assertEqual(after['squads'][1]['handoff_mode'], 'direct')
+        self.assertEqual(after['writes'], drifted['writes'] + 1)
+
+        # Now --reuse-existing succeeds (ignoring the unrelated custom squad's direct mode).
+        reuse_ok = self.run_installer('--squad-profile', 'software-delivery', '--reuse-existing', '--apply')
+        self.assertEqual(reuse_ok.returncode, 0, reuse_ok.stderr)
+        self.assertEqual(self.state()['squads'][-1]['handoff_mode'], 'leader')
+
+        # Read-back tamper fails closed if server returns 'direct'.
+        before_tamper = self.state()
+        tampered = self.run_installer('--update-existing', '--apply', TAMPER_AFTER='0', TAMPER_HANDOFF='direct')
+        self.assertNotEqual(tampered.returncode, 0)
+        self.assertIn('handoff_mode', tampered.stderr)
+        self.assertNotIn('read-back passed', tampered.stdout)
+        self.assertGreaterEqual(self.state()['writes'], before_tamper['writes'])
+
+    def test_public_to_workspace_preview_create_update_reuse_and_readback(self):
+        # Private-by-default install first.
+        private_install = self.run_installer('--apply')
+        self.assertEqual(private_install.returncode, 0, private_install.stderr)
+        private_db = self.state()
+        self.assertTrue(all(a['permission_mode'] == 'private' for a in private_db['agents']))
+
+        # Reusing private agents with --public-to-workspace fails closed before writes.
+        reuse_private = self.run_installer('--squad-profile', 'software-delivery', '--reuse-existing', '--public-to-workspace', '--apply')
+        self.assertNotEqual(reuse_private.returncode, 0)
+        self.assertIn('workspace invocation permissions', reuse_private.stderr)
+        self.assertEqual(self.state(), private_db)
+
+        # Preview with --update-existing --public-to-workspace is read-only and reports permission update.
+        preview = self.run_installer('--update-existing', '--public-to-workspace')
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertIn('Agent permissions: public_to (--public-to-workspace)', preview.stdout)
+        self.assertIn('workspace invocation permissions (--public-to-workspace)', preview.stdout)
+        self.assertEqual(self.state(), private_db)
+
+        # Apply upgrades existing private agents to public_to + workspace target, and repeat run is idempotent.
+        upgraded = self.run_installer('--update-existing', '--public-to-workspace', '--apply')
+        self.assertEqual(upgraded.returncode, 0, upgraded.stderr)
+        shared_db = self.state()
+        for agent in shared_db['agents']:
+            self.assertEqual(agent['permission_mode'], 'public_to')
+            self.assertEqual(agent['invocation_targets'], [{'target_type': 'workspace'}])
+        repeat = self.run_installer('--update-existing', '--public-to-workspace', '--apply')
+        self.assertEqual(repeat.returncode, 0, repeat.stderr)
+        self.assertEqual(self.state(), shared_db)
+
+        # Reusing workspace-shared agents with --public-to-workspace now succeeds.
+        reuse_shared = self.run_installer('--squad-profile', 'software-delivery', '--reuse-existing', '--public-to-workspace', '--apply')
+        self.assertEqual(reuse_shared.returncode, 0, reuse_shared.stderr)
+
+        # Fresh install with --public-to-workspace creates shared agents directly, and rejects tampered read-back.
+        self.db.unlink()
+        fresh_preview = self.run_installer('--public-to-workspace')
+        self.assertEqual(fresh_preview.returncode, 0, fresh_preview.stderr)
+        self.assertIn('Agent permissions: public_to (--public-to-workspace)', fresh_preview.stdout)
+        fresh = self.run_installer('--public-to-workspace', '--apply')
+        self.assertEqual(fresh.returncode, 0, fresh.stderr)
+        for agent in self.state()['agents']:
+            self.assertEqual(agent['permission_mode'], 'public_to')
+            self.assertEqual(agent['invocation_targets'], [{'target_type': 'workspace'}])
+
+        for tamper_mode in ('private', 'member_only'):
+            with self.subTest(tamper_mode=tamper_mode):
+                self.db.unlink()
+                bad = self.run_installer('--public-to-workspace', '--apply', TAMPER_AFTER='0', TAMPER_PERMISSION=tamper_mode)
+                self.assertNotEqual(bad.returncode, 0)
+                self.assertIn('workspace invocation permissions', bad.stderr)
+
+    def test_legacy_v071_cli_and_omitted_server_fields_compatibility(self):
+        # Multica 0.7.1 CLI + server omitting 0.13.0 fields works for default install/reuse/update.
+        legacy_env = {'FAKE_VERSION': 'multica 0.7.1', 'OMIT_V13_FIELDS': '1'}
+        install = self.run_installer('--apply', **legacy_env)
+        self.assertEqual(install.returncode, 0, install.stderr)
+        reuse = self.run_installer('--squad-profile', 'open-research', '--reuse-existing', '--apply', **legacy_env)
+        self.assertEqual(reuse.returncode, 0, reuse.stderr)
+        update = self.run_installer('--update-existing', '--apply', **legacy_env)
+        self.assertEqual(update.returncode, 0, update.stderr)
+
+        # --public-to-workspace requires 0.13.0+ CLI and fails closed before writes on 0.7.1.
+        before = self.state()
+        old_ptw = self.run_installer('--update-existing', '--public-to-workspace', '--apply', **legacy_env)
+        self.assertNotEqual(old_ptw.returncode, 0)
+        self.assertIn('0.13.0', old_ptw.stderr)
+        self.assertEqual(self.state(), before)
+
+        # 0.13.0 CLI against an older server omitting permission/handoff JSON fields tolerates absence.
+        self.db.unlink()
+        older_server = self.run_installer('--public-to-workspace', '--apply', OMIT_V13_FIELDS='1')
+        self.assertEqual(older_server.returncode, 0, older_server.stderr)
 
 
 if __name__ == '__main__':

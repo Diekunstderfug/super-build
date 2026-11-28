@@ -5,6 +5,8 @@ runtime_id = "REPLACE-WITH-RUNTIME-UUID-FROM-THAT-WORKSPACE"
 # profile = "lan"
 squad_profiles = ["research-engineering", "open-research", "analytics-engineering", "software-delivery", "engineering-design", "rsi-loop"]
 update_existing = false
+# Set true in shared team workspaces (Multica 0.13.0+) so every workspace member can invoke managed agents (--permission-mode public_to --public-to-workspace); false keeps Multica's owner-private default.
+public_to_workspace = false
 # Set true with `scripts/setup.py --remote-only` (requires update_existing = true for --plan/--apply; --remote-only --doctor works read-only) to keep existing agents' heterogeneous runtime IDs unless overridden in [runtime_map].
 # preserve_existing_runtimes = false
 

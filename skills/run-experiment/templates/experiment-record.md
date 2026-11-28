@@ -1,28 +1,15 @@
 # Experiment record
 
-## Purpose and mode
+## Purpose, mode, and design
 
-Exploration / confirmation / reproduction / behavioral prototype; question and intended decision; hypothesis when applicable.
+- Mode (`exploration` / `confirmation` / `reproduction` / `behavioral prototype`), question, intended decision, and hypothesis (if applicable):
+- Experimental unit, variables/controls, baseline, workload, invariants, sampling/repetitions + rationale, and resource bound:
 
-## Design
-
-Experimental unit; variables and controls; baseline; workload; invariants; sampling/repetitions and rationale; resource boundary.
-
-| Metric | Definition and unit | Population / window | Failure or exclusion treatment | Decision role |
+| Metric | Definition & unit | Population / window | Failure / exclusion rule | Decision role |
 | --- | --- | --- | --- | --- |
 
-## Reproduction inputs
+## Reproduction, execution, and conclusion
 
-Code revision, data/version, configuration, environment, seeds, commands, outputs, and tool versions affecting interpretation.
-
-## Execution and analysis
-
-Instrument checks; completed/failed/excluded runs and reasons; deviations; exploratory follow-ups; executable transformations; uncertainty and sensitivity.
-
-## Conclusion and review
-
-Claim and tested scope; supporting/contrary evidence; assumptions; implementation/method/inference verdicts as needed; reviewer and evidence.
-
-## Next direction
-
-Continue discovery, reframe, confirm, reproduce, synthesize, stop, or adopt. For engineering transfer: invariants, limits, acceptance checks, and remaining operational requirements.
+- Pinning: code SHA, data/version, config, env, seeds, commands, outputs, and tool versions:
+- Execution: instrumentation sanity checks, valid/failed/excluded runs + reasons, deviations, exploratory follow-ups, scriptable transforms, uncertainty, and sensitivity:
+- Conclusion & next move: tested claim/scope, pro/con evidence, assumptions, code/method/inference verdicts + reviewer, next step (`continue` / `reframe` / `confirm` / `reproduce` / `synthesize` / `stop` / `adopt`), and—if transferring to engineering—invariants, limits, acceptance checks, and remaining ops requirements:

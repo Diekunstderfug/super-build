@@ -1,56 +1,51 @@
 # Analysis ledger — <question or study>
 
-Use the sections that help the study. Keep this as one evolving record; link artifacts rather than copying raw datasets or full agent transcripts.
+Use only sections aiding the study; keep one evolving record linking artifacts rather than copying raw data or full transcripts.
 
 ## Question and mode
 
-- Audience and intended use:
-- Current mode: orientation / exploratory / confirmatory / engineering diagnosis
-- Question, provisional hypotheses, and what remains open:
-- Working objective/resources and next inquiry checkpoint:
-- Adopted decision criteria, if any; do not invent them for open exploration:
+- Audience & intended use:
+- Mode: `orientation` / `exploratory` / `confirmatory` / `engineering diagnosis`
+- Question, provisional hypotheses, and open unknowns:
+- Resource bound & next inquiry checkpoint:
+- Adopted decision criteria (if any—never invent for open exploration):
 
 ## Evidence register
 
-| Source / revision / hash | Observation unit and population | Collection conditions | Transformations / reproduction command | Known limitations |
+| Source / revision / hash | Observation unit & population | Collection conditions | Transformations / repro command | Known limits |
 | --- | --- | --- | --- | --- |
 
-| Metric | Formula, denominator, and time basis | Unit / direction | Eligible observations | Meaning of uncertainty or spread |
+| Metric | Formula, denominator, time basis | Unit / direction | Eligible observations | Uncertainty / spread meaning |
 | --- | --- | --- | --- | --- |
 
 ## Coverage and integrity
 
-| Condition / group | Expected or available | Successful and valid | Failed / incomplete | Missing / excluded and reason | Interpretation impact |
+| Condition / group | Expected / available | Valid | Failed / incomplete | Missing / excluded & reason | Impact |
 | --- | --- | --- | --- | --- | --- |
 
 - Key, join-cardinality, duplicate, unit, timestamp, and instrumentation checks:
-- Useful exploration dimensions and material omissions:
+- Exploration dimensions covered and material omissions:
 
 ## Inquiry log
 
-| Question / hypothesis | Observation and artifact | Alternative explanation | Discriminating check | Current interpretation / next branch |
+| Question / hypothesis | Observation & artifact | Rival explanation | Discriminating check | Interpretation / next branch |
 | --- | --- | --- | --- | --- |
 
-Record meaningful changes in understanding. New branches and negative results are inquiry progress, not failed repair attempts.
+*(New branches and negative results are inquiry progress, not failed repairs.)*
 
 ## Findings and claim limits
 
-| Claim or finding | Evidence and method | Exploratory / confirmed within stated conditions | Uncertainty / competing account | Applicable and untested conditions |
+| Claim / finding | Evidence & method | Exploratory / confirmed in scope | Uncertainty / rival account | Applicable vs untested conditions |
 | --- | --- | --- | --- | --- |
 
 ## Optional engineering handoff
 
-- Selected improvement and why this intervention is justified:
-- Alternatives considered; why stop, more study, or an operational change was not selected:
-- Source finding → adopted requirement / acceptance criterion:
-- Candidate revision and operating range:
-- Preserved invariants and baseline comparability:
-- Correctness, matched measurement, and independent review plan:
-- Release authority and readiness gaps:
+- Selected intervention, rationale, and why stop/study/ops alternatives were rejected:
+- Source finding → adopted requirement / acceptance criterion, candidate revision, and operating range:
+- Preserved invariants, baseline parity, correctness/measurement/independent-review plan, and release authority/gaps:
 
 ## Checkpoint decision
 
-- Current answer and evidence strength:
-- Continue inquiry / reframe / confirm / implement / stop:
-- Next owner and action, resources needed, and decision requiring user steering:
-- For an actual repeated defect only: problem reference, attempted repairs, verification evidence, and the assignment's stopping condition or remaining budget:
+- Current answer & evidence strength:
+- Next move (`continue` / `reframe` / `confirm` / `implement` / `stop`), owner, resources, and needed user steering:
+- Repeated analysis/code defect only: problem ref, attempted fixes, check evidence, and stop rule / remaining budget:

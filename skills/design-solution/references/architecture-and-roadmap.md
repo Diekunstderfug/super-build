@@ -1,24 +1,24 @@
 # Architecture and roadmap contract guide
 
-Use this reference when designing critical system interfaces, specifying operational-target evidence, or elaborating an approved MVP roadmap.
+Use when specifying critical interfaces, target-environment evidence, or an approved MVP roadmap.
 
 ## Critical boundary contracts
 
-Specify contracts where components or external dependencies meet:
-- **Inputs, outputs, and examples**: valid payload domain, identity, units, and numerical/workload limits before making correctness or performance claims.
-- **Validation and ordering**: which component enforces each invariant, idempotency/retry/duplicate handling, and observable rejection behavior for unsupported input (never silently broaden contracts during implementation).
-- **Failure, compatibility, and recovery**: error/timeout behavior, backpressure, migration, and recovery/rollback paths across the same system boundaries.
+At component and external boundaries, specify:
+- **Inputs, outputs, examples**: valid payload domain, identity, units, and numerical/workload bounds before claiming correctness or performance.
+- **Validation & ordering**: invariant owner, idempotency/retry/duplicate rules, and observable rejection of unsupported input (never silently widen contracts during coding).
+- **Failure, compatibility, recovery**: error/timeout semantics, backpressure, migration, and recovery/rollback across those same boundaries.
 
 ## Operational dimensions by target
 
-Apply only the dimensions relevant to the named operating target (an offline prototype and a live service need different evidence):
-- Baseline and matched comparison conditions (when measuring improvement or accuracy)
-- Security, access, and data protection constraints
+Select only dimensions required by the named target (offline prototypes != live services):
+- Baseline and matched comparison setup (for improvement/accuracy claims)
+- Security, access, and data-protection rules
 - Representative workload, capacity, and observability
 - Migration, recovery, and rollback rehearsal
 
 ## Elaborating an approved roadmap
 
-1. **Demonstrable increments**: Group slices by observable user/system capability and uncertainty—never an implementation checklist like "build API, add tests, deploy." Include accepted inputs, meaningful failure behavior, affected interfaces, included/excluded scope, prerequisite decisions, responsible owner, verification evidence/exit condition, and next authorized decision.
-2. **Conditional follow-ons**: Show a concise path from the first usable slice to the target pilot, internal service, or production system, keeping later increments conditional with explicit revisit triggers.
-3. **Phase gates**: Name required evidence and decision ownership per applicable gate (requirements accepted, design coherent/ready, behavior independently verified, target readiness demonstrated), reusing existing valid evidence rather than recreating it.
+1. **Demonstrable increments**: Slice by observable user/system capability and uncertainty—never `"build API, add tests, deploy"`. State accepted inputs, failure behavior, interfaces, in/out scope, prerequisites, owner, exit verification, and next decision.
+2. **Conditional follow-ons**: Sketch a short path from slice 1 to the target pilot, internal service, or production state, keeping later slices conditional on explicit revisit triggers.
+3. **Phase gates**: Bind required evidence and decision owner per applicable gate (requirements accepted, design coherent/ready, behavior independently verified, target readiness shown), reusing valid existing evidence.

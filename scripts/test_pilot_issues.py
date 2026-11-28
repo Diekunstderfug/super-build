@@ -2,6 +2,7 @@
 import contextlib
 import copy
 import io
+import json
 from pathlib import Path
 import runpy
 import subprocess
@@ -83,9 +84,11 @@ class PilotTests(unittest.TestCase):
         self.assertFalse(self.client.issues)
         self.assertFalse(any(c[:2] in [('issue', 'create'), ('issue', 'assign')] for c in self.client.calls))
 
-    def test_seed_nine_cases_all_backlog_no_start(self):
+    def test_seed_ten_cases_all_backlog_no_start(self):
         self.seed(True)
-        self.assertEqual(len(self.client.issues), 9)
+        self.assertEqual([c['id'] for c in CASES], [f'P{i:02d}' for i in range(1, 11)])
+        self.assertEqual(len(self.client.issues), 10)
+        self.assertEqual({c['squad'] for c in CASES}, set(SQUADS))
         self.assertTrue(all(i['status'] == 'backlog' and i['assignee_id'] for i in self.client.issues))
         creates = [c for c in self.client.calls if c[:2] == ('issue', 'create')]
         self.assertTrue(all('--assignee-id' not in c and '--allow-duplicate' not in c for c in creates))
@@ -130,7 +133,7 @@ class PilotTests(unittest.TestCase):
             self.seed(True)
         self.assertEqual(len(self.client.issues), 1)
         self.seed(True)
-        self.assertEqual(len(self.client.issues), 9)
+        self.assertEqual(len(self.client.issues), 10)
 
     def test_assignment_failure_can_resume(self):
         self.client.fail_assign = True
@@ -138,7 +141,7 @@ class PilotTests(unittest.TestCase):
             self.seed(True)
         self.client.fail_assign = False
         self.seed(True)
-        self.assertEqual(len(self.client.issues), 9)
+        self.assertEqual(len(self.client.issues), 10)
 
     def test_all_squad_targets_validated_before_writes(self):
         required_name = SQUADS[CASES[-1]['squad']]['name']
@@ -218,6 +221,22 @@ class PilotTests(unittest.TestCase):
             # The authored defect is deliberate: the pilot must expose this gap.
             self.assertNotEqual(subject([0, 512, 1024], 1024), [0, 512, 1024])
             self.assertEqual(subject([0, 512, 2048], 1024), [0, 512])
+
+    def test_rsi_fixture_has_green_redlines_and_reproducible_signals(self):
+        destination = pilot.init_fixtures(self.root, 'rsi-fixture-integrity')
+        directory = destination / 'P10'
+        result = subprocess.run([sys.executable, '-B', '-m', 'unittest', 'discover', '-p', 'test_*.py', '-v'],
+                                cwd=directory, capture_output=True, text=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        signals = [json.loads(line) for line in (directory / 'signals.jsonl').read_text().splitlines()]
+        self.assertEqual([s['id'] for s in signals], ['SIG-01', 'SIG-02'])
+        rollup_window = runpy.run_path(str(directory / 'metric_rollup.py'))['rollup_window']
+        # SIG-01: unsorted batch under-reports p95_ms while ordered redline tests pass.
+        unordered = [{'ok': True, 'ms': ms} for ms in [250, 12, 15, 18, 20]]
+        self.assertEqual(rollup_window(unordered)['p95_ms'], 20)
+        # SIG-02: null-latency timeout record raises TypeError for Cycle 2 proposal.
+        with self.assertRaises(TypeError):
+            rollup_window([{'ok': False, 'ms': None}, {'ok': True, 'ms': 25}])
 
     def test_truncated_results_are_not_absence(self):
         with self.assertRaises(pilot.PilotError):

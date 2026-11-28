@@ -1,66 +1,44 @@
 # Architecture and MVP design brief
 
-Use for substantial design and implementation handoff. Extend an existing canonical record and link inspected valid sections rather than recreating documents; tiny corrective changes can retain existing requirements/design and record only the local decision and affected checks. The caller owns workflow progression and approvals.
+Use for substantial designs and build handoffs—extending the canonical record rather than recreating docs (tiny fixes record only local decision + checks; caller owns workflow progression and approvals).
 
-## Decision summary
+## Decision summary & basis
 
-- Revision, current decision, audience and intended operating target:
-- Need and proposed behavior in a concrete successful/failure journey:
-- Main architectural choice and why it fits:
-- Current phase and requested next decision:
-
-## Requirements and evidence basis
-
-- Authoritative requirements/PRD revision and accepted scope:
-- Stakeholder, domain/data and quality constraints affecting this design:
-- Relevant inspected code, research or measurements and applicability limits:
-- Assumptions: accepted for this slice, proposed, blocked or deferred; owner and revisit condition:
+- Revision, current decision, audience, operating target, phase, and requested next decision:
+- Concrete success & failure journey, main architectural choice, and why it fits:
+- Authoritative PRD/requirements revision, accepted scope, stakeholder/domain/data/quality constraints, inspected code/research/measurements + applicability limits:
+- Assumptions (`accepted for slice` / `proposed` / `blocked` / `deferred`), owner, and revisit trigger:
 
 ## Architecture and behavior
 
-Show the system boundary and a representative flow (diagram or concrete prose model), including failure and recovery across those boundaries. Explain behavior and state ownership, not merely file lists or tech stacks.
+Show system boundary and end-to-end flow (diagram or prose) including failure/recovery and state ownership (not mere file lists or tech stacks), separating settled rules from proposals (identity, units, bounds, ordering, timeouts/retries, access, migration):
 
-| Component or module | Responsibility and state/data owner | Inputs, outputs and dependencies | Invariant enforced here |
+| Component / module | Responsibility & state/data owner | Inputs, outputs, dependencies | Enforced invariant |
 | --- | --- | --- | --- |
 
-| Critical interface / state transition | Accepted input and meaning | Success and failure behavior | Compatibility / recovery | Verification route |
+| Critical interface / transition | Accepted input & meaning | Success & failure behavior | Compatibility / recovery | Verification route |
 | --- | --- | --- | --- | --- |
-
-Record identity, units, numerical/workload bounds, ordering, timeout/retry, access rules, and migration needs, separating established decisions from proposals.
 
 ## Alternatives and tradeoffs
 
-| Viable approach | Evidence and benefit | Cost / risk / limitation | Selection rationale or rejection reason |
+| Viable approach | Evidence & benefit | Cost / risk / limit | Selection or rejection rationale |
 | --- | --- | --- | --- |
 
-- Consequential choice, reversibility and revisit trigger:
-- Probe needed where evidence cannot yet distinguish options:
-- Impact of the choice on correctness, performance, operations and future change:
+- Reversibility, revisit trigger, discriminating probe (if needed), and impact on correctness/performance/ops/changeability:
 
-## MVP and subsequent increments
+## MVP roadmap and phase gates
 
-| Increment | Demonstrable user/system outcome and scope | Prerequisites / decisions | Verification and exit evidence | Owner and next decision |
+| Increment | Observable user/system outcome & scope | Prerequisites / decisions | Exit verification | Owner & next decision |
 | --- | --- | --- | --- | --- |
 
-Separate a feasibility spike from a usable end-to-end MVP (with meaningful failure behavior); keep later increments conditional. Milestones describe demonstrable outcomes, not `"write code"` or `"add tests"`.
+*(Keep feasibility spikes separate from a usable end-to-end MVP with failure handling; keep later slices conditional; never list `"write code"` / `"add tests"` as milestones.)*
 
-## Validation and phase gates
-
-| Named scope / transition | Criteria and evidence needed | Evidence already inspected | Gap or blocker | Decision owner / status |
+| Scope / transition | Needed criteria & evidence | Inspected evidence | Gap / blocker | Decision owner / status |
 | --- | --- | --- | --- | --- |
 
-Cover applicable transitions (requirements/design readiness, implemented behavior, operating readiness), reusing valid evidence and keeping design review, planned checks, executed checks, independent verification, and release authority distinct. For performance/accuracy claims, record baseline, workload, measurement boundary, threshold status, and comparison method.
+*(Cover applicable requirements/design, behavior, and operating-readiness transitions, reusing valid evidence while keeping design review, planned checks, executed checks, independent verification, and release authority distinct; for performance/accuracy claims, state baseline, workload, boundary, threshold status, and comparator.)*
 
-## Ready-for-implementation assessment
+## Ready-for-implementation & communication
 
-- Named slice and authorized implementation boundary:
-- Requirements, contracts and assumptions ready to build against:
-- Required design/claim review and its exact scope:
-- Blocking choices/evidence, responsible owner and useful unaffected work:
-- Resources, stopping boundary, handoff owner and supplied return route:
-
-## Current record and communication
-
-- Canonical artifact and evidence links; superseded revision references:
-- Current phase, accepted outcomes, unresolved decisions/findings, and next accountable action:
-- Chat summary (proposed behavior/architecture, decisive tradeoff, next demo, gate status, remaining decision, compact table/visual):
+- Named slice, authorized build boundary, ready contracts/assumptions, required design/claim review scope, blockers (+ owner) vs unaffected work, budget/stop rule, handoff owner, and return route:
+- Canonical/superseded links, phase/gate status, open decisions/findings, next accountable action, and chat summary (behavior, architecture, key tradeoff, next demo, compact table/visual):

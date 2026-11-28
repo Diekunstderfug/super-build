@@ -175,6 +175,65 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(by_name['Software Engineer'], 'runtime-2')
         self.assertEqual(by_name['Systems Engineer'], 'runtime-3')
 
+    def test_example_config_parses_with_safe_defaults(self):
+        repo_root = Path(__file__).resolve().parents[1]
+        data, args, profiles, _, _ = setup.config(repo_root / 'setup.example.toml')
+        self.assertIs(data['multica']['public_to_workspace'], False)
+        self.assertIs(args.public_to_workspace, False)
+        self.assertIs(args.update_existing, False)
+        self.assertEqual(len(profiles), 6)
+
+    def test_public_to_workspace_and_handoff_mode_plan_apply_and_doctor(self):
+        self.config_file.write_text(
+            '[multica]\nworkspace_id="workspace-1"\nruntime_id="runtime-1"\n'
+            'squad_profiles=["software-delivery"]\nupdate_existing=true\n'
+            'public_to_workspace="yes"\n'
+            f'[host]\nlocal_runtime_ids=[]\nresearch=false\ntool_root="{self.folder / "tools"}"\n'
+        )
+        with self.assertRaisesRegex(ValueError, 'public_to_workspace must be a boolean'):
+            self.invoke('--remote-only', '--plan')
+
+        self.config_file.write_text(
+            '[multica]\nworkspace_id="workspace-1"\nruntime_id="runtime-1"\n'
+            'squad_profiles=["software-delivery","open-research"]\nupdate_existing=true\n'
+            'public_to_workspace=true\n'
+            f'[host]\nlocal_runtime_ids=[]\nresearch=false\ntool_root="{self.folder / "tools"}"\n'
+        )
+        plan_out = io.StringIO()
+        with patch.object(sys, 'argv', ['setup.py', '--config', str(self.config_file), '--remote-only', '--plan']), contextlib.redirect_stdout(plan_out):
+            setup.main()
+        self.assertIn('"public_to_workspace": true', plan_out.getvalue())
+        self.assertIn('Agent permissions: public_to (--public-to-workspace)', plan_out.getvalue())
+        self.assertEqual(json.loads(self.db.read_text())['writes'], 0)
+
+        self.invoke('--remote-only', '--apply')
+        db = json.loads(self.db.read_text())
+        self.assertTrue(all(a['permission_mode'] == 'public_to' and a['invocation_targets'] == [{'target_type': 'workspace'}] for a in db['agents']))
+        self.assertTrue(all(s['handoff_mode'] == 'leader' for s in db['squads']))
+        self.invoke('--remote-only', '--doctor')
+
+        # Squad handoff_mode drift to 'direct' is caught by --doctor and reconciled by --apply.
+        db['squads'][0]['handoff_mode'] = 'direct'
+        self.db.write_text(json.dumps(db))
+        with self.assertRaisesRegex(ValueError, 'Squad configuration differs'):
+            self.invoke('--remote-only', '--doctor')
+        self.invoke('--remote-only', '--apply')
+        self.assertEqual(json.loads(self.db.read_text())['squads'][0]['handoff_mode'], 'leader')
+        self.invoke('--remote-only', '--doctor')
+
+        # Agent permission drift back to 'private' is caught by --doctor and reconciled by --apply.
+        db = json.loads(self.db.read_text())
+        db['agents'][0]['permission_mode'] = 'private'
+        db['agents'][0]['invocation_targets'] = []
+        self.db.write_text(json.dumps(db))
+        with self.assertRaisesRegex(setup.install_multica.InstallError, 'workspace invocation permissions'):
+            self.invoke('--remote-only', '--doctor')
+        self.invoke('--remote-only', '--apply')
+        restored = json.loads(self.db.read_text())
+        self.assertEqual(restored['agents'][0]['permission_mode'], 'public_to')
+        self.assertEqual(restored['agents'][0]['invocation_targets'], [{'target_type': 'workspace'}])
+        self.invoke('--remote-only', '--doctor')
+
 
 if __name__ == '__main__':
     unittest.main()

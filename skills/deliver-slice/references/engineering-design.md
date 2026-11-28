@@ -1,51 +1,39 @@
 # Investigate, frame, explore, decide
 
-Use this reference for a substantive feature, uncertain defect, integration, or design change. It supplies design reasoning for the caller's workflow. Reuse current requirements and architecture when inspected and valid; do not recreate phases merely to fill documents. Conversely, a new contract, product scope, data meaning or migration cannot be treated as a tiny correction because its implementation is short.
+Use for substantive features, uncertain defects, integrations, or design changes. Reuse valid inspected requirements/architecture without recreating phases for ceremony; conversely, never treat new contracts, scope, data semantics, or migrations as tiny corrections just because the diff is short.
 
-## Frame the problem in its operating context
+## Frame in operating context
 
-Start with a concrete journey: actor → trigger → expected behavior → current outcome → consequence. Ask which parts are observations, assumptions, stakeholder preferences, and constraints. For an internal service, the actor may be a script, analyst, operator, or another system. A failing test is evidence; its expected value still needs a defensible contract.
+Trace `actor → trigger → expected behavior → current outcome → consequence` (actors include scripts, analysts, operators, or upstream services), separating observations, assumptions, preferences, and constraints—even a failing test's expected value needs a defensible contract.
+- **Defects**: Capture reproducible input, actual vs expected output, revision, and config; separate symptom from causal hypothesis and separate rival explanations with a trace, failing regression, or probe instead of blind line edits.
+- **Features**: Inspect the live workflow before adopting a requested mechanism (e.g., stalled-work visibility may need status + recovery controls, not another dashboard), returning to stakeholders if evidence reshapes the need.
 
-For a reported defect, preserve a reproducible input, current output, expected output, revision, and relevant configuration. Distinguish the symptom from a causal hypothesis. Use a targeted trace, failing regression, or discriminating experiment to test the hypothesis. If there are several explanations, choose evidence that would separate them rather than repeatedly editing the suspected line.
+## Trace contracts and responsibilities
 
-For a feature, inspect the current journey before accepting the proposed solution. An operator's need to understand stalled work might require explicit status and recovery actions, rather than another dashboard. Explore the problem and the solution together, returning to stakeholders when evidence changes the understanding of their need.
-
-## Trace the contract and responsibilities
-
-Record a short map when more than one component or owner is involved:
+Map applicable boundaries when multiple components or owners interact (skip inapplicable rows; label inferred contracts explicitly without promoting them to agreed requirements):
 
 | Boundary | Inspect | Record |
 | --- | --- | --- |
-| Entry | Caller, payload, authorization, validation | Accepted inputs and observable rejection behavior |
-| State | Allowed transitions, ordering, concurrency, retries | Invariants; authoritative state and owner |
-| Data | Units, identity, persistence, schema evolution | Compatibility, retention, migration/recovery constraints |
-| Dependency | Timeout, partial failure, backpressure, ownership | Failure contract and retry/idempotency expectations |
-| Consumer | API/UI/report or downstream actuator | Meaning of fields, readiness signals, and errors |
-
-Only investigate applicable rows. For example, a pure formatter has no persistence migration. Mark inferred contracts as inferred; do not silently convert them into agreed requirements.
+| Entry | Caller, payload, auth, validation | Accepted inputs & observable rejection |
+| State | Transitions, ordering, concurrency, retries | Invariants, authoritative state & owner |
+| Data | Units, identity, persistence, schema evolution | Compatibility, retention, migration/recovery |
+| Dependency | Timeouts, partial failure, backpressure, owner | Failure contract & retry/idempotency rules |
+| Consumer | API/UI/report or downstream actuator | Field semantics, readiness signals, errors |
 
 ## Compare credible alternatives
 
-When the decision is consequential, compare alternatives that could actually solve the problem. Include retaining the current behavior or an operational workaround when useful. Do not invent alternatives merely to fill a table.
+For consequential choices, compare only genuinely viable options (including status quo or operational workarounds):
 
-| Option | Why it could work | Evidence needed | Main cost/risk | Revisit condition |
+| Option | Fit | Evidence needed | Cost / risk | Revisit condition |
 | --- | --- | --- | --- | --- |
-| Correct the current component | Its responsibility and interface remain appropriate | Defect reproduced; contract remains coherent | Local patch may preserve a deeper assumption | Similar failures reveal a missing domain boundary |
-| Extract an explicit domain boundary | Several callers need the same invariant | Call-site map; interface and ownership agreement | Migration/compatibility work | Boundary remains unused or leaks responsibilities |
-| Replace the mechanism | Current model cannot express needed behavior | Comparative spike or evidence about constraints | Larger transition and rollback burden | Proposed advantage disappears under representative conditions |
+| Local component fix | Responsibility & interface still fit | Reproduced bug; coherent contract | May preserve a flawed assumption | Repeat bugs expose a missing boundary |
+| Explicit domain boundary | Shared invariant across callers | Call-site map; ownership/interface | Migration/compatibility effort | Boundary stays unused or leaky |
+| Replace mechanism | Current model cannot express behavior | Comparative spike or constraint proof | Higher transition & rollback cost | Gain vanishes on realistic workloads |
 
-Selection should account for user value, correctness, uncertainty, operational failure, changeability, and cost. Prefer clear ownership and replaceable decisions. Do not create abstraction for its own sake, but do not reject architecture because it adds files. Design for the next credible requirements; record what would justify broader generalization.
-
-A short spike can compare mechanisms without a production commitment. State what it learned, which assumptions remain, and which code is suitable to keep. A useful result can be a refined question, rejected option, or clearer contract.
+Weigh user value, correctness, uncertainty, failure modes, changeability, and cost—preferring clear ownership and replaceable decisions while avoiding speculative abstraction without rejecting needed structure merely to save files. Design for the next credible need (recording what would justify broader generalization), using bounded spikes to test mechanisms (recording refined questions/rejected options/clearer contracts, remaining assumptions, and reusable vs disposable code).
 
 ## Converge on a delivery plan
 
-Tie the current scope to observable criteria. Preserve the caller's requirement, criterion, risk, and decision identifiers when supplied; otherwise use clear references appropriate to the task. Do not promote every design preference into a new acceptance blocker.
+Bind scope to observable criteria (preserving caller IDs without turning preferences into blockers) and explain architecture via component responsibilities, state/data ownership, critical interfaces, and failure/recovery rather than file/task lists. Order increments by dependency and uncertainty: end-to-end usable behavior → integration → target operating evidence (keeping labeled feasibility spikes distinct from product readiness, using adapters/staged migrations where needed, and designing monitoring/recovery upfront). Each slice states demo, in/out scope, prerequisites, exit evidence, owner, and next decision.
 
-Make the architecture understandable through component responsibilities, data/state ownership, critical interfaces and failure/recovery behavior. Tie the choice to alternatives and constraints. A class list or collection of implementation tasks does not explain how a user/system outcome works.
-
-Order increments by dependency and uncertainty: establish a useful end-to-end behavior, extend it through the needed integration, then establish operating evidence for the intended target. Each increment specifies a demonstration, included/excluded scope, prerequisite decisions, acceptance and exit evidence, owner, and next decision. A bounded feasibility spike can precede a usable MVP; label its learning outcome and avoid presenting it as product readiness. Use a compatibility adapter or staged migration when necessary. Plan monitoring and recovery while choosing the design, not after deployment.
-
-Check the caller's required upstream design/requirements gates before delivery. Identify accepted assumptions and their scope, not only a list of unknowns. A missing target or quality criterion may permit measurement and exploration, but it cannot be silently satisfied by whatever result the implementation produces. Keep the roadmap, current gate evidence and resulting decision in the canonical record.
-
-Reopen the decision if a key assumption fails, stakeholders reject the behavior, the operating target changes, or a critical risk appears. Record what changed and which evidence is invalidated. A wider investigation within authorized scope can be the right next action; needing more thought is not itself an escalation condition.
+Verify upstream gates and record accepted assumptions alongside unknowns (unresolved quality/performance thresholds allow measurement, never auto-acceptance of whatever number emerges). Reopen the canonical record if a core assumption fails, stakeholders reject behavior, targets shift, or critical risks appear—recording invalidated evidence and investigating within scope before escalating.

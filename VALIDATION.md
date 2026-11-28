@@ -17,14 +17,14 @@ The same offline checks run in the [GitHub Actions validation workflow](.github/
 
 The checks cover complete resource packaging, deterministic archives, unsafe-path rejection, installer reconciliation, setup configuration, ticket seeding and launch safeguards, and quality-evidence interpretation. The teaching examples cover cookbook quantity parsing and an offline article-preview compiler using fictional inputs.
 
-## Local verification — 2026-10-30
+## Local verification — 2026-11-29
 
 | Check | Observed result |
 | --- | --- |
-| Offline script suite | 66 tests passed. |
+| Offline script suite | 81 tests passed. |
 | Quantity-analysis example | 10 tests passed. |
 | Article-preview example | 12 tests passed. |
-| Generated package | Nine agent prompts, five squad policies and eleven complete skill archives generated. |
+| Generated package | Nine agent prompts, six squad policies and thirteen complete skill archives generated. |
 
 These results apply to the local source and offline fixtures. Live workspace acceptance remains a separate check below.
 

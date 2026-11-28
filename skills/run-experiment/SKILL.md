@@ -1,24 +1,24 @@
 ---
 name: run-experiment
-description: Design, implement, and interpret empirical experiments, reproductions, benchmarks, and behavioral prototypes. Use when observation or a working demonstration can develop understanding or test a claim, separating exploratory and confirmatory work.
+description: Design, execute, and interpret empirical experiments, reproductions, benchmarks, and behavioral prototypes—separating exploratory probes from confirmatory tests and measurement validity from code correctness.
 ---
 
 # Design and run an informative experiment
 
-## Select the empirical mode
+## Select empirical mode
 
-Separate **exploration** (patterns, parameter ranges, design possibilities), **confirmation** (testing claims under declared methods/criteria), **reproduction** (matching reported conditions), and **behavioral prototypes** (interaction/feasibility), labeling mode transitions—exploratory tuning is never independent confirmation. Read [design and validity methods](references/experimental-design.md) for comparisons/scientific claims and [the experiment record](templates/experiment-record.md) for methods/deviations; targets may emerge during exploration, while decisive acceptance criteria are locked before confirmatory runs.
+Label modes and transitions explicitly—exploratory tuning is never independent confirmation: **exploration** (patterns, ranges, options), **confirmation** (testing claims under locked pre-declared criteria), **reproduction** (matching published setups), and **behavioral prototypes** (interaction/feasibility). Use [experimental-design.md](references/experimental-design.md) for comparative/scientific validity and [the experiment record](templates/experiment-record.md) for methods and deviations; explore freely to discover targets, then lock decisive criteria before confirmatory runs.
 
-## Form the measurement contract and validate before scale
+## Lock measurement contract and validate before scale
 
-Specify the question, intended decision, experimental unit, inputs, variables, controls, comparators, invariants, and metrics (units, denominators, windows, failed/incomplete-run handling), linking code, data, config, environment, seeds, and commands. Cover representative conditions and confounders/interactions (one-factor-at-a-time runs miss mechanisms), choosing repetitions, randomization, blocking, held-out splits, uncertainty, and sensitivity checks to fit variability without imposing universal run counts.
+Define question, decision, experimental unit, inputs, variables, controls, comparators, invariants, and metrics (units, denominators, windows, failed/incomplete-run rules), pinning code, data, config, env, seeds, and commands. Span representative conditions, confounders, and interactions (one-factor-at-a-time runs miss couplings), choosing repetitions, randomization, blocking, held-out splits, uncertainty, and sensitivity checks proportional to variance without universal run quotas.
 
-Verify instrumentation and execution on a manageable case first (units, clocks/windows, invariants, baseline parity, edge cases), inspecting raw traces where aggregates could hide invalid execution—fast invalid results are not performance evidence. Set resource bounds before substantial runs and track consumption across retries:
-- **Quick MVP test**: Isolated experiment code under a compact brief runs only its named demonstration and returns evidence + next decision (never silently expand workload, harden for production, or launch a roadmap).
-- **Larger study**: Use assigned work packages, account for missing cells, preserve raw results/failures/exclusions/analysis code, and keep informative follow-ups within budget and checkpoint boundaries.
+Sanity-check instrumentation on a small case first (units, clocks/windows, invariants, baseline parity, edge cases), inspecting raw traces where aggregates hide broken runs—fast invalid runs prove nothing. Bound resources upfront and track spend across retries:
+- **Quick MVP test**: Isolated code under a compact brief runs only its named demo and returns evidence + next decision—never expanding workloads, hardening for prod, or launching a roadmap.
+- **Larger study**: Follow assigned work packages, expose missing cells, retain raw outputs/failures/exclusions/analysis scripts, and keep follow-ups inside budget and checkpoint bounds.
 
 ## Interpret, review, and transfer
 
-Compare like with like and report uncertainty, separating measured effects, calculations, plausible mechanisms, and causal conclusions, and testing sensitivity to workload, environment, model assumptions, and analysis choices (missing/failed design points can invalidate a factorial claim rather than merely shrinking `n`). Return **supported**, **unsupported**, or **inconclusive** outcomes (valid negative results are scientific progress; exploration may finish with patterns/probes).
+Compare matched setups with uncertainty—separating measured effects, calculations, plausible mechanisms, and causal claims, and checking sensitivity to workload, env, model assumptions, and preprocessing (missing/failed factorial cells can invalidate main/interaction claims rather than just shrinking `n`). Report **supported**, **unsupported**, or **inconclusive** verdicts (valid negative results are progress; exploration may end with patterns/probes).
 
-Prepare consequential code changes and scientific conclusions for independent qualified review via the assignment route (or return to the requester without auto-dispatching a squad), keeping implementation correctness, measurement validity, and adoption scope distinct with reproducible evidence. When adopting, transfer supported behavior, limits, invariants, risks, and checks, assess prototype reuse fitness, and preserve the target roadmap—lab success never qualifies deployment. Track actual implementation/evidence-quality defect repairs under the assignment's stop rule (research cycles and valid negative results are exempt); report evidence and needed decisions if stalled instead of repeating unchanged runs. This method sets no universal retry count and grants no new execution or deployment authority.
+Route consequential code or scientific claims to independent review when assigned (or return to the requester without auto-spawning a squad), keeping code correctness, measurement validity, and adoption readiness distinct. On adoption, hand off supported behavior, limits, invariants, risks, checks, and prototype-reuse fitness while preserving target roadmaps (lab success != deployment authority). Count only broken-code or evidence-defect fixes against assignment stop rules (research cycles and valid negative runs are exempt), reporting blockers + decisions when stalled rather than repeating identical runs; this skill sets no fixed retry count and grants no execution or release authority.

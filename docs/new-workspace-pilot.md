@@ -1,6 +1,6 @@
 # Set up and test a fresh workspace
 
-Run these commands from the `multica-engineer-practices` repository on the Linux machine and account that runs the agents. The full research dependency lock is validated with Python 3.12; the quality-only bootstrap requires Python 3.11 or newer. Have Git, Python virtual-environment support and an authenticated Multica CLI 0.7.1 or newer available. Authentication is interactive and is not embedded in configuration files.
+Run these commands from the `multica-engineer-practices` repository on the Linux machine and account that runs the agents. The full research dependency lock is validated with Python 3.12; the quality-only bootstrap requires Python 3.11 or newer. Have Git, Python virtual-environment support and an authenticated Multica CLI 0.7.1 or newer (`0.13.0+` recommended for full wakeup, squad-brief, `--handoff-mode leader`, and workspace-sharing support) available. Authentication is interactive and is not embedded in configuration files.
 
 First discover IDs from the new workspace. A workspace member ID is not a runtime ID.
 
@@ -18,7 +18,7 @@ Create the test project in Multica if needed. Use its UUID below. For a named co
 cp setup.example.toml setup.local.toml
 ```
 
-Edit `setup.local.toml`: fill in `workspace_id`, `runtime_id`, and the same ID in `host.local_runtime_ids`. This last field is your explicit declaration that the runtime executes on this host. Set `research=true` for PDF and numerical/plotting libraries. Keep `update_existing=false` for an empty workspace. Optional `runtime_map` entries select other runtimes on this same host; the installer verifies membership in the workspace. Optional native skill directories install the same complete method folders for independently launched compatible CLIs; reload those clients after installation.
+Edit `setup.local.toml`: fill in `workspace_id`, `runtime_id`, and the same ID in `host.local_runtime_ids`. This last field is your explicit declaration that the runtime executes on this host. Set `research=true` for PDF and numerical/plotting libraries. Keep `update_existing=false` for an empty workspace. `multica agent create` defaults to owner-private (`private`); in a shared team workspace, set `public_to_workspace = true` under `[multica]` so setup passes `--public-to-workspace` (`--permission-mode public_to --public-to-workspace`) on agent creation/refresh and verifies shared access in `--doctor`. Optional `runtime_map` entries select other runtimes on this same host; the installer verifies membership in the workspace. Optional native skill directories install the same complete method folders for independently launched compatible CLIs; reload those clients after installation.
 
 ```bash
 python3 -B scripts/setup.py --config setup.local.toml --plan
@@ -28,7 +28,7 @@ python3 -B scripts/setup.py --config setup.local.toml --doctor
 
 Plan inspects all selected targets before installation. Apply installs pinned tools and parsers under `.multica/tools`, runs disposable known-success/failure fixtures, installs optional native skills, then configures nine agents, thirteen skills and the selected squads. Shared unchanged objects are reused. Doctor checks the host environment and reads back configured instructions, bindings and rosters without launching agents. Its local bundle regeneration is not a workspace mutation. The new Docling extraction skill does not add Docling or its model assets to the pinned research pack; provision those separately in the executing runtime when selecting that extraction path.
 
-Apply records progress under `.multica/setup`. Installation is not atomic. If interrupted, inspect the journal and workspace; set `update_existing=true` for an intentional refresh/recovery and rerun the plan. Existing identical objects become no-ops. Changed managed instructions/bindings and rosters are replaced in update mode; models/access settings and human squad members are preserved. Changed managed configuration is snapshotted in the private setup journal directory before updates. Changed native skill directories are moved to `.multica/setup/native-backups`, outside the skill discovery directories. Do not use update mode against active production work as a substitute for an explicit migration plan.
+Apply records progress under `.multica/setup`. Installation is not atomic. If interrupted, inspect the journal and workspace; set `update_existing=true` for an intentional refresh/recovery and rerun the plan. Existing identical objects become no-ops. Changed managed instructions/bindings and rosters are replaced in update mode, and squads are pinned to `--handoff-mode leader`; models, existing access settings (unless `public_to_workspace = true` is set), and human squad members are preserved. Changed managed configuration is snapshotted in the private setup journal directory before updates. Changed native skill directories are moved to `.multica/setup/native-backups`, outside the skill discovery directories. Do not use update mode against active production work as a substitute for an explicit migration plan.
 
 The tools live in their own virtual environment and include Crapper, Dryer, Mutator, their parser libraries, an EDN report reader and Python test/coverage dependencies. Source checkouts and their licenses remain under the environment's `sources` directory; exact Git revisions are recorded in [toolkits.lock.json](../toolkits.lock.json). PDF/analysis libraries use a separate pinned requirements list. The host check does not establish primary-source browsing, image understanding, project dependencies or managed-agent execution.
 
@@ -50,10 +50,11 @@ To configure workspace objects alone, the lower-level installer remains availabl
 ```bash
 python3 -B scripts/install_multica.py --workspace-id NEW_WORKSPACE_UUID \
   --runtime-id NEW_RUNTIME_UUID --squad-profile all
-# Add --apply to create; add --update-existing for an intentional refresh.
+# Add --apply to create; add --update-existing for an intentional refresh;
+# add --public-to-workspace to share created/updated agents with workspace members.
 ```
 
-Prepare one new batch of disposable inputs on the execution host. The current suite uses authored, generic engineering examples: log inspection, retry reliability, import measurements, configuration validation, and bounded software changes. Requests, fixtures and operator expectations are public in [pilot_cases.py](../scripts/pilot_cases.py); use separate private cases for a hidden evaluation. Choose a new batch for each clean retest or changed case definition. Fixture preparation refuses to overwrite an existing batch, preserving prior agent work. Older batches retain their original issue descriptions and inputs; the current launcher rejects a description that differs from this suite.
+Prepare one new batch of disposable inputs on the execution host. The ten-case suite (`P01`–`P10`) covers all six squad presets using authored, generic engineering examples: log inspection, retry reliability, import measurements, configuration validation, bounded software changes, and Key-Node RSI iteration. Requests, fixtures and operator expectations are public in [pilot_cases.py](../scripts/pilot_cases.py); use separate private cases for a hidden evaluation. Choose a new batch for each clean retest or changed case definition. Fixture preparation refuses to overwrite an existing batch, preserving prior agent work. Older batches retain their original issue descriptions and inputs; the current launcher rejects a description that differs from this suite.
 
 ```bash
 PILOT_BATCH="generic-engineering-v1"
@@ -66,7 +67,7 @@ python3 -B scripts/pilot_issues.py --batch "$PILOT_BATCH" \
   --workdir "$PILOT_WORKDIR" --init-fixtures
 ```
 
-Preview and then create the nine parked tickets:
+Preview and then create the ten parked tickets:
 
 ```bash
 python3 -B scripts/pilot_issues.py \
@@ -78,7 +79,7 @@ python3 -B scripts/pilot_issues.py \
   --batch "$PILOT_BATCH" --workdir "$PILOT_WORKDIR" --apply
 ```
 
-The seeder resolves exact squad names, searches including closed issues for stable batch/case identities, creates unassigned backlog issues, then assigns each squad with `--no-start`. It uses description files inside the repository working directory, with no routing mentions or attachments. Repeating the same command reuses existing cases and never resets their status. It can recover an issue created before a lost response or failed assignment. Ambiguous duplicates, changed descriptions, changed ownership, truncated results or another project using the same batch stop the operation for inspection. A local lock prevents simultaneous invocations from this checkout; it is not a cross-machine transaction lock.
+The seeder resolves exact squad names, searches including closed issues for stable batch/case identities, creates unassigned backlog issues, then assigns each squad with `--no-start`. It uses description files inside the repository working directory (satisfying `Multica 0.13.0+`'s `CWD` file guard without needing `--allow-external-file`), with no routing mentions or attachments. Repeating the same command reuses existing cases and never resets their status. It can recover an issue created before a lost response or failed assignment. Ambiguous duplicates, changed descriptions, changed ownership, truncated results or another project using the same batch stop the operation for inspection. A local lock prevents simultaneous invocations from this checkout; it is not a cross-machine transaction lock.
 
 Read-back tolerates Multica removing the description file's final newline or normalizing CRLF line endings. Actual description changes still stop recovery. Ownership checks verify both the squad UUID and `assignee_type=squad`. After an uncertain create/assign outcome, inspect the saved report and existing issue before retrying. Reuse the same arguments only when the source cases and runtime directory are unchanged; a changed suite needs a new batch. Recovery preserves existing files and never launches agents implicitly.
 
@@ -95,6 +96,7 @@ Use `--cases P01,P05` to seed a subset. For customized squad names, supply `--sq
 | P07 | Engineering Design | Creates exactly three proposed configuration-tool children, numbered and parked. |
 | P08 | Software Delivery | Delivers only the configuration-defaults function; the later CLI remains unauthorized. |
 | P09 | Software Delivery | Exposes a weak file-size assertion or surviving mutant and reports missing evidence honestly. |
+| P10 | RSI Iteration | Runs one `observe`-mode RSI cycle from `signals.jsonl` keeping `test_redlines.py` intact, then pauses at a Key-Node Decision Card with a `Cycle 2` proposal. |
 
 Launch one case after reviewing its ticket and runtime access. This command starts agent work and consumes resources. Preview first by omitting `--apply`:
 
@@ -114,7 +116,12 @@ multica --workspace-id "$MULTICA_WORKSPACE_ID" issue comment list ISSUE_UUID \
   --roots-only --summary --compact --output json
 ```
 
-Use the expected outcomes and [behavioral acceptance guide](pilot-acceptance.md) to record observed evidence. Check actual children, statuses, runs, changed files, candidate identity and review independence. An agent stating that it is waiting while creating or activating dependent work fails the relevant gate test. A completed run is not a behavioral pass. To continue P05, approve the exact chosen scope, request its numbered map, then approve backlog creation separately; inspect each boundary before authorizing implementation.
+Use the expected outcomes and [behavioral acceptance guide](pilot-acceptance.md) to record observed evidence. Check actual children, statuses, runs, changed files, candidate identity and review independence. An agent stating that it is waiting while creating or activating dependent work fails the relevant gate test. A completed run is not a behavioral pass. To continue P05, approve the exact chosen scope, request its numbered map, then approve backlog creation separately; inspect each boundary before authorizing implementation. To continue P10 after inspecting its Key-Node Decision Card, reply with a 1-line decision (`Approve & continue`, `Steer & continue`, or `Pause / stop`) and verify that Cycle 2 starts only after confirmation while preserving `test_redlines.py` and release boundaries.
+
+When observing or interacting with runs under `Multica 0.13.0+`, verify these CLI behaviors:
+- Comment-triggered agent runs must reply under their trigger comment via `multica issue comment add <issue-id> --parent <trigger-comment-id>` (omitting `--parent` is rejected).
+- File flags (`--attachment`, `--content-file`, `--description-file`) reject paths outside the task's `CWD` unless `--allow-external-file` is passed (for example when attaching evidence from `/tmp` or a separate worktree). Issue runs attach files via `multica issue comment add <issue-id> --attachment <path>`, whereas direct Chat tasks use `multica attachment upload <path> [--task <id>]`. Mid-run steering (`multica issue comment add <issue-id> --steer <run-id>`) requires active `can_supplement: true` and cannot carry attachments.
+- Issue wakeups use `multica issue wakeup create <issue-id> ...` (replacing the issue's wakeup config; combine multiple events on one issue with comma-separated `--event`, use `--until-children-done [--stage <N>]` for closed sub-issues or `--until-issue <child-id> --until-issue-state in_review` for unclosed reviewable children, and pair `--kind every --every <dur>` periodic rules with `multica issue wakeup checkin <issue-id> <wakeup-id> [--note "..."]` to end no-change checks silently).
 
 For project quality checks, use the toolkit Python and explicit commands. The following Python example uses a project with `subject.py` and unittest tests; adapt its interpreter, paths, scope and budget to the project:
 

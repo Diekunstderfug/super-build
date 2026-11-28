@@ -1,66 +1,62 @@
 # Work across research, design, and delivery
 
-Use three distinct squads when those contexts help you think and hand off work. Enter at the stage that matches the actual uncertainty, and return to earlier evidence when necessary. Membership makes expertise available; it does not require running every member.
+Separate research, design, and delivery squads when distinct loops clarify thinking and handoffs; enter at the stage matching actual uncertainty, revisit earlier evidence when needed, and activate only required specialists from each roster:
 
 | Stage | Question it answers | Useful result | What may happen next |
 | --- | --- | --- | --- |
-| Open research | What do we understand, and what is supported by the evidence? | Human-reviewable study/discussion summary with findings, mechanisms, alternatives, limits and recommendation. Full seven-section reviews for each paper; requested empirical work accounted for separately. | More inquiry, a justified conclusion, an experiment, or a design assignment. |
-| Engineering design | What should we build, why, and how will useful increments work? | PRD, architecture and decisions, MVP roadmap with exit evidence, current readiness gate, and remaining assumptions. These may share one living document. | Focused investigation, a bounded spike, delivery, or a decision not to build. |
-| Software delivery | Can we implement and independently verify that slice under the intended conditions? | Validated upstream PRD/design/roadmap, a specific candidate, actual checks, scoped independent review, operating evidence, and remaining limits. | Repair, revisit an affected design, another slice, or an authorized release. |
+| Open research | What do we understand, and what does evidence support? | Human-reviewable study/discussion summary (findings, mechanisms, alternatives, limits, recommendation); full seven-section review per paper with empirical runs tracked separately. | Deeper inquiry, justified conclusion, experiment, or design handoff. |
+| Engineering design | What should we build, why, and how will increments work? | PRD, architecture/decisions, MVP roadmap + exit evidence, readiness gate, and remaining assumptions (may share one living doc). | Focused investigation, bounded spike, delivery, or decision not to build. |
+| Software delivery | Can we implement and verify that slice under target conditions? | Validated upstream PRD/design/roadmap, exact candidate, executed checks, scoped independent review, ops evidence, and limits. | Repair, revisit disproven design, next slice, or authorized release. |
 
-The mixed Research and Engineering squad remains useful when you want continuity in one task. The same specialists and methods support either arrangement. Analytics to Engineering remains a focused entry point for data-led improvements.
+The mixed Research and Engineering (`Engineering Practice`) squad preserves single-task continuity, Analytics to Engineering (`Analytics Engineering`) handles measurement-led changes, and RSI Iteration (`rsi-loop`) runs bounded multi-round improvement under an Immutable Mandate—all sharing the same nine specialists and thirteen skills.
 
-Choose roadmap planning or a quick MVP test before routing an ambiguous general task. Changing squads is optional. Roadmap execution uses the [phase and human checkpoint rules](workflow.md#required-engineering-phases): approve the concrete scope/approach, approve the numbered roadmap before creating its backlog, then authorize the named implementation milestone. Existing explicit approvals can satisfy these decisions. A selected quick MVP uses a compact demonstration brief, and a tiny correction inherits its existing contract. Large roadmaps create approved gated children before implementation; explicitly requested early drafts remain proposed backlog records. Keep detailed work in children and milestones/human decisions on the parent.
+Before routing an ambiguous general task, offer roadmap planning versus a quick MVP test once (changing squads is optional). Roadmap execution follows the [phase and human checkpoint rules](workflow.md#required-engineering-phases): approve concrete scope/approach, approve the numbered roadmap before creating live backlog, and authorize each named implementation milestone (reusing explicit prior approvals). Quick MVPs use a compact brief; tiny corrections inherit existing contracts; large roadmaps use approved gated children (keeping requested early drafts as proposed `backlog` records, detailed work in children, and milestones/decisions on the parent).
 
 ## Give explanation its own owner
 
-The **Product Manager** is a separate agent you can call for a quick rundown at any stage. It connects the work to a stakeholder need and project objective, explains the proposed behavior and tradeoffs, and distinguishes what is known, designed, built, tested, or still uncertain. It can deepen a concept with a concrete example when asked. Internal R&D work does not need a commercial launch plan to benefit from this role.
+Call **Product Manager** at any stage—including internal R&D without commercial/GTM scope—to tie work to stakeholder needs, explain behavior and tradeoffs with concrete examples, and separate what is known, designed, built, tested, or still uncertain:
 
 | Role | Owns |
 | --- | --- |
-| Product Manager | Why the work matters, whose workflow changes, product scope and acceptance perspective, and an understandable explanation of current evidence/design/progress. |
-| Systems Engineer | Domain model, system design, interfaces and consequential tradeoffs. |
-| Software Engineer | Authorized implementation, experiments and developer tests. |
+| Product Manager | Why work matters, affected workflow, product scope/acceptance perspective, and clear explanation of evidence/design/progress. |
+| Systems Engineer | Domain model, system design, interfaces, and consequential tradeoffs. |
+| Software Engineer | Authorized implementation, experiments, and developer tests. |
 | Test & Code Review Engineer | Independent software correctness and test effectiveness. |
-| Verifier | Independent assessment of the particular design decision, scientific claim, measurement or readiness-evidence question assigned. |
-| Lead | Choosing the useful next contribution, maintaining task state, routing handoffs, and assessing whether the requested transition is supported. |
+| Verifier | Independent assessment of the assigned design, scientific, measurement, or readiness-evidence claim. |
+| Lead | Selecting the next needed contribution, maintaining task state, routing handoffs, and verifying transition evidence. |
 
-An independent explaining role is not automatically an independent technical approval. Product Manager can challenge unclear scope or unsupported claims, but a persuasive summary does not verify them. Likewise, explaining a Systems Engineer's design does not grant authority to rewrite it or accept it for production.
-
-Product Manager is available in Engineering Design, Software Delivery, RSI Iteration, and the mixed squad. Engage it when the user requests a walkthrough, stakeholder value/scope is unclear, or a design choice needs to be understood for a decision. It is optional at other times. A clear bug fix needs no product presentation, and a fresh explanation is not required after every worker return.
+Product Manager may challenge unclear scope or unsupported claims, but persuasive explanation never verifies technical claims or grants authority to rewrite or approve Systems Engineer's design for production. Available in Engineering Design, Software Delivery, RSI Iteration, and the mixed squad, engage PM on walkthrough requests, stakeholder/scope ambiguity, or decision framing—leaving routine bug fixes and ordinary worker returns unburdened.
 
 ## Make design explicit without freezing the roadmap
 
-Engineering Design starts a bounded scope/approach proposal with one Systems Engineer, who can include the concise need and acceptance statement. Add Product Manager only for a named stakeholder/scope gap or a requested explanation, using that proposal as input. If stakeholder framing must come first, resolve it before commissioning technical design. Avoid parallel drafts of the same proposal and repeated Lead paraphrases; return one integrated proposal at the decision checkpoint. Verifier addresses a distinct consequential uncertainty when needed.
+Engineering Design starts bounded scope/approach proposals with one **Systems Engineer** (including concise need and acceptance). Engage **Product Manager** only for a named stakeholder/scope gap or requested walkthrough using that proposal as input—resolving stakeholder framing first only when it must precede technical design—and return one integrated checkpoint proposal without parallel drafts or repeated Lead paraphrases; add **Verifier** only for distinct consequential uncertainty.
 
 Before handing a slice to delivery, establish:
 
-- The intended stakeholder/system outcome and useful end-to-end scope.
-- The selected approach, relevant alternatives, rationale, interfaces, and invariants.
-- Observable acceptance and a feasible validation route for the slice.
-- Evidence supporting consequential assumptions, with applicable review and remaining limitations.
-- Which unknowns block implementation, which are accepted assumptions, and which belong to later increments.
-- The receiving owner, actual input references, resources, authority, and return destination.
+- Intended stakeholder/system outcome and end-to-end slice scope.
+- Selected approach, credible alternatives, rationale, interfaces, and invariants.
+- Observable acceptance and a feasible validation route.
+- Evidence backing consequential assumptions, applicable review, and remaining limits.
+- Blocking unknowns versus accepted assumptions and later-increment items.
+- Receiving owner, exact input refs, budget, authority, and return route.
 
-Maintain these decisions in the [living engineering brief](../templates/engineering-brief.md) or clearly named existing PRD/design/roadmap sections. The [design brief](../skills/design-solution/templates/design-brief.md) supports the architecture method. Put canonical documents in the supplied project directory and explain the design substantively in chat using inline workspace code paths (never clickable `file://` links), decisive evidence excerpts, and fenced `mermaid`/`html` visuals or `--attachment` artifacts when useful. A task list or attachment inventory cannot stand in for this review surface. “Ready to implement” concerns the selected proposal; it does not mean code or release evidence has passed verification.
+Keep these decisions in the [living engineering brief](../templates/engineering-brief.md) or named project PRD/design/roadmap sections (supported by the [design brief](../skills/design-solution/templates/design-brief.md)). Store canonical docs in the workspace and explain the design substantively in chat using inline workspace code paths (`path/to/doc.md`, never clickable `file://` links), decisive excerpts, fenced `mermaid`/`html` visuals, or focused attachments (`multica issue comment add <issue-id> --attachment <path>` on issues, `multica attachment upload <path> [--task <id>]` in Chat, adding `--allow-external-file` outside task `CWD`)—task lists or attachment inventories never replace the review surface, and `"Ready to implement"` certifies proposal readiness, not verified code or release readiness.
 
-Keep the roadmap aimed at the intended production environment, with each increment delivering useful behavior and explicit evidence. Reopen the affected decision when a premise fails or the objective changes; do not defend a stale design simply because it was accepted earlier. Preserve the evidence and repair history still relevant to the problem.
+Aim increments at the intended operating environment, reopening affected decisions whenever evidence disproves a premise or shifts the objective while preserving valid evidence and repair history.
 
 ## Choose where to start
 
 - **Understand a paper, mechanism, or topic:** call Paper Reviewer or Scout directly; use Open Research for coordinated inquiry.
-- **Explain the current project or design:** call Product Manager directly. It should inspect the relevant artifacts and answer, not launch a new design project.
-- **A promising idea with unresolved behavior or architecture:** use Engineering Design. Supply research evidence if it exists; design can also start from a user need or existing code.
-- **A known defect or accepted feature:** use Software Delivery. A qualifying correction uses the quick route; a substantive feature must have valid PRD/design/roadmap gates even when they are completed within that squad.
+- **Explain the current project or design:** call Product Manager directly to inspect artifacts and answer without launching a new design project.
+- **A promising idea with unresolved behavior or architecture:** use Engineering Design from research evidence, user need, or existing code.
+- **A known defect or accepted feature:** use Software Delivery (quick route for qualifying corrections; full PRD/design/roadmap gates for substantive features; RSI Iteration for signal-driven multi-cycle mandates).
 - **A substantial design whose purpose or assumptions change during delivery:** return the affected decision to design/research while preserving unaffected work.
 
 ## Carry evidence across squads
 
-Changing squads is an explicit handoff, not an assumed runtime chain. The outgoing Lead records the current result and revision, applicable evidence and limits, decisions/criteria, blocking questions, relevant repair history, and the next scoped objective. The receiving Lead checks that this context is accessible and chooses only the work still needed.
+Squad switches are explicit handoffs, never automatic runtime chains: the outgoing Lead logs current result/revision, evidence and limits, decisions/criteria, blocking questions, repair history, and next scoped objective; the receiving Lead verifies access and schedules only remaining work.
 
-Use one actual destination and one supported dispatch/assignment route. Check active work before launch. Reuse the current issue if the runtime preserves the necessary context and ownership; otherwise create/link the receiving issue under the user's existing authority. A new issue is not a fresh evidence or repair history. Missing callback configuration must be resolved rather than inferred. The installer creates squad configuration; it does not automatically start the next squad.
-
-Assigning a newly created issue to a squad hands delegation to its owning Lead. The creation run stops there instead of also mentioning specialists. The owning Lead checks prior assignment comments and queued/running work before using one dispatch route.
+Dispatch via one destination and one supported route after checking active runs—reusing the current issue when ownership and context fit, or linking a new issue under existing user authority without resetting evidence or repair history (resolve missing callbacks explicitly; setup never auto-chains squads). After creating or assigning a squad issue (`--handoff-mode leader`), stop so the owning Lead checks prior comments and active/queued runs before delegating (on `Multica 0.13.0+`, **squad-assigned issues** receive Squad Member Briefs, whereas `--to-id` child issues and direct runs require concise 2–4 bullet context, and comment-triggered `@Agent` replies require `--parent <trigger-comment-id>`).
 
 ## Example requests
 
@@ -70,4 +66,4 @@ Assigning a newly created issue to a squad hands delegation to its owning Lead. 
 
 **Delivery assignment:** “Software Delivery: implement the accepted slice from this design revision. Reuse its rationale and criteria, inspect the current code, and obtain independent verification of the substantive change. If a key design assumption fails, report the affected decision and evidence rather than silently changing scope. Request Product Manager's rundown only if it would resolve a comprehension or scope gap.”
 
-Test these three request types separately in the pilot, then test one cross-squad handoff. Check whether the same specialist respects its current task and whether optional explanation remains optional. This guide describes intended behavior; it is not evidence of a successful live Multica run.
+Exercise all three request types plus one cross-squad handoff in a live pilot to verify task adherence and optional explanation boundaries (this guide specifies intended behavior, not completed runtime proof).

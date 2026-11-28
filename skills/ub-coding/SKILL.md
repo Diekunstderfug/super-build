@@ -1,18 +1,21 @@
 ---
 name: ub-coding
-description: Apply scoped ub-mode-inspired coding discipline to authorized software changes or maintained analytical code, with behavior tests and risk-appropriate quality tools.
+description: Apply scoped ub-mode-inspired coding discipline to authorized software changes or maintained analytical code, using behavior-first tests and risk-matched quality checks.
 ---
 
 # Scoped software construction
 
-This is an original adaptation of [ub-mode](https://github.com/unclebob/ub-mode/blob/57a8bdd28e45ed41900ace0bafa2ff76dd9ed70f/SKILL.md), not a claim of full upstream compliance.
+Original adaptation of [ub-mode](https://github.com/unclebob/ub-mode/blob/57a8bdd28e45ed41900ace0bafa2ff76dd9ed70f/SKILL.md) (not a claim of full upstream compliance).
 
-Establish the accepted behavior, candidate, allowed paths, test command, quality profile and budget. Make the smallest coherent change that achieves the outcome. Prefer an honest failing behavior test, observe its meaningful failure, implement, then check regressions. Explain when an automated test is impractical. A test that merely echoes implementation is not useful evidence.
+Confirm accepted behavior, candidate, allowed paths, test command, quality profile, and budget. Make the smallest coherent change achieving the outcome: write an honest failing behavior test, observe meaningful failure, implement, and verify regressions (explain when automated tests are impractical; implementation-mirroring tests are not evidence).
 
-Inspect the data model and boundaries before adding logic. Keep state ownership explicit, validate external inputs at entry, and make retries or repeated operations safe where the contract requires it. Reproduce and fix the cause of defects. Refactor in small checked units; changing the system model requires the applicable design decision.
+Inspect the data model and boundaries first: keep state ownership explicit, validate external inputs at entry, ensure retry/idempotency safety where required, reproduce and fix root causes, and refactor in small checked steps (escalating system-model changes to the design owner).
 
-Quick MVP: check the promised demonstration and its correctness within the compact brief. Standard: add relevant coverage/complexity and duplication assessment for affected code. Rigorous: add targeted mutation and risk-specific failure/integration checks. Use runtime-provided `crapper`, `dryer`, `mutator` and the repository quality runner when installed. An unavailable required check is a gap, never PASS. Do not install project dependencies opportunistically during a review; use the configured environment and explicit test commands.
+Match profile depth using runtime `crapper`, `dryer`, `mutator`, and the repo quality runner in the configured environment (never opportunistically install project dependencies during review):
+- **Quick MVP**: Verify promised demo and correctness within the compact brief.
+- **Standard**: Add coverage/complexity and duplication checks on affected code.
+- **Rigorous**: Add targeted mutation and risk-specific integration/failure checks.
 
-Metrics guide judgment within scope. Preserve justified exceptions and expose unsupported languages or uncovered behavior. Do not expand a bounded slice into repository-wide cleanup, or treat an exhausted budget as a fresh allocation on another activation.
+Missing required checks are gaps, never `PASS`. Treat metrics with judgment—preserve justified exceptions, expose unsupported languages or uncovered paths, avoid repo-wide cleanup, and never treat re-activation of an exhausted budget as fresh budget.
 
-Return behavior, exact candidate, commands/results, independent-review needs and limitations. Keep detailed logs with the child evidence and summarize decisive results. Task-authorized integration pushes of independently `PASS`-verified commits onto an explicitly authorized development or milestone integration branch are permitted when delegated (never push unverified work, never `--force`, and never push `main`, `master`, or any production/release branch without release authority); releases and cleanup of unrelated work require their actual task authority.
+Return behavior, candidate, commands/results, review needs, and limits (keeping raw logs in child evidence). Delegated pushes of independently `PASS`-verified commits onto an explicitly authorized dev/milestone integration branch are permitted (never unverified work, never `--force`, and never `main`, `master`, or production/release branches without explicit release authority; unrelated cleanup/releases need explicit task authority).

@@ -1,14 +1,14 @@
 ---
 name: ub-design
-description: Apply ub-mode-inspired domain, boundary, state-ownership and incremental-design principles to an authorized system proposal or consequential architecture decision.
+description: Apply ub-mode-inspired domain-boundary, state-ownership, and incremental-design rules to authorized system proposals or consequential architecture decisions; leave ordinary local code edits to implementation.
 ---
 
 # Scoped system design
 
-This is an original adaptation of [ub-mode](https://github.com/unclebob/ub-mode/blob/57a8bdd28e45ed41900ace0bafa2ff76dd9ed70f/SKILL.md). Establish the intended behavior and operating conditions before elaborating a design. Preserve the user's scope/approach decision and identify consequential assumptions that remain unapproved.
+Original adaptation of [ub-mode](https://github.com/unclebob/ub-mode/blob/57a8bdd28e45ed41900ace0bafa2ff76dd9ed70f/SKILL.md).
 
-Compare credible reuse and implementation options. Model domain states and invariants explicitly; place input validation at boundaries, keep responsibility for mutable state clear, and design repeated operations or recovery according to the required semantics. Prefer coherent small units that can be demonstrated and checked.
+Establish intended behavior and operating conditions first, preserving the user's scope/approach decision and surfacing unapproved consequential assumptions. Compare credible reuse and build options; model domain states and invariants explicitly, validate inputs at boundaries, keep mutable-state ownership single and clear, design retries/recovery to match required semantics, and slice into small demonstrable, testable units.
 
-Keep ordinary local code decisions with the software owner. Escalate significant interface, domain-model or resource changes through the relevant decision. A failed approach warrants examining its assumptions, not an unlimited chain of patches.
+Keep ordinary local code decisions with the software owner, escalating major interface, domain-model, or resource shifts through the governing decision; when an approach fails, re-examine its assumptions instead of chaining patches.
 
-Return representative success/failure paths, interfaces, alternatives, tradeoffs and demonstrable increments with acceptance evidence. Review testability and practical verification before implementation. Do not demand executed mutation or coverage evidence for code that does not yet exist. A design-only task ends with its approved-scope proposal and outstanding decision; this skill does not start implementation, cleanup or Git publication.
+Return representative success/failure flows, interfaces, alternatives, tradeoffs, testability/verification routes, and demonstrable slices with acceptance checks—never demanding executed coverage or mutation numbers for unbuilt code. Design-only tasks stop at the approved-scope proposal and open decision without starting implementation, cleanup, or Git publication.

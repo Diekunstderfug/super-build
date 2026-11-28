@@ -226,6 +226,7 @@ def verify_agent(args, stem, agent_id, skill_ids, allow_additional=False, check_
         raise InstallError(f'Cannot verify description for {label}')
     if details.get('archived') or details.get('is_archived') or details.get('archived_at'):
         raise InstallError(f'Cannot reuse archived agent {label}')
+    verify_agent_permissions(args, details, label)
     if any(skill not in skill_ids for skill in skills):
         raise InstallError(f'Cannot reuse {label}: a required skill is missing from the workspace')
     actual = ids_from_bindings(collection(cli(args, ['agent', 'skills', 'list', agent_id]), 'skills'))
@@ -233,6 +234,56 @@ def verify_agent(args, stem, agent_id, skill_ids, allow_additional=False, check_
     if not (required <= actual if allow_additional else required == actual):
         raise InstallError(f'Unexpected skill bindings for {label}')
     return actual
+
+
+def _workspace_target_present(targets):
+    return isinstance(targets, list) and any(
+        isinstance(item, dict) and item.get('target_type') == 'workspace' for item in targets
+    )
+
+
+def agent_is_public_to_workspace(details):
+    mode = details.get('permission_mode')
+    targets = details.get('invocation_targets')
+    flag = details.get('public_to_workspace')
+    visibility = details.get('visibility')
+    if mode is not None and mode != 'public_to':
+        return False
+    if flag is not None and flag is not True:
+        return False
+    if targets is not None and not _workspace_target_present(targets):
+        return False
+    if mode is None and flag is None and targets is None:
+        return visibility == 'workspace'
+    if visibility is not None and visibility != 'workspace' and targets is None and flag is None:
+        return False
+    return True
+
+
+def verify_agent_permissions(args, details, label):
+    if not getattr(args, 'public_to_workspace', False):
+        return
+    present = any(
+        details.get(key) is not None
+        for key in ('permission_mode', 'invocation_targets', 'public_to_workspace', 'visibility')
+    )
+    if present and not agent_is_public_to_workspace(details):
+        raise InstallError(
+            f'Cannot verify workspace invocation permissions for {label}; refresh incompatible agents explicitly before reuse'
+        )
+
+
+def agent_permission_flags(args):
+    if getattr(args, 'public_to_workspace', False):
+        return ['--permission-mode', 'public_to', '--public-to-workspace']
+    return []
+
+
+def verify_squad_handoff_mode(detail, label):
+    if detail.get('handoff_mode') not in (None, 'leader'):
+        raise InstallError(
+            f'Squad {label} handoff_mode is {detail.get("handoff_mode")!r} (expected "leader"); reconcile with --update-existing'
+        )
 
 
 def prompt_for(args, role):
@@ -285,10 +336,20 @@ def _sync_squad(args, profile_key, target_name, plan, agents, manifest):
         squad_id = id_value(squad)
         print(f'Created squad {target_name}: {squad_id}', flush=True)
     instructions = (BUNDLE / manifest['squads'][profile_key]['instructions']).read_text(encoding='utf-8')
+    supports_v13 = getattr(args, '_cli_version', (0, 13, 0)) >= (0, 13, 0)
     update_command = ['squad', 'update', squad_id, '--instructions', instructions]
+    if supports_v13:
+        update_command += ['--handoff-mode', 'leader']
     if updating_squad:
         update_command += ['--name', target_name, '--leader', agents['lead']]
-    if not updating_squad or any(squad_detail.get(key) != value for key, value in (('instructions', instructions), ('name', target_name), ('leader_id', agents['lead']))):
+    needs_handoff_sync = (
+        squad_detail.get('handoff_mode') != 'leader'
+        if (updating_squad and supports_v13)
+        else (squad_detail.get('handoff_mode') not in (None, 'leader') if updating_squad else False)
+    )
+    if (not updating_squad
+            or any(squad_detail.get(key) != value for key, value in (('instructions', instructions), ('name', target_name), ('leader_id', agents['lead'])))
+            or needs_handoff_sync):
         cli(args, update_command)
     if updating_squad:
         # The leader may appear in the member list; preserve it if present.
@@ -308,6 +369,7 @@ def _sync_squad(args, profile_key, target_name, plan, agents, manifest):
     if (id_value(detail) != squad_id or detail.get('name') != target_name or detail.get('instructions') != instructions
             or str(detail.get('leader_id', '')) != agents['lead']):
         raise InstallError('Cannot verify squad identity, name, instructions and leader')
+    verify_squad_handoff_mode(detail, target_name)
     members = collection(cli(args, ['squad', 'member', 'list', squad_id]), 'members')
     agent_members = [m for m in members if m.get('member_type') == 'agent']
     for stem in profile['members']:
@@ -352,6 +414,9 @@ def sync_profiles(args, profiles):
     match = re.search(r'\bmultica\s+(\d+)\.(\d+)\.(\d+)', version.stdout)
     if version.returncode or not match or tuple(map(int, match.groups())) < (0, 7, 1):
         raise InstallError('Multica CLI 0.7.1 or newer is required')
+    cli_version = tuple(map(int, match.groups()))
+    if getattr(args, 'public_to_workspace', False) and cli_version < (0, 13, 0):
+        raise InstallError('--public-to-workspace requires Multica CLI 0.13.0 or newer')
     manifest = prepare_bundle()
     runtimes = collection(cli(args, ['runtime', 'list']), 'runtimes')
     valid_runtime_ids = {id_value(item) for item in runtimes}
@@ -359,8 +424,9 @@ def sync_profiles(args, profiles):
         collection(cli(args, ['agent', 'list', '--include-archived']), 'agents'),
         [label for label, _, _ in SPECS.values()], 'Agent',
     )
+    all_squads = collection(cli(args, ['squad', 'list']), 'squads')
     existing_squads = matching_objects(
-        collection(cli(args, ['squad', 'list']), 'squads'),
+        all_squads,
         [name for _, name in squad_targets], 'Squad',
     )
     existing_skills = matching_objects(collection(cli(args, ['skill', 'list']), 'skills'), SKILLS, 'Skill')
@@ -368,6 +434,7 @@ def sync_profiles(args, profiles):
     work_args = copy.copy(args)
     work_args.runtime_id = args.runtime_id.strip()
     work_args.runtime_map = effective_map
+    work_args._cli_version = cli_version
     collisions = [f'agent: {label}' for label, _, _ in SPECS.values()
                   if label.casefold() in existing_agents and not work_args.reuse_existing and not work_args.update_existing]
     for _, target_name in squad_targets:
@@ -377,6 +444,11 @@ def sync_profiles(args, profiles):
                    and not work_args.overwrite_skills and not work_args.reuse_existing and not work_args.update_existing]
     if collisions:
         raise InstallError('Existing names found; no workspace changes made: ' + ', '.join(collisions))
+    if work_args.reuse_existing:
+        managed_squads = matching_objects(all_squads, [s['name'] for s in prepare.SQUADS.values()], 'Squad')
+        for squad_item in managed_squads.values():
+            squad_detail = object_response(cli(work_args, ['squad', 'get', id_value(squad_item)]), 'squad')
+            verify_squad_handoff_mode(squad_detail, squad_item['name'])
     overwrite_targets = {}
     reuse_skills = {}
     for name in SKILLS:
@@ -424,6 +496,7 @@ def sync_profiles(args, profiles):
                 required = {reuse_skills[name] for name in SPECS[stem][1] if name in reuse_skills}
                 if (detail.get('instructions') == prompt and detail.get('description') == SPECS[stem][2]
                         and str(detail.get('runtime_id', '')) == runtime_for(work_args, stem)
+                        and (not getattr(work_args, 'public_to_workspace', False) or agent_is_public_to_workspace(detail))
                         and all(name in reuse_skills for name in SPECS[stem][1])
                         and original_bindings[stem] == required):
                     unchanged_agents.add(stem)
@@ -434,11 +507,15 @@ def sync_profiles(args, profiles):
     non_default = {stem: runtime_for(work_args, stem) for stem in SPECS if runtime_for(work_args, stem) != work_args.runtime_id}
     if non_default:
         print('Runtime overrides: ' + ', '.join(f'{SPECS[s][0]}={rt}' for s, rt in non_default.items()))
+    if getattr(work_args, 'public_to_workspace', False):
+        print('Agent permissions: public_to (--public-to-workspace)')
     if len(squad_targets) == 1:
         profile_key, target_name = squad_targets[0]
         print(f'Squad: {target_name}\nSquad workflow: {profile_key}')
     else:
         print('Squads: ' + ', '.join(f'{name} ({key})' for key, name in squad_targets))
+    if cli_version >= (0, 13, 0):
+        print('Squad handoff mode: leader')
     print('Verify the effective server and account separately with multica config show and multica auth status.')
     print('Agents: ' + ', '.join(x[0] for x in SPECS.values()))
     print('Skills: ' + ', '.join(SKILLS))
@@ -457,14 +534,17 @@ def sync_profiles(args, profiles):
               ', '.join(f'{name} ({skill_id})' for name, skill_id in overwrite_targets.items()))
     if work_args.update_existing:
         print('Update existing objects in place; shared agents and skills may affect other squads.')
-        print('Agent name, description, instructions, runtime and skill bindings will be updated; other agent settings are preserved.')
+        if getattr(work_args, 'public_to_workspace', False):
+            print('Agent name, description, instructions, runtime, workspace invocation permissions (--public-to-workspace) and skill bindings will be updated; other agent settings are preserved.')
+        else:
+            print('Agent name, description, instructions, runtime and skill bindings will be updated; other agent settings are preserved.')
         for stem, agent_id in reuse_agents.items():
             print(f'  Update agent {SPECS[stem][0]} ({agent_id}); runtime: {runtime_for(work_args, stem)}; current skill IDs: {", ".join(sorted(original_bindings[stem])) or "none"}; desired skills: {", ".join(SPECS[stem][1])}')
         for profile_key, target_name, (squad_id, _, current_members) in squad_plans:
             if squad_id:
                 desired_ids = {reuse_agents[stem] for stem in ('lead', *prepare.SQUADS[profile_key]['members']) if stem in reuse_agents}
                 removed = [str(m['member_id']) for m in current_members if m['member_type'] == 'agent' and str(m['member_id']) not in desired_ids]
-                print(f'  Update squad {target_name} ({squad_id}): leader, instructions and agent roster/roles; human members and other squad settings are preserved.')
+                print(f'  Update squad {target_name} ({squad_id}): leader, handoff mode (leader), instructions and agent roster/roles; human members and other squad settings are preserved.')
                 print('  Current squad agents: ' + (', '.join(f'{m["member_id"]} ({m.get("role", "unknown role")})' for m in current_members if m['member_type'] == 'agent') or 'none'))
                 print('  Squad agent IDs to remove: ' + (', '.join(removed) or 'none'))
     for label, skills, _ in SPECS.values():
@@ -490,12 +570,12 @@ def sync_profiles(args, profiles):
         if stem in reuse_agents:
             if work_args.update_existing and stem not in unchanged_agents:
                 agent_id = agents[stem]
-                cli(work_args, ['agent', 'update', agent_id, '--name', label, '--runtime-id', runtime_for(work_args, stem), '--description', description, '--instructions', prompt])
+                cli(work_args, ['agent', 'update', agent_id, '--name', label, '--runtime-id', runtime_for(work_args, stem), '--description', description, '--instructions', prompt, *agent_permission_flags(work_args)])
                 print(f'Updated agent {label}: {agent_id}', flush=True)
                 cli(work_args, ['agent', 'skills', 'set', agent_id, '--skill-ids', ','.join(skill_ids[s] for s in skills)])
                 verify_agent(work_args, stem, agent_id, skill_ids, check_description=True)
             continue
-        obj = object_response(cli(work_args, ['agent', 'create', '--name', label, '--runtime-id', runtime_for(work_args, stem), '--description', description, '--instructions', prompt]), 'agent')
+        obj = object_response(cli(work_args, ['agent', 'create', '--name', label, '--runtime-id', runtime_for(work_args, stem), '--description', description, '--instructions', prompt, *agent_permission_flags(work_args)]), 'agent')
         agent_id = agents[stem] = id_value(obj)
         print(f'Created agent {label}: {agent_id}', flush=True)
         cli(work_args, ['agent', 'skills', 'add', agent_id, '--skill-ids', ','.join(skill_ids[s] for s in skills)])
@@ -522,6 +602,7 @@ def parse_args():
     parser.add_argument('--runtime-id', required=True, help='Default runtime ID for reusable agents')
     parser.add_argument('--runtime-map', action='append', default=[], metavar='ROLE=RUNTIME_ID', help='Override runtime ID for a specific role (repeatable)')
     parser.add_argument('--preserve-existing-runtimes', action='store_true', help='Keep existing managed agents current workspace runtime IDs unless overridden via --runtime-map; requires --update-existing or --reuse-existing')
+    parser.add_argument('--public-to-workspace', action='store_true', help='Grant all workspace members invocation permission on managed agents (--permission-mode public_to --public-to-workspace; requires Multica 0.13.0+)')
     parser.add_argument('--profile', help='Configured Multica CLI profile')
     parser.add_argument('--squad-profile', choices=(*prepare.SQUADS, 'all'), default='research-engineering', help='Workflow policy and squad membership')
     parser.add_argument('--squad-name', '--name-prefix', dest='squad_name', help='Squad display name (default depends on profile; --name-prefix is a compatibility alias)')

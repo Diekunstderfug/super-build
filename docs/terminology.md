@@ -1,50 +1,39 @@
 # Optional IDs for requirements, decisions, and evidence
 
-These prefixes provide stable references when a coordinated engineering task needs to connect goals, requirements, decisions, criteria, and evidence across artifacts or handoffs. They are not a universal schema or document checklist. Open research may follow the question, method, and project in a more natural form, such as notes, a source map, a paper-review structure, or a locally useful convention. Use IDs only when they improve the work, unless a user or project explicitly requires them. These references live inside the authoritative task or artifact; they are not new Multica issue types or separate required documents.
-
-This vocabulary belongs to the project or selected workflow, not individual agent prompts or reusable skills. A worker receives only the conventions and criteria relevant to its assignment, with accessible source references or the needed text. Direct specialist requests can use plain language or the caller's own conventions.
+Coordinated engineering squads use these canonical prefixes across artifacts and handoffs whenever durable cross-step traceability helps—skipping inapplicable categories, deferring to explicit caller/project conventions, and keeping Open Research, exploratory notes, and direct specialist calls in a natural task-specific structure unless requested or needed for an engineering handoff. IDs live inside the authoritative issue or workspace document rather than spawning separate files or Multica issue types, and reusable agent prompts and skills never hardcode them (Lead passes only relevant criteria and accessible references per assignment):
 
 | Prefix | Meaning | Use it when | Example |
 | --- | --- | --- | --- |
-| `G-` | Product or project goal | The outcome explains why the work matters. Internal R&D goals count. | `G-1`: Help readers apply a concept to a new question. |
-| `U-` | User story | A stakeholder's workflow or benefit needs clarification. | `U-1`: As a note author, add a worked example beside a definition. |
-| `FR-` | Functional requirement | Describe behavior the system must provide. | `FR-1`: Save and display an optional worked-example section. |
-| `BR-` | Business or domain rule | A policy or invariant constrains valid behavior. It need not be commercial. | `BR-1`: A validation error must preserve the author's existing draft. |
-| `AC-` | Acceptance criterion | Define observable evidence required to accept the current scope. | `AC-1`: An invalid replacement leaves the saved draft unchanged. |
-| `KPI-` | Success metric | Track whether the capability achieves the intended outcome. | `KPI-1`: Correct answers on predefined unseen application questions, with missing responses reported. |
-| `OP-` | Open question / unresolved decision | Record uncertainty with an owner and the decision it blocks, if any. | `OP-1`: Would clearer definitions help more than adding worked examples? |
-| `RISK-` | Risk item | A possible adverse outcome needs an owner, mitigation, or acceptance decision. | `RISK-1`: Longer notes may increase reading effort without improving application. |
-| `ADR-` | Architecture decision record | A consequential design choice needs its rationale, alternatives, and revisit condition preserved. | `ADR-1`: Make worked examples optional so existing notes remain readable. |
-| `FINDING-` | Review finding | An observed problem needs evidence, a responsible owner, and a verifiable closure condition. | `FINDING-1`: Saving an invalid example overwrites the previous draft. |
+| `G-` | Product or project goal | Outcome explains why the work matters (internal R&D included). | `G-1`: Help readers apply a concept to a new question. |
+| `U-` | User story | Stakeholder workflow or benefit needs clarity. | `U-1`: As a note author, add a worked example beside a definition. |
+| `FR-` | Functional requirement | Observable behavior the system must provide. | `FR-1`: Save and display an optional worked-example section. |
+| `BR-` | Business or domain rule | Policy or invariant constraining valid behavior (non-commercial included). | `BR-1`: A validation error must preserve the author's existing draft. |
+| `AC-` | Acceptance criterion | Observable evidence required to accept current scope. | `AC-1`: An invalid replacement leaves the saved draft unchanged. |
+| `KPI-` | Success metric | Measures whether capability achieves the intended outcome. | `KPI-1`: Correct answers on predefined unseen questions, reporting missing responses. |
+| `OP-` | Open question / unresolved decision | Uncertainty with an owner and any action it blocks. | `OP-1`: Would clearer definitions help more than worked examples? |
+| `RISK-` | Risk item | Plausible adverse outcome needing owner, mitigation, or acceptance. | `RISK-1`: Longer notes may raise reading effort without improving application. |
+| `ADR-` | Architecture decision record | Consequential design choice needing rationale, options, and revisit trigger. | `ADR-1`: Make worked examples optional so existing notes stay readable. |
+| `FINDING-` | Review finding | Observed problem needing evidence, owner, and testable closure check. | `FINDING-1`: Saving an invalid example overwrites the previous draft. |
 
-`G-` means goal. Use descriptive gate names such as “experiment accepted” or “pilot ready”; do not also call gates `G-1`.
+`G-` always denotes a goal—name gates descriptively (`experiment accepted`, `pilot ready`) rather than `G-1`.
 
 ## Important distinctions
 
-**FR versus BR versus AC:** FR states the capability; BR constrains valid behavior; AC says how this candidate will be accepted. One criterion may cover several rules, and several criteria may be needed for one requirement.
-
-**KPI versus AC:** a KPI is a measure, not automatically a release gate. Define its unit, population, measurement window, baseline, and conditions. When a threshold determines acceptance, reference the KPI from an AC and specify the threshold and evaluation method there. Do not silently turn every monitored metric into a blocker.
-
-**OP versus RISK versus FINDING:** OP is what is unresolved; RISK is what might go wrong; FINDING is what a review actually observed. Mark which OPs block the current action. Unrelated questions can stay open, and an experiment can be the authorized work that resolves an OP. “Inconclusive within the budget” is a valid recorded answer, not permission to pretend the uncertainty is resolved.
-
-**ADR versus plan:** keep ADRs for significant tradeoffs or hard-to-reverse decisions. Routine implementation choices do not need a separate record.
+- **FR versus BR versus AC:** `FR-` states required capability; `BR-` constrains valid behavior; `AC-` defines observable acceptance evidence (many-to-many across rules and criteria).
+- **KPI versus AC:** `KPI-` specifies unit, population, window, baseline, and conditions; it gates acceptance only when an `AC-` cites it with a threshold and evaluation method (never silently turn monitored metrics into blockers).
+- **OP versus RISK versus FINDING:** `OP-` tracks unresolved questions/choices (marking which action it blocks; unrelated `OP-`s stay open, an authorized experiment may resolve one, and `"inconclusive within budget"` is a valid answer); `RISK-` tracks plausible adverse outcomes; `FINDING-` records an observed review defect.
+- **ADR versus plan:** Reserve `ADR-` for consequential tradeoffs or hard-to-reverse choices rather than routine local code edits.
 
 ## Use the convention when it helps
 
-- Engineering work with cross-task traceability: use the relevant goal, requirement, criterion, decision, or finding IDs; omit categories that do not apply.
-- Open research: choose a fitting structure for the inquiry. Natural-language questions, source/evidence links, competing explanations, and learning checkpoints are often enough; no canonical ID prefixes are required.
-- An MVP: add IDs for the behavior, evidence, decisions, and risks that need stable references; do not fill unused categories.
+- **Coordinated engineering:** Apply relevant `G-`/`U-`/`FR-`/`BR-`/`AC-`/`KPI-`/`OP-`/`RISK-`/`ADR-`/`FINDING-` prefixes and omit unused categories.
+- **Open research:** Use natural questions, source maps, competing explanations, and learning checkpoints with zero canonical ID prefixes required.
+- **Quick MVP:** Assign IDs only to behavior, evidence, decisions, and risks needing stable cross-handoff refs.
 
-Keep related entries together in the issue or a working document. Separate files when ownership, size, or reuse makes that useful. Do not create a ticket for every ID.
+Co-locate entries in the issue or canonical workspace doc (splitting files only when ownership, size, or reuse warrants, and never creating one ticket per ID).
 
 ## Linking and revision
 
-An example relationship is `G-1 → FR-1 + BR-1 → AC-1 → check result @ candidate v2`. A `FINDING-1` then points to the violated AC/BR, actual evidence, impact, owner, and closure check. A KPI can also feed an AC. A research OP can resolve to evidence without creating an FR.
+Trace chains such as `G-1 → FR-1 + BR-1 → AC-1 → check result @ candidate v2`, with `FINDING-1` citing the violated `AC-`/`BR-`, evidence, impact, owner, and closure check (`KPI-` may feed `AC-`; research `OP-`s resolve directly to evidence without an `FR-`). Keep IDs stable within their authoritative artifact—never renumbering for neatness or reusing retired IDs—and cite across tasks via inline workspace code path (`path/to/doc.md#AC-1`, never clickable `file://` links) or explicit task namespace.
 
-IDs are stable within their document or task. Across tasks, cite **artifact link + ID**, or an explicit task namespace. Do not renumber existing entries for neatness or reuse a retired ID. Put definitions in one authoritative place and link to them from handoffs.
-
-When an entry's meaning changes, record the revision and reassess only the dependent evidence and gates. A prior PASS does not automatically survive changed requirements, data, code, or measurement conditions. Retain superseded decisions and findings when they explain the current result.
-
-A blocking finding needs a stable problem identity for the [repair loop](leader-loop.md). Merging duplicates or moving the work to another issue must preserve its attempt history. An optional improvement is explicitly nonblocking. If a review discovers a missing acceptance condition, have the owner resolve it; do not invent a requirement simply to fail the candidate.
-
-Some projects use these prefixes as strict artifact conventions; honor that requirement when it is supplied. Otherwise, keep the structure proportionate to the work. Nonblocking questions may remain open, and inquiry can evolve without turning every question into a requirement or every result into a decision.
+When an entry's meaning changes, log the revision and reassess only dependent evidence and gates (a prior `PASS` never auto-survives changed requirements, data, code, or measurement conditions) while retaining superseded decisions/findings that explain history. Blocking findings carry a stable problem identity for the [repair loop](leader-loop.md), preserving failed-repair counts across duplicate merges or issue moves; keep optional improvements nonblocking, resolve missing acceptance criteria with the decision owner rather than inventing requirements to fail a candidate, honor strict project ID mandates when supplied, and let nonblocking inquiry evolve without turning every question into a requirement.

@@ -1,81 +1,68 @@
 # Evidence and method reference
 
-Use sections relevant to the question. This is a set of decision aids, not a mandatory linear report template.
+Use only sections relevant to the current question (decision aid, not a mandatory linear template).
 
 ## Establish the evidence
 
-Create a small provenance map before interpreting derived results:
+Build a provenance map before interpreting derived numbers:
 
-| Element | What to establish | Consequence if unclear |
+| Element | Establish | Risk if unclear |
 | --- | --- | --- |
-| Source | Dataset or query identity, revision/hash, collection or extraction time, access boundary | Results may refer to different versions; preserve the exact input used. |
-| Observation | Event, interval, run, participant, device, facility, or condition | Choose aggregation and uncertainty at the appropriate level. |
-| Population | Sampling/selection mechanism, inclusion window, operating conditions | Restrict applicability; check selection and survivorship bias. |
-| Schema | Types, units, keys, null semantics, timestamp/timezone, categorical levels | Detect silent coercion, duplicate joins, mixed units, and invalid ordering. |
-| Transformation | Filters, joins, deduplication, imputation, normalization, derived columns | Reconcile input/output counts and make assumptions inspectable. |
-| Measurement | Instrument resolution, warm-up, clock basis, censoring, collection overhead | A plausible number can measure the wrong boundary. Validate before ranking. |
+| Source | Dataset/query identity, revision/hash, extraction time, access bound | Version mismatch; lose exact input provenance. |
+| Observation | Event, interval, run, participant, device, facility, or condition | Wrong aggregation or uncertainty unit. |
+| Population | Sampling/selection rule, window, operating conditions | Selection/survivorship bias; overbroad scope. |
+| Schema | Types, units, keys, null meanings, timestamps/timezones, categories | Silent coercion, duplicate joins, mixed units, bad ordering. |
+| Transformation | Filters, joins, dedup, imputation, normalization, derived fields | Unreconciled row counts; hidden assumptions. |
+| Measurement | Resolution, warm-up, clock basis, censoring, collection overhead | Measuring the wrong boundary; invalid rankings. |
 
-Inspect representative raw records as well as summaries. Verify join cardinality and row-count changes. Count unique entities separately from repeated observations. A missing value may mean not observed, not applicable, failed, or zero; do not merge these meanings automatically. Preserve source data and reproduce transformations in a script, query, or notebook when the result is meant to be repeated.
+Inspect raw records alongside summaries; verify join cardinality, row-count deltas, and unique entities vs repeated observations. Separate missing-value meanings (unobserved, inapplicable, failed, zero) rather than merging them; capture transformations in a reproducible script, query, or notebook when repeatable.
 
-For rates and ratios, explicitly state numerator, denominator, interval, and aggregation. `mean(A/B)`, `mean(A)/mean(B)`, and `sum(A)/sum(B)` answer different questions. Per-page accuracy, per-document accuracy, and corpus-level accuracy can differ substantially; state the weighting and eligibility rules. Clarify whether a percentile describes observations within groups, group-level summaries, or pooled observations. Describe `±` as standard deviation, standard error, confidence interval, or observed range; never leave it ambiguous.
+For rates/ratios, specify numerator, denominator, window, weighting, and aggregation (`mean(A/B)`, `mean(A)/mean(B)`, and `sum(A)/sum(B)` differ; per-page, per-document, and corpus accuracy differ). State whether percentiles apply within groups, across group summaries, or pooled, and always define `±` (SD, SE, CI, or observed range).
 
 ## Explore before selecting an explanation
 
-Start with a breadth pass appropriate to the data. Follow up where it reveals uncertainty that matters. The questions below guide coverage; choose useful plots and summaries rather than producing every possible plot.
+Start with a breadth pass matched to the data, deepening where material uncertainty appears (choose informative views rather than every possible plot):
 
-| Dimension | Useful questions | Common failure to challenge |
+| Dimension | Questions | Trap to challenge |
 | --- | --- | --- |
-| Completeness and failures | Which groups, periods, or design cells are absent? Is absence systematic? | Dropping failed or slow cases makes the surviving system look healthy. |
-| Distribution | Where are typical values, tails, modes, outliers, and pile-ups? | A mean hides long waits, bimodality, or saturation. |
-| Time and sequence | Are there warm-up effects, drift, bursts, seasonality, or autocorrelation? | Apparent treatment effects are collection-order effects. |
-| Segments and scale | Does the pattern change with workload, site, device, cohort, or size? | A pooled association reverses inside groups or only holds at one scale. |
-| Relationships | Which associations are robust, nonlinear, or sensitive to conditioning? | Correlation is presented as a mechanism or a causal effect. |
-| Factors and interactions | Does a factor's effect depend on another factor? Are relevant cells observed? | A single baseline comparison conceals interactions or missing corners. |
-| Sensitivity | Does the decision change with plausible exclusions, windows, thresholds, or definitions? | One convenient processing choice determines the conclusion. |
+| Completeness & failures | Which groups, periods, or cells are absent, and is absence systematic? | Dropping failed/slow runs makes survivors look healthy. |
+| Distribution | Typical values, tails, modes, outliers, saturation/pile-ups? | Means hide tail latency, bimodality, or clipping. |
+| Time & sequence | Warm-up, drift, bursts, seasonality, autocorrelation? | Collection-order drift misread as treatment effect. |
+| Segments & scale | Does behavior shift by workload, site, device, cohort, or size? | Simpson's reversal or single-scale artifacts. |
+| Relationships | Robust, nonlinear, or conditioning-sensitive associations? | Correlation presented as mechanism or causation. |
+| Factors & interactions | Does an effect depend on another factor? Are key cells observed? | Single-baseline comparisons hiding interactions/missing corners. |
+| Sensitivity | Do reasonable exclusions, windows, thresholds, or definitions flip the answer? | Conclusion driven by one convenient preprocessing choice. |
 
-Keep a hypothesis ledger: observation, possible mechanism, competing explanation, evidence for/against, and a discriminating next check. Alternative explanations can include workload mix, instrumentation changes, censoring, resource contention, and incorrect denominators. Do not require a fixed number of hypotheses when one is decisive or several remain credible.
-
-Use plots to inspect assumptions as well as communicate results: raw points beside summaries, distributions beside means, time traces for drift, and grouped or interaction views for factors. Avoid connecting unordered categories as though they form a numerical trajectory. State whether error bars describe variation between runs, estimation uncertainty, or variation across conditions.
-
-Exploratory search is legitimate. Label relationships discovered after looking at the data as exploratory. If a later decision requires strong confirmation, use fresh/held-out data, a prespecified follow-up, or an explicit adjustment appropriate to the analysis. Do not retrofit a hypothesis as though it were fixed before exploration.
+Track observations, candidate mechanisms, rival accounts (workload mix, instrumentation shifts, censoring, contention, bad denominators), evidence for/against, and discriminating checks without forcing a fixed hypothesis count. Plot raw points/distributions alongside summaries, time traces for drift, and interaction views for factors; never join unordered categories with trend lines, and label what error bars represent (run-to-run spread, estimation error, or cross-condition spread). Label data-driven findings exploratory; confirm high-stakes claims on fresh/held-out data, prespecified runs, or appropriate adjustments rather than retrofitting post-hoc hypotheses.
 
 ## Compare and challenge
 
-Before a confirmatory run or high-stakes conclusion, agree on:
+Lock before confirmatory runs or high-stakes claims:
+- **Estimand**: target quantity/difference, population, and operating conditions.
+- **Units & controls**: baseline, treatment, independent sampling/experimental unit, controls, outcome rules.
+- **Eligibility & censoring**: exclusions, failed/incomplete runs, warm-up, censoring handling.
+- **Design**: pairing, randomization/allocation, repetitions, resource parity, measurement window.
+- **Decision bar**: practical effect size and uncertainty; any acceptance threshold must come from an adopted requirement or explicit decision.
 
-- The estimand: the quantity or difference being estimated, in which population and conditions.
-- The baseline and treatment, independent sampling/experimental unit, controls, and outcome definitions.
-- Eligibility, exclusions, failed/incomplete observations, warm-up, and any censoring treatment.
-- Comparison design: pairing, randomization or allocation, repetitions, resource equivalence, and measurement window.
-- Practical effect size and uncertainty needed for a decision; any acceptance threshold must come from an adopted requirement or explicit decision.
+Match comparisons on material factors: analyze paired runs (shared seed/input/env) within-pair, respect clustering/temporal dependence instead of assuming independent rows, and report small-`n` limits honestly. For factorial studies, show observed cell/replicate counts before estimating effects, identify whether main effects, interactions, restricted contrasts, or only descriptive summaries hold, never silently impute missing cells or generalize from surviving corners, and state formula + neutral value for ratio-of-ratios metrics (an interaction measure, never whole-system speedup).
 
-Match comparisons on factors that materially affect the result. If paired runs share seed, input, and environment, report within-pair effects and variation at the pair level. Clustered or temporally dependent observations need an appropriate analysis rather than assuming independent rows. Report sample size and uncertainty honestly; a small sample may support diagnosis but not a stable tail or reliability estimate.
-
-For a factorial design, show the observed cell/replicate coverage before estimating effects. Decide whether main effects, interactions, restricted contrasts, or only descriptive results are identifiable. Do not silently fill missing design cells or generalize from the surviving corner conditions. Missingness itself may be a useful finding. A ratio of ratios is an interaction measure, not a whole-system speedup; give its formula and neutral value.
-
-Keep correctness separate from performance eligibility. A faster run that drops output, changes domain behavior, or fails a correctness check cannot establish a safe improvement. A timeout may be counted in reliability/coverage while being unsuitable for the same completed-run latency estimate. State the censored or excluded category and its denominator.
-
-Distinguish effect size, uncertainty, and decision relevance. A statistically detectable change may be operationally immaterial; a large but uncertain change may justify another experiment. Profiling can locate a promising component, but a causal claim about an optimization needs a matched intervention and preserved behavior. Changes across dates, hardware, software, and workload together do not isolate one cause.
+Keep correctness separate from performance eligibility: faster runs that drop output, alter semantics, or fail checks are invalid improvements, and timeouts belong in reliability/coverage denominators even when censored from completed-run latency. Separate statistical detectability, effect size, uncertainty, and operational relevance—profiling spots candidates, whereas causal optimization claims require a matched, behavior-preserving intervention (simultaneous date/hardware/software/workload shifts isolate nothing).
 
 ## From finding to change
 
-Engineering promotion is a decision checkpoint, not the default ending of analysis. Useful outcomes include a clear explanation, a reliable report, improved instrumentation, a new study, an operational adjustment, or a code change.
+Promotion to code is a checkpoint choice alongside explanations, better instrumentation, follow-up studies, or ops changes. When proposing code, trace:
 
-When selecting a code change, make the reasoning inspectable:
-
-| Link | Evidence to carry forward |
+| Link | Evidence carried forward |
 | --- | --- |
-| Observation → candidate mechanism | Source records, plots, profiles, and competing explanations; confidence and unresolved gaps. |
-| Mechanism → intervention | Why the proposed change should affect the outcome; conditions where it may not help. |
-| Intervention → contract | Intended behavior, invariants, operating range, and unchanged comparisons; caller-supplied requirement/criterion references when useful. |
-| Contract → implementation | Candidate revision, configuration, dependency changes, ownership, and rollback/fallback where relevant. |
-| Implementation → verification | Correctness and regression checks, matched measurement, failures, uncertainty, and independent review. |
-| Verification → use | Supported scope, readiness gaps, operational owner, and the next release decision. |
+| Observation → mechanism | Records, plots, profiles, rival accounts, confidence, open gaps. |
+| Mechanism → intervention | Expected causal lever and conditions where it will not help. |
+| Intervention → contract | Target behavior, invariants, operating range, unchanged baselines, caller criterion refs. |
+| Contract → implementation | Candidate revision, config/deps, owner, rollback/fallback. |
+| Implementation → verification | Correctness/regression checks, matched measurement, failures, uncertainty, independent review. |
+| Verification → use | Supported envelope, readiness gaps, ops owner, release decision. |
 
-A negative engineering result need not invalidate the analysis: the mechanism may exist while the selected intervention costs more elsewhere. Reopen the corresponding hypothesis, preserve the result, and choose another inquiry or stop. A consequential claim and a substantive implementation may need different reviewer expertise; one reviewer may cover both only when qualified and the two conclusions remain distinct.
-
-For internal use, establish reproducibility, maintainability, ordinary failure behavior, and an accountable owner. For an integrated pilot, add representative contracts and failure/recovery evidence. Live industrial operation needs the appropriate operational and safety authorization and domain-specific readiness; an analytical result does not grant it.
+Negative intervention results do not automatically refute the analysis (the mechanism may hold while intervention overhead dominates): reopen the specific hypothesis, preserve the negative evidence, and re-choose or stop. Keep claim validity and code correctness distinct (one reviewer may cover both only if qualified for each). Match readiness to target: **internal use** (reproducibility, maintainability, ordinary failures, owner), **integrated pilot** (consumer contracts, failure/recovery rehearsal), or **live industrial operation** (domain operational/safety authority—never granted by analysis alone).
 
 ## Report at two depths
 
-Lead with the answer, strength of evidence, and decision implications. Link the detailed ledger, transformations, figures, and reproduction command rather than reciting every intermediate exploration. Preserve important abandoned hypotheses and negative results when they prevent repeated work or explain the final interpretation. State what was inspected, calculated, executed, and left untested.
+Lead with the answer, evidence strength, and decision impact; link the ledger, scripts, figures, and reproduction command instead of reciting every dead end, while retaining disproven hypotheses that prevent repeat work and stating what was inspected, calculated, executed, and left untested.

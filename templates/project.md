@@ -1,19 +1,19 @@
 # Project context
 
-Complete this once for the actual project; link changing task details from the issue.
+Complete once per project; link task-specific details from each issue.
 
 - Purpose and internal users/stakeholders.
-- Current problem frame, important unknowns, and stakeholder/system models where useful. Keep provisional interpretations distinct from adopted requirements.
-- Authoritative repository, branch/revision convention, working directory, and evidence location accessible to the runtime.
-- Canonical PRD/design/roadmap or study-summary path and a current-artifact index. Keep working artifacts in this directory; return substantive explanations in Multica chat citing inline workspace code paths (never clickable `file://` links) and useful evidence highlights. Include small tables/snippets, fenced `mermaid`/`html` visuals, or `--attachment` files when useful; do not substitute full-file uploads for the explanation.
-- Setup, targeted test, integration test, build, and local run commands actually supported by this project.
-- Domain terms, units, invariants, interfaces, and compatibility requirements relevant to current work.
-- Available profiles and real Multica IDs. For coordinated work, identify the selected squad workflow and one completion route. For a direct specialist request, the requester is the return destination. Keep IDs and workspace addresses in local configuration.
-- Current operating target and its acceptance evidence, when applicable: internal service, integrated pilot, or live industrial operation. An exploratory study can leave this undecided.
-- Authorized actions and named owner for scope changes, substantial resources, and release decisions.
-- Experiment budget, data access, representative workloads, and qualified reviewers where needed.
-- Learning checkpoints, useful research branches, and roadmap decisions that connect evidence to prototypes and delivery. Keep research questions open when evidence warrants it.
+- Problem frame, key unknowns, and useful stakeholder/system models (keeping provisional interpretations separate from adopted requirements).
+- Authoritative repository, branch/revision convention, working directory, and runtime-accessible evidence location.
+- Canonical PRD/design/roadmap or study-summary path and artifact index: keep working files here and post substantive Multica chat explanations citing inline workspace code paths (never clickable `file://` links), evidence highlights, compact tables/snippets, fenced `mermaid`/`html` visuals, or focused `--attachment` files (never full-file upload substitutes).
+- Supported setup, targeted test, integration test, build, and local run commands.
+- Domain terms, units, invariants, interfaces, and compatibility constraints.
+- Available profiles and real Multica IDs (in local config): selected squad workflow + single completion route for coordinated work, or direct return to requester for specialist requests.
+- Operating target and acceptance evidence (`internal service`, `integrated pilot`, `live industrial operation`, or undecided for exploratory studies).
+- Authorized actions and named owners for scope changes, substantial resources, and release decisions.
+- Experiment budget, data access, representative workloads, and qualified reviewers.
+- Learning checkpoints, research branches, and roadmap links from evidence to prototypes/delivery (keeping questions open when evidence warrants).
 
-Keep credentials in the runtime's supported secret mechanism. Do not put secret values in prompts, issues, or this public repository.
+Store credentials only in the runtime secret mechanism—never in prompts, issues, or this public repo.
 
-Load relevant methods on demand. Generated agent instructions contain reusable specialty and evidence guidance; the selected squad contains coordination rules and conventions suited to its workflow. Engineering tasks may use canonical IDs for stable traceability; open research can use a natural, task-specific structure. The Lead passes relevant context, criteria, source access, output depth, stop conditions, and the actual return route with each assignment. Do not assume workers can see squad instructions or this repository. Link [readiness guidance](../docs/workflow.md) when selecting deployment criteria and replace examples with project-specific thresholds.
+Load methods on demand: generated agents hold reusable specialty/evidence guidance, while the selected squad holds coordination rules and conventions (canonical IDs for traceable engineering; natural structure for Open Research). On **squad-assigned issues**, any squad member receives a Squad Member Brief (`multica squad briefs <squad-id>`) containing squad instructions, whereas specialists on **individually assigned child issues** (`--to-id <agent-id>`) or direct specialist tasks do not (and workers never see this repo automatically)—keep specialists reusable without embedded squad rules, and have Lead pass the 2–4 bullet delta context (criteria, source access, output depth, stop conditions, return route) per assignment. Link [readiness guidance](../docs/workflow.md) when setting project-specific deployment thresholds.
