@@ -1,6 +1,6 @@
 # Delivery record
 
-Extend the canonical local project record, keeping source links and IDs (tiny fixes need only the issue + regression proof; mark inapplicable sections with a reason).
+Extend one canonical repo-tracked file, shared workspace doc (e.g., surgical `multica doc get/edit` cited by doc ID + revision), or issue review record (`multica issue edit-description` + scalar `multica issue metadata`), keeping source links and IDs so delivery state survives ephemeral per-run worktrees (tiny fixes need only the issue + regression proof; mark inapplicable sections with a reason).
 
 ## Outcome, readiness, and increment
 
@@ -30,7 +30,7 @@ Extend the canonical local project record, keeping source links and IDs (tiny fi
 | Finding / class | Criterion, evidence & consequence | Owner | Repair / candidate | Closure check & result | Attempt history / state |
 | --- | --- | --- | --- | --- | --- |
 
-- Approach, scope, remaining budget, and **total repair-cycle allowance** (total vs consumed vs remaining—tracked separately from same-finding attempts):
+- Approach, scope, remaining budget (including `multica issue usage` run/token telemetry when available; `>=` lower bound if unreported runs > 0), and **total repair-cycle allowance** (total vs consumed vs remaining—tracked separately from same-finding attempts and synced to `multica issue metadata` when coordinated):
 - Completed review scope vs unchecked areas/resumption rule; remaining risks & contract choices:
 - **Landed SHA & target branch** (or MR fallback reason/link) + **rollback** (`git revert <sha>`, or `git revert -m 1 <merge-sha>` for merge commits):
 - Readiness judgment (`candidate + target + reviewer/owner + evidence`), artifact index/revision delta (linking superseded runs), and next action:

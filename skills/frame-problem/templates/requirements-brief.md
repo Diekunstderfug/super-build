@@ -1,6 +1,6 @@
 # Requirements / PRD brief
 
-Use for substantial engineering needing a shared requirements basis—extending the canonical project record with exact revision links and caller terms/IDs (decision artifact, not a per-phase file mandate).
+Use for substantial engineering needing a shared requirements basis—extending one canonical repo-tracked file or shared workspace doc (e.g., surgical `multica doc get/edit` cited by doc ID + revision, or `multica issue edit-description`) with exact revision links and caller terms/IDs so living PRDs survive ephemeral per-run worktrees (decision artifact, not a per-phase file mandate).
 
 ## Review summary, need, and journey
 
@@ -29,4 +29,4 @@ Use for substantial engineering needing a shared requirements basis—extending 
 *(Separate confirmed rules, accepted temporary assumptions, and proposals; spikes keep a bounded learning scope without resolving unrelated product choices.)*
 
 - Ready requirements/evidence vs unresolved blockers and unaffected work:
-- First useful outcome, later operating target, design/validation owner, scope/resource bound, preserved decisions/checks, caller's next checkpoint, and inline chat highlights + canonical link (never full-file upload substitutes):
+- First useful outcome, later operating target, design/validation owner, scope/resource bound, preserved decisions/checks, caller's next checkpoint, and inline chat highlights + canonical repo path or workspace `multica doc` ID + revision ref (never full-file upload substitutes):

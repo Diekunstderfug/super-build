@@ -1,0 +1,62 @@
+# Copy to project.local.toml (`*.local.toml` is gitignored).
+# Run from an authenticated workspace member session on the operator/daemon host:
+#   python3 -B scripts/configure_project.py --config project.local.toml --plan
+#   python3 -B scripts/configure_project.py --config project.local.toml --apply
+#   python3 -B scripts/configure_project.py --config project.local.toml --doctor
+
+[multica]
+workspace_id = "REPLACE-WITH-WORKSPACE-UUID"
+project_id = "REPLACE-WITH-PROJECT-UUID"
+# profile = "lan"
+
+[[resources]]
+type = "local_directory"
+local_path = "/REPLACE/WITH/ABSOLUTE/PATH/TO/REPO"
+# Optional: omit daemon_id to resolve automatically via `multica daemon status --output json`.
+# daemon_id = "REPLACE-WITH-DAEMON-UUID"
+execution_mode = "worktree"
+label = "Primary repository worktree"
+# ref_label = "repo-worktree"
+
+[[resources]]
+type = "github_repo"
+url = "https://github.com/REPLACE-ORG/REPLACE-REPO"
+ref = "main"
+default_branch_hint = "main"
+label = "Upstream GitHub repository"
+
+[[autopilots]]
+title = "Nightly RSI Mandate Check"
+mode = "create_issue"
+squad = "RSI Iteration Squad"
+# Or assign directly to an agent instead of a squad (mutually exclusive with `squad`):
+# agent = "Lead"
+description = """Run one bounded RSI observation/cycle check within the signed Mandate on the project's non-protected target_branch. Scheduled or webhook autopilot runs obey Mandate caps (auto <= 2, no_gain < 2) and never count as human Key-Node approval."""
+# Or read the prompt locally from a UTF-8 file (mutually exclusive with `description`):
+# description_file = "mandate-check.md"
+issue_title_template = "RSI Mandate Check {{date}}"
+status = "active"
+# Optional workspace member names or user UUIDs to notify on created issues:
+# subscribers = ["REPLACE-WITH-MEMBER-UUID"]
+
+[[autopilots.triggers]]
+kind = "schedule"
+label = "nightly-utc"
+cron = "0 2 * * *"
+timezone = "UTC"
+enabled = true
+
+[[autopilots.triggers]]
+kind = "webhook"
+label = "github-ci-failure"
+enabled = true
+
+[[autopilots.triggers.event_filters]]
+event = "workflow_run"
+actions = ["completed"]
+
+[[autopilots.triggers.event_filters.conditions]]
+path = "workflow_run.conclusion"
+op = "eq"
+value = "failure"
+ignore_case = false

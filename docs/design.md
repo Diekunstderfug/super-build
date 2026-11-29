@@ -12,7 +12,7 @@ Three worked journeys cover research → experiment → MVP, analytics → engin
 
 | Concept | Application here |
 | --- | --- |
-| Substantive, composable methods | Thirteen skills with procedures, focused references, and useful working records; supporting depth is loaded when useful. |
+| Substantive, composable methods | Fourteen skills (thirteen domain/method skills plus `multica-collab` for `Multica 0.13.0+` runtime collaboration) with procedures, focused references, deterministic helpers, and useful working records; supporting depth is loaded when useful. |
 | Clarification and shared terminology | Clarify consequential unknowns; keep project terms and units with project context. A clear task needs no compulsory interview. |
 | Small working increments and feedback loops | Build one observable slice; test behavior and measurement validity at meaningful boundaries. |
 | Source-based research and cheap prototypes | Inquiry can end in understanding. Experiments preserve scientific validity even when implementation is temporary. |
@@ -68,4 +68,4 @@ The wording in this kit is newly authored. Upstream MIT notices are retained in 
 
 Efficiency removes repeated coordination, not the reasoning needed for a decision. Substantial engineering requires a PRD, architecture and MVP roadmap with evidence-backed phase gates before implementation. These can share the [living engineering brief](../templates/engineering-brief.md). A narrowly eligible correction inherits its existing contract; a new feature does not become a correction because its code is short. The [workflow](workflow.md) defines the route and state requirements.
 
-Substantial research concludes with a developed study/discussion result; ordinary paper reviews preserve all seven sections per paper. The Lead checks the complete user request separately from each scoped technical verdict. Canonical documents remain local and agents explain them inline. These requirements address observed failure modes without requiring every available role or an automatic dispatch chain.
+Substantial research concludes with a developed study/discussion result; ordinary paper reviews preserve all seven sections per paper. The Lead checks the complete user request separately from each scoped technical verdict. Canonical documents live in repo-tracked files or shared workspace docs (`multica doc`) so they survive ephemeral per-run worktrees, and agents explain them inline. These requirements address observed failure modes without requiring every available role or an automatic dispatch chain.

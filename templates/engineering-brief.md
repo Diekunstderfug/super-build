@@ -1,6 +1,6 @@
 # Living engineering brief
 
-Keep in the project directory to combine PRD, architecture, and roadmap in one canonical doc or index authoritative docs. Replace placeholders with real decisions/evidence, assign stable squad IDs only where applicable (skip empty categories), and use implementation task lists as a supplement—not a substitute.
+Keep in one canonical repo-tracked file or shared workspace doc (surgical `multica doc get/edit` cited by doc ID + revision, synced with parent `multica issue metadata` keys `phase`, `candidate_sha`, `repair_cycles_used`, `canonical_doc_id` so living specs survive ephemeral per-run worktrees) to combine PRD, architecture, and roadmap in one canonical doc or index authoritative docs. Replace placeholders with real decisions/evidence, assign stable squad IDs only where applicable (skip empty categories), and use implementation task lists as a supplement—not a substitute.
 
 ## Current state and review index
 
@@ -62,9 +62,9 @@ Each increment delivers useful behavior or resolves a named uncertainty (never a
 
 Replace inapplicable sample rows with actual increments (no implied commercial/GTM expansion); select a slice, implementation plan, and permitted resources only once readiness criteria pass.
 
-For multiple verifiable outcomes, parallel owners, or milestone dependencies, create real [child issues](work-package.md) under available authority before implementation (`backlog` when planning-only; record real keys, never placeholders):
+For multiple verifiable outcomes, parallel owners, or milestone dependencies, create real [child issues](work-package.md) under available authority before implementation—mapping sequential barrier waves to `--parent <id> --stage <N>` and cross-slice prerequisites to `--blocked-by <id>` (`backlog` when planning-only or awaiting human/gate checkpoints, `todo` only for approved auto-advancing stages; record real keys, never placeholders):
 
-| Child issue link | Output / owner | Dependencies and stage | Acceptance / reviewer | Work budget / remaining | Gate decision and evidence |
+| Child issue link | Output / owner | Dependencies and stage (`--stage` / `--blocked-by`) | Acceptance / reviewer | Work budget / remaining (`issue usage`) | Gate decision and evidence |
 | --- | --- | --- | --- | --- | --- |
 
 Activate only ready, authorized children: keep implementation/review detail there, post milestones/blockers/decisions on the parent, and verify integrated acceptance before completion.
@@ -93,4 +93,4 @@ Account for each requested deliverable separately before final handoff: planned 
 
 ## Human review summary
 
-Post a self-contained ticket/chat summary—understandable without reconstructing run history—covering the problem, design fit, mechanism, what was built/tested, strongest evidence, limits, and current decision. Cite inline workspace code paths (never clickable `file://` links) to this brief and evidence, adding compact tables, excerpts, `--attachment` items, or fenced `mermaid`/`html` visuals when helpful (never full-file uploads instead of explanation).
+Post a self-contained ticket/chat summary—understandable without reconstructing run history—covering the problem, design fit, mechanism, what was built/tested, strongest evidence, limits, and current decision. Cite inline workspace code paths or `multica doc` IDs + revisions (never clickable `file://` links) to this brief and evidence, adding compact tables, excerpts, `--attachment` items, or fenced `mermaid`/`html` visuals when helpful (never full-file uploads instead of explanation).

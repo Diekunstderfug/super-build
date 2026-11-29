@@ -4,7 +4,7 @@
 
 ## Cycle outcome
 
-- **Cycle & Mandate**: `Cycle N` · `autonomy_mode` (`observe` / `auto`) · Mandate source & boundary
+- **Cycle & Mandate**: `Cycle N` · `autonomy_mode` (`observe` / `auto`) · Mandate source & boundary (inline repo path or workspace `multica doc` ID + revision)
 - **Landed state**: `target_branch` @ `<landed_sha>` (or `Not landed` + blocker / AGit MR link)
 - **Rollback**: `git revert <landed_sha>` (or `git revert -m 1 <merge_sha>` for merge commits; or exact safe recovery command)
 
@@ -14,6 +14,7 @@
 | --- | --- | --- | --- |
 
 - **Checks run**: concise command/result summary (flag unrun/blocked checks explicitly).
+- **Budget & usage**: consumed vs remaining runs/tokens/time (including `multica issue usage` telemetry when available; `>=` lower bound if unreported runs > 0) and current `consecutive_autonomy_cycles` / `consecutive_no_gain`.
 - **Risks & blind spots**: remaining edge cases or unverified operating targets.
 
 ## Next-cycle proposal (`Cycle N+1`)

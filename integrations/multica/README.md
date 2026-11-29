@@ -45,19 +45,19 @@ The CLI accepts `--instructions`, without an instruction-file flag; UI paste avo
 
 ## Add methods selectively
 
-Import the relevant **whole** `skills/<name>/` folder through **Skills → New skill → Import from local**, or use the generated ZIP archives. Attach the imported skills in the agent's Skills tab. Suggested bindings:
+Import the relevant **whole** `skills/<name>/` folder through **Skills → New skill → Import from local**, or use the fourteen generated ZIP archives (thirteen domain/method skills plus `multica-collab`, which complements Multica's built-in `multica-platform` skill without slug collision). Attach the imported skills in the agent's Skills tab. Suggested bindings (`scripts/catalog.py` binds `multica-collab` across all nine profiles):
 
 | Profile | Methods |
 | --- | --- |
-| Lead | `frame-problem`, `rsi-cycle`; specialists own detailed execution methods. |
-| Scout | `investigate-question`, `frame-problem`. |
-| Paper Reviewer | `review-paper`, `extract-paper-pdf`; `investigate-question` for broader literature work. |
-| Analyst | `analyze-data`, `run-experiment`; `frame-problem` for ambiguous analytical problems; `ub-coding` for maintained code; `rsi-cycle` for signal-driven iteration. |
-| Product Manager | `frame-problem`, `explain-work`; product framing and optional source-grounded explanations. |
-| Systems Engineer | `design-solution`, `frame-problem`, `ub-design`, `rsi-cycle`. |
-| Software Engineer | `deliver-slice`, `run-experiment`, `ub-coding`. |
-| Test & Code Review Engineer | `deliver-slice`, `ub-review`. |
-| Verifier | `design-solution`, `run-experiment`; add `analyze-data` or `review-paper` for the domain being reviewed. Bind methods appropriate to actual review competence. |
+| Lead | `frame-problem`, `rsi-cycle`, `multica-collab`; specialists own detailed execution methods. |
+| Scout | `investigate-question`, `frame-problem`, `multica-collab`. |
+| Paper Reviewer | `review-paper`, `extract-paper-pdf`, `multica-collab`; `investigate-question` for broader literature work. |
+| Analyst | `analyze-data`, `run-experiment`, `frame-problem`, `ub-coding`, `rsi-cycle`, `multica-collab`. |
+| Product Manager | `frame-problem`, `explain-work`, `multica-collab`; product framing and optional source-grounded explanations. |
+| Systems Engineer | `design-solution`, `frame-problem`, `ub-design`, `rsi-cycle`, `multica-collab`. |
+| Software Engineer | `deliver-slice`, `run-experiment`, `ub-coding`, `multica-collab`. |
+| Test & Code Review Engineer | `deliver-slice`, `ub-review`, `multica-collab`. |
+| Verifier | `design-solution`, `run-experiment`, `multica-collab`; add `analyze-data` or `review-paper` for the domain being reviewed. Bind methods appropriate to actual review competence. |
 
 Agents select methods from descriptions. Importing a skill stores a workspace snapshot; repository edits do not automatically update it. Read back the imported content and attached resource files. See [skills](https://multica.ai/docs/skills) and the [method design guide](../../docs/skill-design.md).
 
@@ -70,7 +70,7 @@ multica agent skills add <agent-id> --skill-ids <skill-id> --output json
 
 Repeat import for the selected method archives. Replace IDs with the returned or inspected workspace objects. CLI 0.7.1 accepts `.zip` and `.skill`; its default import conflict behavior is `fail`. Inspect an existing skill before choosing an update policy. `add` preserves existing agent bindings; `set` replaces them.
 
-Each archive has `SKILL.md` at its root and preserves the linked references and templates. A single-file `skill create --content-file` command would omit this supporting content. `build/multica/bundle.json` is a local inventory of hashes and resources, not an importable Multica configuration schema.
+Each archive has `SKILL.md` at its root and preserves the linked references, templates, assets, and executable stdlib helpers (for example `multica-collab.zip` packages `SKILL.md`, `references/cli-primitives.md`, and `0755` `scripts/multica_collab.py`). A single-file `skill create --content-file` command would omit this supporting content. `build/multica/bundle.json` is a local inventory of hashes and resources, not an importable Multica configuration schema.
 
 ## Equip the Paper Reviewer
 
@@ -94,10 +94,14 @@ Choose the [preset and roster](../../README.md#squad-rosters), then repeat membe
 
 Complete [project context](../../templates/project.md) in a private Multica project description or runtime-accessible file linked from each issue. Record actual agent/Lead/squad UUIDs, exact mention links, accessible workspace/evidence paths, and one return issue/thread. Direct specialists answer the requester; they can identify a useful handoff without automatically launching a squad. When coordinated work is requested, use the configured squad assignment/mention so the Lead receives its policy and roster. Calling Lead directly is suitable for framing and planning; coordination through that route also needs an explicit policy and roster. Never guess IDs or commit workspace configuration here.
 
-For squad workers, include the actual return issue/thread and require one plain substantive result comment without a routing `@mention` so Multica wakes Lead. In `Multica 0.13.0+`, follow these CLI rules for comments, attachments, steering, and wakeups:
+For squad workers, include the actual return issue/thread and require one plain substantive result comment without a routing `@mention` so Multica wakes Lead. In `Multica 0.13.0+`, follow these CLI rules for comments, attachments, steering, wakeups, staged DAGs, metadata/usage, worktrees, and project autopilots:
 - **Comment replies (`--parent`):** a comment-triggered agent run must reply under its trigger comment via `multica issue comment add <issue-id> --parent <trigger-comment-id>` (omitting `--parent` to post a top-level comment is rejected).
 - **External paths (`--allow-external-file`) & attachments:** `--attachment`, `--content-file`, and `--description-file` reject paths outside the task's `CWD` unless `--allow-external-file` is passed. Attach files on Issues with `multica issue comment add <issue-id> --attachment <path>` (or `issue create`/`issue update` `--attachment <path>`), and in direct Chat tasks with `multica attachment upload <path> [--task <id>]`. Mid-run steering (`multica issue comment add <issue-id> --steer <run-id>`) requires active `can_supplement: true`, cannot carry `--attachment`, and caps at 3 messages per agent per run (10 total).
 - **Issue wakeups (`issue wakeup create` / `checkin`):** register wakeups via `multica issue wakeup create <issue-id> ...` (replacing the issue's wakeup config; combine multiple events on one issue with comma-separated `--event`, e.g. `--event comment.created,issue.status_changed --filter-actor-type member --filter-actor-id <USER_ID>`). `--until-children-done [--stage <N>]` fires when sub-issues close (`done`); use `--until-issue <child-id> --until-issue-state in_review` when waiting on an unclosed child stopping at `in_review`. Register periodic checks via `multica issue wakeup create <issue-id> --kind every --every <dur>` (or `--kind cron --cron "..."`), and end no-change periodic checks silently via `multica issue wakeup checkin <issue-id> <wakeup-id> [--note "..."]`.
+- **Staged sub-issues & DAG blockers (`--stage`, `--blocked-by`):** `multica issue create`/`update --parent <issue-id> --stage <N>` (`>= 1`) groups ordered barrier waves and `--blocked-by <id>` (`--remove-blocked-by`) enforces cross-slice DAG waits (`multica issue children <issue-id> --output json`). `issue create` has no `--no-start` flag—park checkpoint-gated children with `--status backlog` (and `--no-start` on `issue assign`/`issue update`), using `--status todo` only on stages approved to auto-advance (stage completion != reviewer `PASS`).
+- **Issue KV metadata, usage telemetry, & sibling runs (`multica-collab`):** store scalar coordination/RSI keys via `multica issue metadata list|get|set|delete <issue-id>` (`metadata get --key <k>` outputs a bare JSON scalar; pass explicit `--type string|number|bool` on `metadata set` so hex commit SHAs never parse as floats), inspect real token/run burn via `multica issue usage <issue-id> --output json` (`>=` lower bounds when `unreported_task_count > 0`), and check in-flight overlap via `multica issue runs <issue-id> --siblings --output json` (reading `task_id`; never merge `2>&1` when parsing `--output json`). `skills/multica-collab/scripts/multica_collab.py` provides deterministic `preflight`, `state-get`/`state-set`, and `sync-dag` commands.
+- **Ephemeral worktrees, `multica doc`, & Git landing:** under `local_directory --execution-mode worktree` or `multica repo checkout <url> [--ref <ref>]`, uncommitted disk files are isolated per run. Keep shared living PRDs/briefs/ledgers in repo-tracked commits, `multica doc` (`multica doc get <doc-id> --output content|json`—`table` is invalid on `doc get`—and surgical `multica doc edit <doc-id> --old/--new` or `--old-file/--new-file`), or `multica issue edit-description <issue-id> --old --new`. Inside a daemon-managed worktree, never switch `HEAD` off the daemon's task branch, rebase/reset past the turn's base SHA, or run `git stash`; `git fetch origin <target_branch>`, integrate/verify cleanly (or use a `multica repo checkout` subdirectory), and push authorized branches via `git push origin HEAD:<target_branch>` + `git ls-remote` readback.
+- **Project worktree resources & Autopilots (`configure_project.py`):** copy `project.example.toml` to `project.local.toml` and run `python3 -B scripts/configure_project.py --config project.local.toml --plan|--apply|--doctor` (requiring workspace member credentials) to reconcile `multica project resource` (`local_directory` `execution_mode = "worktree"` / `github_repo`) and `rsi-loop` schedule/webhook `[[autopilots]]` (`{{date}}` is the only valid `issue_title_template` token; autopilot triggers execute bounded Mandate checks and never substitute for human Key-Node, scope, or release approval).
 
 A leader invited onto another assignee's issue through a squad mention does not change that issue's status. The [leader loop guide](../../docs/leader-loop.md) distinguishes these callbacks from the prompt-managed repair budget.
 

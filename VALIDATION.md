@@ -1,6 +1,6 @@
 # Validation
 
-The public package contains nine agent profiles, six squad presets and thirteen method skills. The generated bundle is a local inventory of prompts and complete skill archives. It does not implement a separate agent runtime. Historical results below retain the counts of the package checked on their stated date.
+The public package contains nine agent profiles, six squad presets and fourteen skills. The generated bundle is a local inventory of prompts and complete skill archives. It does not implement a separate agent runtime. Historical results below retain the counts of the package checked on their stated date.
 
 ## Reproduce local checks
 
@@ -15,16 +15,16 @@ python3 -B scripts/prepare.py
 
 The same offline checks run in the [GitHub Actions validation workflow](.github/workflows/validation.yml) for pull requests targeting `main` and pushes to `main`.
 
-The checks cover complete resource packaging, deterministic archives, unsafe-path rejection, installer reconciliation, setup configuration, ticket seeding and launch safeguards, and quality-evidence interpretation. The teaching examples cover cookbook quantity parsing and an offline article-preview compiler using fictional inputs.
+The checks cover complete resource packaging, deterministic archives, unsafe-path rejection, installer reconciliation, setup and project configuration, runtime collaboration helpers, ticket seeding and launch safeguards, and quality-evidence interpretation. The teaching examples cover cookbook quantity parsing and an offline article-preview compiler using fictional inputs.
 
 ## Local verification — 2026-11-29
 
 | Check | Observed result |
 | --- | --- |
-| Offline script suite | 92 tests passed. |
+| Offline script suite | 106 tests passed. |
 | Quantity-analysis example | 10 tests passed. |
 | Article-preview example | 12 tests passed. |
-| Generated package | Nine agent prompts, six squad policies and thirteen complete skill archives generated. |
+| Generated package | Nine agent prompts, six squad policies and fourteen complete skill archives generated. |
 
 These results apply to the local source and offline fixtures. Live workspace acceptance remains a separate check below.
 

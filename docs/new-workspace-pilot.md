@@ -26,7 +26,7 @@ python3 -B scripts/setup.py --config setup.local.toml --apply
 python3 -B scripts/setup.py --config setup.local.toml --doctor
 ```
 
-Plan inspects all selected targets before installation. Apply installs pinned tools and parsers under `.multica/tools`, runs disposable known-success/failure fixtures, installs optional native skills, then configures nine agents, thirteen skills and the selected squads. Shared unchanged objects are reused. Doctor checks the host environment and reads back configured instructions, bindings and rosters without launching agents. Its local bundle regeneration is not a workspace mutation. The new Docling extraction skill does not add Docling or its model assets to the pinned research pack; provision those separately in the executing runtime when selecting that extraction path.
+Plan inspects all selected targets before installation. Apply installs pinned tools and parsers under `.multica/tools`, runs disposable known-success/failure fixtures, installs optional native skills, then configures nine agents, fourteen skills (thirteen domain/method skills plus `multica-collab`), and the selected squads. Shared unchanged objects are reused. Doctor checks the host environment and reads back configured instructions, bindings and rosters without launching agents. Its local bundle regeneration is not a workspace mutation. The new Docling extraction skill does not add Docling or its model assets to the pinned research pack; provision those separately in the executing runtime when selecting that extraction path.
 
 Apply records progress under `.multica/setup`. Installation is not atomic. If interrupted, inspect the journal and workspace; set `update_existing=true` for an intentional refresh/recovery and rerun the plan. Existing identical objects become no-ops. Changed managed instructions/bindings and rosters are replaced in update mode, and squads are pinned to `--handoff-mode leader`; models, existing access settings (unless `public_to_workspace = true` is set), and human squad members are preserved. Changed managed configuration is snapshotted in the private setup journal directory before updates. Changed native skill directories are moved to `.multica/setup/native-backups`, outside the skill discovery directories. Do not use update mode against active production work as a substitute for an explicit migration plan.
 
@@ -53,6 +53,23 @@ python3 -B scripts/install_multica.py --workspace-id NEW_WORKSPACE_UUID \
 # Add --apply to create; add --update-existing for an intentional refresh;
 # add --public-to-workspace to share created/updated agents with workspace members.
 ```
+
+On `Multica 0.13.0+` (with workspace member credentials), provision project-level isolated worktree/repository resources (`multica project resource`) and optional `rsi-loop` schedule/webhook `[[autopilots]]` (`multica autopilot` + `trigger-add`/`trigger-update`) from `project.example.toml`:
+
+```bash
+cp project.example.toml project.local.toml
+# Edit [multica] (workspace_id, project_id, optional profile), [[resources]]
+# (type = "local_directory" with absolute local_path, optional daemon_id, and
+# execution_mode = "worktree"|"in_place"; or type = "github_repo" with url/ref/
+# default_branch_hint), and optional [[autopilots]] (title, mode = "create_issue"|"run_only",
+# squad = "RSI Iteration Squad" or agent, issue_title_template using only {{date}},
+# status = "active"|"paused", and labeled schedule cron/timezone or webhook event_filters triggers).
+python3 -B scripts/configure_project.py --config project.local.toml --plan
+python3 -B scripts/configure_project.py --config project.local.toml --apply
+python3 -B scripts/configure_project.py --config project.local.toml --doctor
+```
+
+`configure_project.py` is idempotent (`--plan` and `--doctor` perform zero writes; `--apply` reconciles drifted `execution_mode`, autopilot settings, and triggers in place while redacting live webhook secrets). Scheduled or webhook `autopilot` runs execute bounded Mandate checks (`auto <= 2`, `no_gain < 2`) and never substitute for human Key-Node, scope, or release approval.
 
 Prepare one new batch of disposable inputs on the execution host. The ten-case suite (`P01`–`P10`) covers all six squad presets using authored, generic engineering examples: log inspection, retry reliability, import measurements, configuration validation, bounded software changes, and Key-Node RSI iteration. Requests, fixtures and operator expectations are public in [pilot_cases.py](../scripts/pilot_cases.py); use separate private cases for a hidden evaluation. Choose a new batch for each clean retest or changed case definition. Fixture preparation refuses to overwrite an existing batch, preserving prior agent work. Older batches retain their original issue descriptions and inputs; the current launcher rejects a description that differs from this suite.
 
@@ -122,6 +139,9 @@ When observing or interacting with runs under `Multica 0.13.0+`, verify these CL
 - Comment-triggered agent runs must reply under their trigger comment via `multica issue comment add <issue-id> --parent <trigger-comment-id>` (omitting `--parent` is rejected).
 - File flags (`--attachment`, `--content-file`, `--description-file`) reject paths outside the task's `CWD` unless `--allow-external-file` is passed (for example when attaching evidence from `/tmp` or a separate worktree). Issue runs attach files via `multica issue comment add <issue-id> --attachment <path>`, whereas direct Chat tasks use `multica attachment upload <path> [--task <id>]`. Mid-run steering (`multica issue comment add <issue-id> --steer <run-id>`) requires active `can_supplement: true` and cannot carry attachments.
 - Issue wakeups use `multica issue wakeup create <issue-id> ...` (replacing the issue's wakeup config; combine multiple events on one issue with comma-separated `--event`, use `--until-children-done [--stage <N>]` for closed sub-issues or `--until-issue <child-id> --until-issue-state in_review` for unclosed reviewable children, and pair `--kind every --every <dur>` periodic rules with `multica issue wakeup checkin <issue-id> <wakeup-id> [--note "..."]` to end no-change checks silently).
+- Native sub-issue stages (`--parent <id> --stage <N>`, `>= 1`) and DAG blockers (`--blocked-by <id>`, `--remove-blocked-by`) sequence execution (`multica issue children <id> --output json`): `--status backlog` (`issue assign`/`update --no-start`) holds human/gate checkpoints, whereas `--status todo` auto-advances stages when earlier stages close (stage completion != reviewer `PASS`).
+- Structured issue KV state (`multica issue metadata list|get|set|delete`, where `metadata get` returns a bare JSON scalar and `metadata set` takes `--type string|number|bool`), token/run telemetry (`multica issue usage <id> --output json`, treating totals as `>=` lower bounds when `unreported_task_count > 0`), and sibling overlap checks (`multica issue runs <id> --siblings --output json`, reading `task_id`) are wrapped deterministically by `skills/multica-collab/scripts/multica_collab.py` (`preflight`, `state-get`, `state-set`, `sync-dag`).
+- Under per-task isolated worktrees (`execution_mode = "worktree"`) or `multica repo checkout <url> [--ref <ref>]`, persist shared living PRDs/briefs/ledgers via repo-tracked commits, `multica doc` (`multica doc get <doc-id> --output content|json`—never `table`—and surgical `multica doc edit <doc-id> --old/--new` or `--old-file/--new-file`), or `multica issue edit-description <id> --old --new`. For direct landing onto an authorized branch from a daemon-managed worktree, never switch `HEAD` off the daemon's task branch, rebase/reset past the turn's base SHA, or run `git stash`; `git fetch origin <target_branch>`, integrate/verify cleanly, and push via `git push origin HEAD:<target_branch>` + `git ls-remote` readback.
 
 For project quality checks, use the toolkit Python and explicit commands. The following Python example uses a project with `subject.py` and unittest tests; adapt its interpreter, paths, scope and budget to the project:
 
