@@ -12,6 +12,7 @@ import unittest
 from unittest.mock import patch
 
 import setup
+from catalog import SKILLS
 from test_install_multica import FAKE
 
 
@@ -48,7 +49,7 @@ class SetupTests(unittest.TestCase):
         with patch.object(setup.bootstrap_tools, 'install', return_value={'state': 'host-checked'}):
             self.invoke('--apply')
             before = json.loads(self.db.read_text())
-            self.assertEqual((len(before['agents']), len(before['skills']), len(before['squads'])), (9, 14, 2))
+            self.assertEqual((len(before['agents']), len(before['skills']), len(before['squads'])), (9, len(SKILLS), 2))
             self.invoke('--apply')
             self.assertEqual(json.loads(self.db.read_text()), before)
         with patch.object(setup.bootstrap_tools, 'doctor', return_value={'state': 'host-checked'}):
@@ -86,7 +87,7 @@ class SetupTests(unittest.TestCase):
         backups = set(backup_root.glob('*/ub-coding/SKILL.md')) - before
         self.assertEqual(len(backups), 1)
         self.assertEqual(backups.pop().read_text(), 'custom instruction')
-        self.assertEqual(len(list(base.iterdir())), 14)
+        self.assertEqual({path.name for path in base.iterdir()}, set(SKILLS))
         self.assertIn('name: ub-coding', (base / 'ub-coding/SKILL.md').read_text())
 
     def test_remote_only_skips_host_tools_native_skills_and_runtime_context(self):
@@ -368,6 +369,42 @@ class SetupTests(unittest.TestCase):
         rt_final = {r['id']: r for r in json.loads(self.db.read_text())['runtimes']}
         self.assertEqual(rt_final['runtime-1']['max_concurrent_tasks'], 3)
         self.assertNotIn('max_concurrent_tasks', rt_final['runtime-2'])
+
+    def test_direct_skill_sync_snapshot_doctor_and_concurrent_revision_conflict(self):
+        self.invoke('--remote-only', '--apply')
+        baseline = json.loads(self.db.read_text())
+        mc = next(s for s in baseline['skills'] if s['name'] == 'multica-collab')
+        self.assertEqual(mc['revision'], 3)
+        self.assertTrue(mc.get('description'))
+
+        # Mutate 1 supporting file + add obsolete file; --doctor catches drift, --apply reconciles with .before.json revision snapshot.
+        mc['files'][0]['content'] = '# drifted\n'
+        mc['files'].append({'id': 'file-777', 'skill_id': mc['id'], 'path': 'references/extra.md', 'content': '# extra\n'})
+        self.db.write_text(json.dumps(baseline))
+        with self.assertRaisesRegex(setup.install_multica.InstallError, 'contents differ'):
+            self.invoke('--remote-only', '--doctor')
+
+        before_snaps = set((setup.ROOT / '.multica/setup').glob('*.before.json'))
+        self.invoke('--remote-only', '--apply')
+        new_snaps = set((setup.ROOT / '.multica/setup').glob('*.before.json')) - before_snaps
+        self.assertEqual(len(new_snaps), 1)
+        snap = json.loads(next(iter(new_snaps)).read_text())
+        snap_mc = next(s for s in snap['skills'] if s['name'] == 'multica-collab')
+        self.assertEqual(snap_mc['revision'], 3)
+        self.assertTrue(snap_mc.get('description'))
+        self.invoke('--remote-only', '--doctor')
+
+        # Concurrent revision bump between skill get and update fails closed without overwriting remote edit.
+        drifted = json.loads(self.db.read_text())
+        rp = next(s for s in drifted['skills'] if s['name'] == 'review-paper')
+        rp['description'] = 'drifted description'
+        self.db.write_text(json.dumps(drifted))
+        marker = self.folder / 'setup-bump'
+        with patch.dict(os.environ, {'CONCURRENT_BUMP_ON_OP': 'review-paper:update', 'CONCURRENT_BUMP_MARKER': str(marker)}):
+            with self.assertRaises(setup.install_multica.InstallError):
+                self.invoke('--remote-only', '--apply')
+        after = next(s for s in json.loads(self.db.read_text())['skills'] if s['name'] == 'review-paper')
+        self.assertEqual(after['description'], 'mid-sync concurrent edit')
 
 
 if __name__ == '__main__':

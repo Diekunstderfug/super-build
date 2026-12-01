@@ -8,10 +8,12 @@ import sys
 import tempfile
 import unittest
 
+from catalog import SKILLS
+
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts' / 'install_multica.py'
 FAKE = r'''#!/usr/bin/env python3
-import json,os,pathlib,re,sys,zipfile
+import copy,json,os,pathlib,re,sys
 p=pathlib.Path(os.environ['FAKE_DB'])
 d=json.loads(p.read_text()) if p.exists() else {'skills':[], 'agents':[], 'squads':[], 'runtimes':[{'id':'runtime-1','name':'Local'}], 'writes':0}
 a=sys.argv[1:]
@@ -22,11 +24,49 @@ if a == ['version']: print(ver); sys.exit(0)
 if a[:1] == ['--profile']: a=a[2:]
 if a[:1] != ['--workspace-id'] or a[1] != 'workspace-1': sys.exit(8)
 a=a[2:]
+if '--allow-external-file' in a: sys.exit(5)
 def val(flag): return a[a.index(flag)+1]
+def read_content_file():
+ if '--content' in a: return val('--content')
+ rel=pathlib.Path(val('--content-file'))
+ if rel.is_absolute() or '..' in rel.parts or '\\' in str(rel): sys.exit(5)
+ cwd=pathlib.Path.cwd().resolve()
+ full=(cwd/rel).resolve()
+ try: full.relative_to(cwd)
+ except ValueError: sys.exit(5)
+ text=full.read_bytes().decode('utf-8')
+ if not text.strip(): sys.exit(5)
+ return text
+def next_file_id():
+ nums=[int(f['id'].split('-')[-1]) for s in d['skills'] for f in s.get('files',[]) if isinstance(f.get('id'),str) and f['id'].startswith('file-') and f['id'].split('-')[-1].isdigit()]
+ return 'file-'+str(max(nums+[0])+1)
+def log_skill_op(op):
+ sp=os.getenv('FAKE_SKILL_LOG')
+ if not sp: return
+ lp=pathlib.Path(sp)
+ items=json.loads(lp.read_text()) if lp.exists() else []
+ items.append({'op':op,'args':list(a),'base_revision':int(val('--base-revision')) if '--base-revision' in a else None})
+ lp.write_text(json.dumps(items))
+def check_base_rev(skill, op):
+ bump_op=os.getenv('CONCURRENT_BUMP_ON_OP')
+ marker=os.getenv('CONCURRENT_BUMP_MARKER')
+ if bump_op and marker and f"{skill['name']}:{op}" == bump_op and not pathlib.Path(marker).exists():
+  pathlib.Path(marker).write_text('1')
+  skill['revision']=skill.get('revision',1)+1
+  skill['description']='mid-sync concurrent edit'
+ if '--base-revision' in a:
+  if is_legacy: sys.exit(5)
+  br=int(val('--base-revision'))
+  if br<=0: sys.exit(5)
+  cur=skill.get('revision',1)
+  if br != cur:
+   p.write_text(json.dumps(d))
+   sys.stderr.write(f'{op}: the skill changed since revision {br}, so nothing was written (revision_conflict)\n')
+   sys.exit(9)
 def created(kind, obj):
  number=max([int(x['id'].split('-')[-1]) for x in d[kind+'s'] if x['id'].startswith(kind+'-') and x['id'].split('-')[-1].isdigit()]+[0])+1
  obj['id']=kind+'-'+str(number); d[kind+'s'].append(obj); return obj
-write = any(a[:2]==x for x in [['skill','import'],['agent','create'],['agent','update'],['squad','create'],['squad','update'],['runtime','concurrency']]) or a[:3] in [['agent','skills','add'],['agent','skills','set'],['squad','member','add'],['squad','member','remove'],['squad','member','set-role']]
+write = any(a[:2]==x for x in [['skill','create'],['skill','update'],['agent','create'],['agent','update'],['squad','create'],['squad','update'],['runtime','concurrency']]) or a[:3] in [['skill','files','upsert'],['skill','files','delete'],['agent','skills','add'],['agent','skills','set'],['squad','member','add'],['squad','member','remove'],['squad','member','set-role']]
 if write:
  d['writes']+=1
  if os.getenv('FAIL_AT') == str(d['writes']): p.write_text(json.dumps(d)); sys.exit(7)
@@ -43,20 +83,71 @@ elif a[:2] == ['runtime','concurrency']:
   if not 1<=n<=50: sys.exit(5)
   if not omit_v13: out['max_concurrent_tasks']=n
 elif a[:2] in [['skill','list'],['agent','list'],['squad','list']]: out=d[a[0]+'s']
-elif a[:2] == ['skill','import']:
- with zipfile.ZipFile(val('--file')) as z:
-  files={x:z.read(x).decode() for x in z.namelist()}
- name=pathlib.Path(val('--file')).stem
- existing=next((x for x in d['skills'] if x['name'].casefold()==name.casefold()), None)
- strategy=val('--on-conflict')
- if existing:
-  if strategy != 'overwrite': sys.exit(9)
-  existing.update({'name':name,'content':files.pop('SKILL.md'),'files':[{'path':k,'content':v} for k,v in files.items()]})
-  out=existing
+elif a[:2] == ['skill','create']:
+ if a[-2:] != ['--output','json'] or '--base-revision' in a: sys.exit(5)
+ name=val('--name')
+ if any(x['name'].casefold()==name.casefold() for x in d['skills']): sys.exit(9)
+ content=read_content_file()
+ base={'name':name,'content':content,'files':[]}
+ if '--description' in a: base['description']=val('--description')
+ if not omit_v13: base['revision']=1
+ log_skill_op('create')
+ out=created('skill', base)
+elif a[:2] == ['skill','update']:
+ if a[-2:] != ['--output','json']: sys.exit(5)
+ skill=next(x for x in d['skills'] if x['id']==a[2])
+ log_skill_op('update')
+ check_base_rev(skill, 'update')
+ if '--name' in a: skill['name']=val('--name')
+ if '--description' in a: skill['description']=val('--description')
+ if '--content-file' in a or '--content' in a: skill['content']=read_content_file()
+ if not omit_v13: skill['revision']=skill.get('revision',1)+1
+ out=skill
+elif a[:3] == ['skill','files','upsert']:
+ if a[-2:] != ['--output','json']: sys.exit(5)
+ skill=next(x for x in d['skills'] if x['id']==a[3])
+ rel=val('--path')
+ if not rel or rel.startswith('/') or '..' in pathlib.PurePosixPath(rel).parts or '\\' in rel or rel.lower()=='skill.md': sys.exit(5)
+ content=read_content_file()
+ log_skill_op('upsert')
+ check_base_rev(skill, 'upsert')
+ existing_f=next((f for f in skill.setdefault('files',[]) if f['path']==rel), None)
+ if existing_f is not None:
+  existing_f['content']=content
+  f_out=existing_f
  else:
-  if strategy != 'fail': sys.exit(9)
-  out=created('skill', {'name':name,'content':files.pop('SKILL.md'),'files':[{'path':k,'content':v} for k,v in files.items()]})
-elif a[:2] == ['skill','get']: out=next(x for x in d['skills'] if x['id']==a[2])
+  f_out={'id':next_file_id(),'skill_id':skill['id'],'path':rel,'content':content}
+  skill['files'].append(f_out)
+ if not omit_v13: skill['revision']=skill.get('revision',1)+1
+ out={k:v for k,v in f_out.items()}
+elif a[:3] == ['skill','files','delete']:
+ if '--output' in a or len(a) not in (5,7): sys.exit(5)
+ skill=next(x for x in d['skills'] if x['id']==a[3])
+ file_id=a[4]
+ log_skill_op('delete')
+ check_base_rev(skill, 'delete')
+ before_len=len(skill.get('files',[]))
+ skill['files']=[f for f in skill.get('files',[]) if f.get('id')!=file_id]
+ if len(skill['files'])==before_len: sys.exit(5)
+ if not omit_v13: skill['revision']=skill.get('revision',1)+1
+ p.write_text(json.dumps(d))
+ print(f'Skill file deleted: {file_id}')
+ sys.exit(0)
+elif a[:2] == ['skill','get']:
+ skill=next(x for x in d['skills'] if x['id']==a[2])
+ snap=copy.deepcopy(skill)
+ if '--with-content' not in a:
+  snap.pop('content', None)
+  snap['files']=[{k:v for k,v in f.items() if k!='content'} for f in snap.get('files',[])]
+ out=snap
+ bump_after_get=os.getenv('CONCURRENT_BUMP_AFTER_GET')
+ marker=os.getenv('CONCURRENT_BUMP_MARKER')
+ if bump_after_get and marker and skill['name']==bump_after_get and not pathlib.Path(marker).exists():
+  pathlib.Path(marker).write_text('1')
+  skill['revision']=skill.get('revision',1)+1
+  skill['description']='concurrent remote edit'
+  skill['content']='---\nname: '+skill['name']+'\ndescription: concurrent remote edit\n---\n# Concurrent edit\n'
+  p.write_text(json.dumps(d))
 elif a[:2] == ['agent','create']:
  if is_legacy and any(f in a for f in ('--permission-mode','--public-to-workspace','--model','--thinking-level','--max-concurrent-tasks')): sys.exit(5)
  pm=val('--permission-mode') if '--permission-mode' in a else 'private'
@@ -203,10 +294,11 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('read-back passed', result.stdout)
         db = self.state()
-        self.assertEqual((len(db['skills']), len(db['agents']), len(db['squads'])), (14, 9, 1))
+        self.assertEqual((len(db['skills']), len(db['agents']), len(db['squads'])), (len(SKILLS), 9, 1))
         self.assertEqual([agent['name'] for agent in db['agents']], ['Lead', 'Scout', 'Paper Reviewer', 'Analyst', 'Systems Engineer', 'Software Engineer', 'Test & Code Review Engineer', 'Verifier', 'Product Manager'])
         self.assertEqual(len(db['squads'][0]['members']), 8)
-        self.assertEqual(len(db['agents'][0]['skills']), 3)
+        planner_id = next(s['id'] for s in db['skills'] if s['name'] == 'plan-work')
+        self.assertEqual([a['name'] for a in db['agents'] if planner_id in a['skills']], ['Lead'])
         self.assertTrue(all(s['content'] for s in db['skills']))
 
     def test_second_squad_reuses_pool_and_preserves_additional_bindings(self):
@@ -250,7 +342,7 @@ class InstallerTests(unittest.TestCase):
                 squad = db['squads'][-1]
                 self.assertEqual({m['member_id'] for m in squad['members']}, {ids[n] for n in names})
                 self.assertEqual(squad['instructions'], (ROOT / f'build/multica/squads/{profile}.md').read_text())
-                self.assertEqual((len(db['agents']), len(db['skills'])), (9, 14))
+                self.assertEqual((len(db['agents']), len(db['skills'])), (9, len(SKILLS)))
                 if profile == 'engineering-design':
                     self.assertEqual(squad['name'], 'Engineering Design Squad')
                     self.assertIn('Product Manager (optional dispatch)', result.stdout)
@@ -354,7 +446,7 @@ class InstallerTests(unittest.TestCase):
         result = self.run_installer('--update-existing', '--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
         first = self.state()
-        self.assertEqual((len(first['skills']), len(first['agents']), len(first['squads'])), (14, 9, 1))
+        self.assertEqual((len(first['skills']), len(first['agents']), len(first['squads'])), (len(SKILLS), 9, 1))
         self.assertEqual(first['skills'][0]['id'], before['skills'][0]['id'])
         self.assertEqual(first['agents'][0]['id'], before['agents'][0]['id'])
         result = self.run_installer('--update-existing', '--apply')
@@ -375,7 +467,7 @@ class InstallerTests(unittest.TestCase):
         for agent in legacy['agents']:
             agent['skills'] = [skill_id for skill_id in agent['skills'] if skill_id not in new_skill_ids]
         legacy['squads'][0]['members'] = [m for m in legacy['squads'][0]['members'] if m['member_id'] != pm_id]
-        self.assertEqual((len(legacy['agents']), len(legacy['skills'])), (8, 12))
+        self.assertEqual((len(legacy['agents']), len(legacy['skills'])), (8, len(SKILLS) - 2))
 
         # Reuse cannot silently change an older prompt or add its new bindings.
         for defect in ('old-prompt', 'missing-new-bindings'):
@@ -395,7 +487,7 @@ class InstallerTests(unittest.TestCase):
         result = self.run_installer('--update-existing', '--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
         after = self.state()
-        self.assertEqual((len(after['agents']), len(after['skills']), len(after['squads'])), (9, 14, 1))
+        self.assertEqual((len(after['agents']), len(after['skills']), len(after['squads'])), (9, len(SKILLS), 1))
         for kind in ('agents', 'skills', 'squads'):
             old_ids = {item['name']: item['id'] for item in legacy[kind]}
             new_ids = {item['name']: item['id'] for item in after[kind]}
@@ -478,13 +570,13 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(self.state()['writes'], 0)
 
     def test_overwrite_existing_skill_and_create_missing_skills(self):
-        existing = {'id': 'existing', 'name': 'review-paper', 'content': 'old', 'files': [{'path': 'obsolete.txt', 'content': 'old'}]}
+        existing = {'id': 'existing', 'name': 'review-paper', 'revision': 1, 'content': 'old', 'files': [{'id': 'file-99', 'path': 'obsolete.txt', 'content': 'old'}]}
         self.db.write_text(json.dumps({'skills':[existing], 'agents':[], 'squads':[], 'runtimes':[{'id':'runtime-1','name':'Local'}], 'writes':0}))
         result = self.run_installer('--overwrite-skills', '--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('read-back passed', result.stdout)
         db = self.state()
-        self.assertEqual((len(db['skills']), len(db['agents']), len(db['squads'])), (14, 9, 1))
+        self.assertEqual((len(db['skills']), len(db['agents']), len(db['squads'])), (len(SKILLS), 9, 1))
         skill = next(x for x in db['skills'] if x['name'] == 'review-paper')
         self.assertEqual(skill['id'], 'existing')
         self.assertNotEqual(skill['content'], 'old')
@@ -517,10 +609,10 @@ class InstallerTests(unittest.TestCase):
     def test_partial_failure_never_retries_or_overwrites(self):
         result = self.run_installer('--apply', FAIL_AT='3')
         self.assertNotEqual(result.returncode, 0)
-        self.assertEqual(len(self.state()['skills']), 2)
+        self.assertEqual(len(self.state()['skills']), 1)
         again = self.run_installer('--apply')
         self.assertNotEqual(again.returncode, 0)
-        self.assertEqual(len(self.state()['skills']), 2)
+        self.assertEqual(len(self.state()['skills']), 1)
         self.assertEqual(self.state()['writes'], 3)
 
     def test_agent_name_collision_aborts_even_with_custom_squad_name(self):
@@ -534,7 +626,7 @@ class InstallerTests(unittest.TestCase):
         first = self.run_installer('--squad-profile', 'all', '--apply')
         self.assertEqual(first.returncode, 0, first.stderr)
         before = self.state()
-        self.assertEqual((len(before['agents']), len(before['skills']), len(before['squads'])), (9, 14, 6))
+        self.assertEqual((len(before['agents']), len(before['skills']), len(before['squads'])), (9, len(SKILLS), 6))
         again = self.run_installer('--squad-profile', 'all', '--update-existing', '--apply')
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(self.state(), before)
@@ -660,11 +752,11 @@ class InstallerTests(unittest.TestCase):
         result = self.run_installer('--squad-profile', 'all', '--apply', FAKE_READ_LOG=str(read_log))
         self.assertEqual(result.returncode, 0, result.stderr)
         db = self.state()
-        self.assertEqual((len(db['agents']), len(db['skills']), len(db['squads'])), (9, 14, 6))
+        self.assertEqual((len(db['agents']), len(db['skills']), len(db['squads'])), (9, len(SKILLS), 6))
         calls = json.loads(read_log.read_text())['read_calls']
         self.assertEqual(calls.get('skill list', 0), 1)
         self.assertEqual(calls.get('agent list', 0), 1)
-        self.assertEqual(calls.get('skill get', 0), 14)
+        self.assertEqual(calls.get('skill get', 0), len(SKILLS))
         self.assertEqual(calls.get('agent get', 0), 9)
 
     def test_handoff_mode_pinned_on_create_reconciled_on_update_and_enforced_on_reuse_and_readback(self):
@@ -984,6 +1076,84 @@ class InstallerTests(unittest.TestCase):
                 bad_rt = self.run_installer('--runtime-concurrency', flag_val, '--apply', TAMPER_AFTER='0', TAMPER_RUNTIME_CONCURRENCY=tamper_val)
                 self.assertNotEqual(bad_rt.returncode, 0)
                 self.assertIn('runtime concurrency', bad_rt.stderr)
+
+    def test_direct_skill_sync_zero_writes_surgical_diff_and_base_revision_conflict(self):
+        skill_log = self.folder / 'skill-ops.json'
+        created = self.run_installer('--apply', FAKE_SKILL_LOG=str(skill_log))
+        self.assertEqual(created.returncode, 0, created.stderr)
+        ops = json.loads(skill_log.read_text())
+        # Every --content-file path is CWD-relative under skills/<name>/..., never --allow-external-file.
+        for entry in ops:
+            args = entry['args']
+            self.assertNotIn('--allow-external-file', args)
+            if '--content-file' in args:
+                cf = args[args.index('--content-file') + 1]
+                self.assertTrue(cf.startswith('skills/'), cf)
+                self.assertFalse(Path(cf).is_absolute(), cf)
+        # On create, skill create sets revision=1 and supporting file upserts chain --base-revision 1, 2, ...
+        mc_idx = next(i for i, e in enumerate(ops) if e['op'] == 'create' and 'multica-collab' in e['args'])
+        mc_upserts = [ops[mc_idx + 1], ops[mc_idx + 2]]
+        self.assertEqual([e['base_revision'] for e in mc_upserts], [1, 2])
+
+        # Unchanged skills perform 0 writes on both --update-existing and --overwrite-skills.
+        skill_log.unlink()
+        baseline = self.state()
+        noop_update = self.run_installer('--update-existing', '--apply', FAKE_SKILL_LOG=str(skill_log))
+        self.assertEqual(noop_update.returncode, 0, noop_update.stderr)
+        self.assertEqual(self.state(), baseline)
+        self.assertFalse(skill_log.exists())
+
+        # --overwrite-skills alone also performs zero skill writes when every skill matches.
+        skills_only_db = {**baseline, 'agents': [], 'squads': []}
+        self.db.write_text(json.dumps(skills_only_db))
+        noop_overwrite = self.run_installer('--overwrite-skills', '--apply', FAKE_SKILL_LOG=str(skill_log))
+        self.assertEqual(noop_overwrite.returncode, 0, noop_overwrite.stderr)
+        self.assertFalse(skill_log.exists())
+
+        # Surgical diff: mutate 1 supporting file + add 1 obsolete remote file on multica-collab (leaving SKILL.md & description intact).
+        self.db.write_text(json.dumps(baseline))
+        drifted = self.state()
+        mc = next(s for s in drifted['skills'] if s['name'] == 'multica-collab')
+        start_rev = mc['revision']
+        next(f for f in mc['files'] if f['path'] == 'references/cli-primitives.md')['content'] = '# outdated\n'
+        mc['files'].append({'id': 'file-999', 'skill_id': mc['id'], 'path': 'references/obsolete.md', 'content': '# remove me\n'})
+        self.db.write_text(json.dumps(drifted))
+
+        reconciled = self.run_installer('--update-existing', '--apply', FAKE_SKILL_LOG=str(skill_log))
+        self.assertEqual(reconciled.returncode, 0, reconciled.stderr)
+        logged = json.loads(skill_log.read_text())
+        self.assertEqual([e['op'] for e in logged], ['upsert', 'delete'])
+        self.assertEqual([e['base_revision'] for e in logged], [start_rev, start_rev + 1])
+        self.assertNotIn('--output', logged[1]['args'])
+        after_mc = next(s for s in self.state()['skills'] if s['name'] == 'multica-collab')
+        self.assertEqual(after_mc['revision'], start_rev + 2)
+        self.assertEqual({f['path'] for f in after_mc['files']}, {'references/cli-primitives.md', 'scripts/multica_collab.py'})
+
+        # Concurrent server revision bump between skill get and write fails closed without overwriting!
+        for conflict_case in ('after_get', 'mid_chain'):
+            with self.subTest(conflict_case=conflict_case):
+                seeded = json.loads(json.dumps(baseline))
+                rp = next(s for s in seeded['skills'] if s['name'] == 'review-paper')
+                rp['content'] = '---\nname: review-paper\ndescription: stale local baseline\n---\n# Stale\n'
+                rp['files'].append({'id': 'file-888', 'skill_id': rp['id'], 'path': 'references/stale.md', 'content': 'stale\n'})
+                self.db.write_text(json.dumps(seeded))
+                marker = self.folder / f'bump-{conflict_case}'
+                extra_env = (
+                    {'CONCURRENT_BUMP_AFTER_GET': 'review-paper', 'CONCURRENT_BUMP_MARKER': str(marker)}
+                    if conflict_case == 'after_get'
+                    else {'CONCURRENT_BUMP_ON_OP': 'review-paper:delete', 'CONCURRENT_BUMP_MARKER': str(marker)}
+                )
+                conflict = self.run_installer('--update-existing', '--apply', **extra_env)
+                self.assertNotEqual(conflict.returncode, 0)
+                self.assertNotIn('read-back passed', conflict.stdout)
+                after_conflict = next(s for s in self.state()['skills'] if s['name'] == 'review-paper')
+                if conflict_case == 'after_get':
+                    self.assertEqual(after_conflict['description'], 'concurrent remote edit')
+                    self.assertIn('# Concurrent edit', after_conflict['content'])
+                    self.assertIn('references/stale.md', [f['path'] for f in after_conflict['files']])
+                else:
+                    self.assertEqual(after_conflict['description'], 'mid-sync concurrent edit')
+                    self.assertIn('references/stale.md', [f['path'] for f in after_conflict['files']])
 
 
 if __name__ == '__main__':

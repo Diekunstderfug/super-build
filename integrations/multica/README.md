@@ -6,7 +6,7 @@ For a CLI-assisted installation with separate preview and apply steps, see the [
 
 Configure the profiles and methods useful for your work. Single-owner work can go directly to a specialist; cross-specialty discovery, design, or delivery can go to the squad. Having nine available profiles does not require nine runs per task. Product Manager's explanation can be requested independently at any stage.
 
-**Validation:** commands checked against Multica CLI **0.13.0** (`0.7.1+` compatible for core install; `0.13.0+` recommended for Squad Member Briefs, `--handoff-mode leader`, `issue wakeup` subcommands, and workspace-shared agent flags) and official documentation on **2026-11-28**. Validate the configured prompts and callbacks with a fresh runtime pilot in your own workspace. This is configuration guidance, not an executable harness.
+**Validation:** commands checked against Multica CLI **0.13.0** (`0.13.0+` recommended for `--base-revision`-guarded direct skill-file sync, Squad Member Briefs, `--handoff-mode leader`, `issue wakeup` subcommands, and workspace-shared agent flags) and official documentation on **2026-11-29**. Validate the configured prompts and callbacks with a fresh runtime pilot in your own workspace. This is configuration guidance, not an executable harness.
 
 ## Prepare and configure agents
 
@@ -45,11 +45,11 @@ The CLI accepts `--instructions`, without an instruction-file flag; UI paste avo
 
 ## Add methods selectively
 
-Import the relevant **whole** `skills/<name>/` folder through **Skills → New skill → Import from local**, or use the fourteen generated ZIP archives (thirteen domain/method skills plus `multica-collab`, which complements Multica's built-in `multica-platform` skill without slug collision). Attach the imported skills in the agent's Skills tab. Suggested bindings (`scripts/catalog.py` binds `multica-collab` across all nine profiles):
+Import the relevant **whole** `skills/<name>/` folder through **Skills → New skill → Import from local**, or sync the fifteen UTF-8 skill directories directly from `skills/<name>/` via the CLI (fourteen domain/method skills plus `multica-collab`, which complements Multica's built-in `multica-platform` skill without slug collision; `scripts/prepare.py` validates `skills/<name>/` into `build/multica/bundle.json` without generating `.zip` archives). Attach the synced skills in the agent's Skills tab. Suggested bindings (`scripts/catalog.py` binds `multica-collab` across all nine profiles):
 
 | Profile | Methods |
 | --- | --- |
-| Lead | `frame-problem`, `rsi-cycle`, `multica-collab`; specialists own detailed execution methods. |
+| Lead | `frame-problem`, `plan-work`, `rsi-cycle`, `multica-collab`; specialists own detailed execution methods. |
 | Scout | `investigate-question`, `frame-problem`, `multica-collab`. |
 | Paper Reviewer | `review-paper`, `extract-paper-pdf`, `multica-collab`; `investigate-question` for broader literature work. |
 | Analyst | `analyze-data`, `run-experiment`, `frame-problem`, `ub-coding`, `rsi-cycle`, `multica-collab`. |
@@ -59,18 +59,39 @@ Import the relevant **whole** `skills/<name>/` folder through **Skills → New s
 | Test & Code Review Engineer | `deliver-slice`, `ub-review`, `multica-collab`. |
 | Verifier | `design-solution`, `run-experiment`, `multica-collab`; add `analyze-data` or `review-paper` for the domain being reviewed. Bind methods appropriate to actual review competence. |
 
-Agents select methods from descriptions. Importing a skill stores a workspace snapshot; repository edits do not automatically update it. Read back the imported content and attached resource files. See [skills](https://multica.ai/docs/skills) and the [method design guide](../../docs/skill-design.md).
+Agents select methods from descriptions. Syncing a skill stores a workspace snapshot; repository edits do not automatically update it. Read back the synced `SKILL.md` body and supporting files with `multica skill get <skill-id> --with-content --output json`. See [skills](https://multica.ai/docs/skills) and the [method design guide](../../docs/skill-design.md).
 
-Example after `python3 -B scripts/prepare.py`:
+Manual CLI sync from the repository root (satisfying `Multica 0.13.0+`'s CWD file guard without `--allow-external-file`; `scripts/install_multica.py` and `scripts/setup.py` automate full directory diffing, `--base-revision` chaining, and read-back). To create a new skill and upload its supporting UTF-8 files:
 
 ```bash
-multica skill import --file ./build/multica/skills/review-paper.zip --output json
+multica skill create --name multica-collab \
+  --description "<description-from-SKILL.md-frontmatter>" \
+  --content-file skills/multica-collab/SKILL.md --output json
+multica skill files upsert <skill-id> --base-revision <rev> \
+  --path references/cli-primitives.md \
+  --content-file skills/multica-collab/references/cli-primitives.md --output json
+multica skill files upsert <skill-id> --base-revision <next-rev> \
+  --path scripts/multica_collab.py \
+  --content-file skills/multica-collab/scripts/multica_collab.py --output json
 multica agent skills add <agent-id> --skill-ids <skill-id> --output json
 ```
 
-Repeat import for the selected method archives. Replace IDs with the returned or inspected workspace objects. CLI 0.7.1 accepts `.zip` and `.skill`; its default import conflict behavior is `fail`. Inspect an existing skill before choosing an update policy. `add` preserves existing agent bindings; `set` replaces them.
+To refresh an existing skill safely against concurrent remote edits (skipping unchanged files and failing closed on revision drift):
 
-Each archive has `SKILL.md` at its root and preserves the linked references, templates, assets, and executable stdlib helpers (for example `multica-collab.zip` packages `SKILL.md`, `references/cli-primitives.md`, and `0755` `scripts/multica_collab.py`). A single-file `skill create --content-file` command would omit this supporting content. `build/multica/bundle.json` is a local inventory of hashes and resources, not an importable Multica configuration schema.
+```bash
+multica skill get <skill-id> --with-content --output json
+multica skill update <skill-id> --base-revision <rev> \
+  --description "<description-from-SKILL.md-frontmatter>" \
+  --content-file skills/multica-collab/SKILL.md --output json
+multica skill files upsert <skill-id> --base-revision <next-rev> \
+  --path references/cli-primitives.md \
+  --content-file skills/multica-collab/references/cli-primitives.md --output json
+multica skill files delete <skill-id> <obsolete-file-id> --base-revision <next-rev>
+```
+
+Repeat creation and `skill files upsert` for every supporting file under `references/`, `templates/`, `assets/`, and `scripts/`, replacing `<skill-id>`, `<file-id>`, and `<rev>` with the inspected workspace IDs and integer `revision` values (`skill files delete` prints plain text and has no `--output` flag). Passing `--base-revision` causes `skill update`, `skill files upsert`, and `skill files delete` to fail closed on conflict if another operator or run saved the skill since `skill get`, rather than blindly overwriting remote changes. `agent skills add` preserves existing bindings; `set` replaces them.
+
+Each skill directory has `SKILL.md` (`<= 1 MiB`) at its root plus UTF-8 supporting files (`references/*.md`, `templates/*.md`, `assets/*.{md,json,csv,svg}`, and `scripts/*.{py,sh}`, `<= 512` files and `<= 8 MiB` total). Running `skill create --content-file` alone without `skill files upsert` omits those linked files. `build/multica/bundle.json` is a local SHA-256 inventory of generated prompts and validated skill files, not an importable Multica configuration schema.
 
 ## Equip the Paper Reviewer
 

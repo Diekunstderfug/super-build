@@ -12,7 +12,7 @@ git ls-files --cached --others --exclude-standard
 git check-ignore obsolete/README.md .multica setup.local.toml
 ```
 
-Include only reusable source, documentation, fictional examples, dependency pins, source attribution, and third-party license notices—excluding real workspace IDs, user conversations, private project data, local paths, credentials, and execution logs. Inspect `git diff --cached` before committing (ignore rules never untrack already-tracked files), run [local validation checks](../VALIDATION.md), and verify generated bundle and archive members.
+Include only reusable source, documentation, fictional examples, dependency pins, source attribution, and third-party license notices—excluding real workspace IDs, user conversations, private project data, local paths, credentials, and execution logs. Inspect `git diff --cached` before committing (ignore rules never untrack already-tracked files), run [local validation checks](../VALIDATION.md), and verify the generated plain-text `build/multica/{agents,squads}/*.md` prompts and `build/multica/bundle.json` SHA-256 skill inventory (no intermediate `.zip` archives are generated).
 
 ## Export a reviewed revision
 

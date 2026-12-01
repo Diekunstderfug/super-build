@@ -1,6 +1,6 @@
 # Workflow and roles version 2
 
-Accepted specification for the nine-role, six-squad, fourteen-skill workflow (thirteen domain/method skills plus [multica-collab](../skills/multica-collab/SKILL.md)) paired with [catalog.py](../scripts/catalog.py), `scripts/configure_project.py` (`project.example.toml`), and [the fresh-workspace pilot guide](new-workspace-pilot.md). Human checkpoints and budgets are prompt policies; while `Multica 0.13.0+` enforces `--stage`/`--blocked-by` sub-issue barriers and managed-worktree `HEAD` ancestry, reviewer `PASS` gates and human approvals remain explicit workflow checks.
+Accepted specification for the nine-role, six-squad, fifteen-skill workflow (fourteen domain/method skills plus [multica-collab](../skills/multica-collab/SKILL.md)) paired with [catalog.py](../scripts/catalog.py), `scripts/configure_project.py` (`project.example.toml`), and [the fresh-workspace pilot guide](new-workspace-pilot.md). Human checkpoints and budgets are prompt policies; while `Multica 0.13.0+` enforces `--stage`/`--blocked-by` sub-issue barriers and managed-worktree `HEAD` ancestry, reviewer `PASS` gates and human approvals remain explicit workflow checks.
 
 | Role | Owns | Boundary |
 | --- | --- | --- |

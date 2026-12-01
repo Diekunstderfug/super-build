@@ -9,7 +9,6 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import zipfile
 
 sys.dont_write_bytecode = True
 
@@ -17,9 +16,12 @@ ROOT = Path(__file__).resolve().parents[1]
 HELPER = ROOT / "skills" / "multica-collab" / "scripts" / "multica_collab.py"
 
 FAKE_MULTICA = r'''#!/usr/bin/env python3
-import json, math, os, pathlib, re, sys
+import fcntl, json, math, os, pathlib, re, sys
 
 db_path = pathlib.Path(os.environ["FAKE_COLLAB_DB"])
+lock_path = pathlib.Path(str(db_path) + ".lock")
+lock_fp = open(lock_path, "a+", encoding="utf-8")
+fcntl.flock(lock_fp.fileno(), fcntl.LOCK_EX)
 if db_path.exists():
     db = json.loads(db_path.read_text(encoding="utf-8"))
 else:
@@ -44,6 +46,8 @@ else:
             }
         },
         "sibling_runs": [],
+        "issue_runs": [],
+        "comments": [],
         "usage": {
             "task_count": 4,
             "terminal_task_count": 3,
@@ -187,7 +191,21 @@ elif argv[:2] == ["issue", "runs"]:
             sys.stderr.write("Warning: active sibling runs truncated to 20 rows\n")
         out = db["sibling_runs"]
     else:
-        out = [{"id": r["task_id"], **r} for r in db["sibling_runs"]]
+        if db.get("issue_runs"):
+            out = db["issue_runs"]
+        else:
+            out = [{"id": r["task_id"], **r} for r in db["sibling_runs"]]
+elif argv[:3] == ["issue", "comment", "list"]:
+    fmt = get_opt("--output", "table")
+    if fmt != "json":
+        sys.exit(6)
+    resolve_issue(argv[3])
+    thread_id = get_opt("--thread")
+    all_comments = db.get("comments", [])
+    if thread_id:
+        out = [c for c in all_comments if c.get("id") == thread_id or c.get("parent_id") == thread_id]
+    else:
+        out = all_comments
 elif argv[:2] == ["issue", "usage"]:
     fmt = get_opt("--output", "table")
     if fmt != "json":
@@ -209,6 +227,7 @@ elif argv[:2] == ["issue", "children"]:
             "title": ch["title"],
             "status": ch["status"],
             "stage": ch.get("stage"),
+            "assignee_id": ch.get("assignee_id"),
         }
         if ch.get("stage") is not None:
             staged_map.setdefault(ch["stage"], []).append(summary)
@@ -381,7 +400,7 @@ class MulticaCollabTests(unittest.TestCase):
         self.assertEqual(lines[0], "---")
         self.assertIn("name: multica-collab", lines[1:4])
 
-        # Verify prepare.py archive assembly produces 0o100755 on scripts/multica_collab.py without touching ROOT/build.
+        # Verify prepare.py validates multica-collab UTF-8 files and frontmatter without ZIP generation.
         sys.path.insert(0, str(ROOT / "scripts"))
         try:
             import prepare
@@ -390,17 +409,12 @@ class MulticaCollabTests(unittest.TestCase):
                 set(files),
                 {"SKILL.md", "references/cli-primitives.md", "scripts/multica_collab.py"},
             )
-            archive_bytes = prepare.make_archive(files)
-            with zipfile.ZipFile(Path(self.folder / "check.zip"), "w") as _:
-                pass
-            zpath = self.folder / "multica-collab.zip"
-            zpath.write_bytes(archive_bytes)
-            with zipfile.ZipFile(zpath) as zf:
-                self.assertEqual(
-                    zf.getinfo("scripts/multica_collab.py").external_attr,
-                    0o100755 << 16,
-                )
-                self.assertEqual(zf.getinfo("SKILL.md").external_attr, 0o100644 << 16)
+            frontmatter = prepare.parse_skill_frontmatter(
+                files["SKILL.md"].decode("utf-8"), "skills/multica-collab/SKILL.md"
+            )
+            self.assertEqual(frontmatter["name"], "multica-collab")
+            self.assertTrue(frontmatter["description"])
+            self.assertTrue(files["scripts/multica_collab.py"].decode("utf-8").startswith("#!/usr/bin/env python3\n"))
         finally:
             sys.path.pop(0)
 
@@ -700,6 +714,30 @@ class MulticaCollabTests(unittest.TestCase):
         blocked_by_ng = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto")
         self.assertNotEqual(blocked_by_ng.returncode, 0)
 
+    def test_first_no_gain_holds_auto_until_human_steer(self):
+        def transition(name, *extra):
+            return self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", name, *extra)
+
+        init = transition("init", "--autonomy-mode", "auto")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        paused = transition("no-gain")
+        self.assertEqual(paused.returncode, 0, paused.stderr)
+        self.assertTrue(json.loads(paused.stdout)["key_node_required"])
+        note = self.run_helper("state-set", "--issue", "MUL-1", "--set", "phase=review")
+        self.assertEqual(note.returncode, 0, note.stderr)
+        state = self.run_helper("state-get", "--issue", "MUL-1")
+        self.assertTrue(json.loads(state.stdout)["key_node_required"])
+        before = self.db()["writes"]
+        self.assertNotEqual(transition("chain-auto").returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
+
+        resumed = transition("human-steer")
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        self.assertEqual(json.loads(resumed.stdout)["metadata"]["consecutive_no_gain"], 1)
+        gain = transition("chain-auto")
+        self.assertEqual(gain.returncode, 0, gain.stderr)
+        self.assertEqual(json.loads(gain.stdout)["metadata"]["consecutive_no_gain"], 0)
+
     def test_sync_dag_rejects_cycles_invalid_stages_statuses_and_duplicates(self):
         bad_specs = [
             # 3-node cycle
@@ -735,6 +773,50 @@ class MulticaCollabTests(unittest.TestCase):
                 self.assertNotEqual(res.returncode, 0)
                 if self.db_path.exists():
                     self.assertEqual(self.db()["writes"], 0)
+
+    def test_sync_dag_unknown_fields_reject_the_whole_spec_before_writes(self):
+        packages = [
+            {"key": "a", "title": "Contract", "assignee_id": "agent-sys", "status": "todo"},
+            {"key": "b", "title": "Build", "status": "todo", "assignee_id": "agent-dev"},
+        ]
+        path = self.folder / "dag.json"
+        for spec, field, location in (
+            ({"packages": [packages[0], dict(packages[1], blockedBy=["a"])]}, "blockedBy", "'b'"),
+            ({"packages": packages, "projectId": "other"}, "projectId", "top-level"),
+        ):
+            path.write_text(json.dumps(spec), encoding="utf-8")
+            for mode in ("--dry-run", "--apply"):
+                with self.subTest(field=field, mode=mode):
+                    result = self.run_helper("sync-dag", "--parent", "MUL-1", "--spec", str(path), mode)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn(field, result.stderr)
+                    self.assertIn(location, result.stderr)
+                    if self.db_path.exists():
+                        self.assertEqual(self.db()["writes"], 0)
+
+    def test_sync_dag_preserves_custom_status_without_restarting(self):
+        path = self.folder / "dag.json"
+        pkg = {"key": "b", "title": "Build", "status": "backlog", "assignee_id": "agent-dev"}
+        path.write_text(json.dumps([pkg]), encoding="utf-8")
+        args = ("sync-dag", "--parent", "MUL-1", "--spec", str(path))
+        created = self.run_helper(*args, "--apply")
+        self.assertEqual(created.returncode, 0, created.stderr)
+        child = json.loads(created.stdout)["actions"][0]["issue_id"]
+        self.seed_db(lambda data: data["issues"][child].update(status="verified"))
+        before = self.db()
+        for requested in ("todo", "backlog"):
+            pkg["status"] = requested
+            path.write_text(json.dumps([pkg]), encoding="utf-8")
+            for mode in ("--dry-run", "--apply"):
+                with self.subTest(requested=requested, mode=mode):
+                    result = self.run_helper(*args, mode)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    action = json.loads(result.stdout)["actions"][0]
+                    self.assertEqual((action["action"], action["status"]), ("noop", "verified"))
+                    state = self.db()
+                    self.assertEqual(state["issues"][child]["status"], "verified")
+                    self.assertEqual(state["writes"], before["writes"])
+                    self.assertEqual(state["auto_started_runs"], 0)
 
     def test_sync_dag_dry_run_idempotent_apply_no_start_parking_and_blocker_updates(self):
         spec_path = self.folder / "dag.json"
@@ -828,6 +910,132 @@ class MulticaCollabTests(unittest.TestCase):
         self.assertEqual(rec_by_key["wp-3"]["issue_id"], by_key["wp-3"]["issue_id"])  # Same UUID updated in place!
         self.assertEqual(rec_by_key["wp-3"]["blocked_by"], [by_key["wp-1"]["issue_id"]])
         self.assertEqual(rec_by_key["wp-3"]["status"], "todo")
+
+    def test_preflight_children_no_git_and_callback_triage_states(self):
+        # Register callback index metadata keys with strict type safety.
+        meta_res = self.run_helper(
+            "state-set",
+            "--issue",
+            "MUL-1",
+            "--set",
+            "dispatch_comment_id=0123e45",
+            "--set",
+            "expected_returns=2",
+        )
+        self.assertEqual(meta_res.returncode, 0, meta_res.stderr)
+        meta_out = json.loads(meta_res.stdout)["metadata"]
+        self.assertEqual(meta_out["dispatch_comment_id"], "0123e45")
+        self.assertEqual(meta_out["expected_returns"], 2)
+
+        def seed_children_and_one_return(data):
+            data["issues"]["00000000-0000-0000-0000-000000000002"] = {
+                "id": "00000000-0000-0000-0000-000000000002",
+                "identifier": "MUL-2",
+                "workspace_id": "workspace-1",
+                "title": "Candidate Child",
+                "description": "Unassigned candidate.",
+                "description_revision": 1,
+                "status": "backlog",
+                "priority": "medium",
+                "assignee_type": None,
+                "assignee_id": None,
+                "parent_issue_id": "00000000-0000-0000-0000-000000000001",
+                "project_id": "proj-1",
+                "stage": None,
+                "metadata": {},
+                "blocked_by": [],
+            }
+            data["issue_runs"] = [
+                {"id": "run-lead-1", "agent_id": "agent-lead", "is_leader_task": True, "status": "completed"},
+                {"id": "run-w1", "agent_id": "agent-scout", "is_leader_task": False, "status": "completed"},
+                {"id": "run-w2", "agent_id": "agent-analyst", "is_leader_task": False, "status": "completed"},
+            ]
+            data["comments"] = [
+                {
+                    "id": "0123e45",
+                    "parent_id": None,
+                    "source_task_id": "run-lead-1",
+                    "author_type": "agent",
+                    "created_at": "2026-12-01T10:00:00Z",
+                    "content": "Dispatch @Scout and @Analyst",
+                },
+                {
+                    "id": "ret-1",
+                    "parent_id": "0123e45",
+                    "source_task_id": "run-w1",
+                    "author_type": "agent",
+                    "created_at": "2026-12-01T10:01:00Z",
+                    "content": "Conclusion: K01-K02 accepted.\nBLOCKER: none\nUNIQUE_PROSE_SHOULD_NOT_LEAK",
+                },
+            ]
+
+        self.seed_db(seed_children_and_one_return)
+
+        # 1/2 returns with BLOCKER: none -> no_action_wait, children summarized, git skipped, no prose leak.
+        r1 = self.run_helper("preflight", "--issue", "MUL-1", "--no-git", "--triage")
+        self.assertEqual(r1.returncode, 0, r1.stderr)
+        self.assertNotIn("UNIQUE_PROSE_SHOULD_NOT_LEAK", r1.stdout)
+        p1 = json.loads(r1.stdout)
+        self.assertIsNone(p1["git"])
+        self.assertEqual(p1["children"]["total"], 1)
+        self.assertEqual(p1["children"]["by_status"], {"backlog": 1})
+        self.assertEqual(p1["children"]["items"][0]["identifier"], "MUL-2")
+        self.assertEqual(p1["triage"]["received_returns"], 1)
+        self.assertEqual(p1["triage"]["missing_returns"], 1)
+        self.assertFalse(p1["triage"]["has_stop_signal"])
+        self.assertEqual(p1["triage"]["recommended_action"], "no_action_wait")
+
+        # 1/2 returns with active BLOCKER: -> stop_loss_now.
+        def add_blocker_signal(data):
+            data["comments"][1]["content"] = "Conclusion: premise disproved.\nBLOCKER: training replay source invalidated receipt"
+
+        self.seed_db(add_blocker_signal)
+        r_stop = self.run_helper("preflight", "--issue", "MUL-1", "--no-git", "--triage")
+        self.assertEqual(r_stop.returncode, 0, r_stop.stderr)
+        p_stop = json.loads(r_stop.stdout)
+        self.assertTrue(p_stop["triage"]["has_stop_signal"])
+        self.assertEqual(p_stop["triage"]["recommended_action"], "stop_loss_now")
+
+        # 2/2 returns without blocker -> adjudicate_now.
+        def add_second_return(data):
+            data["comments"][1]["content"] = "Conclusion: K01-K02 ok.\nBLOCKER: none"
+            data["comments"].append(
+                {
+                    "id": "ret-2",
+                    "parent_id": "0123e45",
+                    "source_task_id": "run-w2",
+                    "author_type": "agent",
+                    "created_at": "2026-12-01T10:01:20Z",
+                    "content": "Conclusion: K01-K05 WMS accepted.\nBLOCKER: none",
+                }
+            )
+
+        self.seed_db(add_second_return)
+        r2 = self.run_helper("preflight", "--issue", "MUL-1", "--no-git", "--triage")
+        self.assertEqual(r2.returncode, 0, r2.stderr)
+        p2 = json.loads(r2.stdout)
+        self.assertEqual(p2["triage"]["received_returns"], 2)
+        self.assertEqual(p2["triage"]["distinct_worker_agents"], 2)
+        self.assertEqual(p2["triage"]["missing_returns"], 0)
+        self.assertEqual(p2["triage"]["recommended_action"], "adjudicate_now")
+
+        # Mark last_processed_comment_id=ret-2 -> duplicate wakeup yields already_processed.
+        mark = self.run_helper(
+            "state-set",
+            "--issue",
+            "MUL-1",
+            "--set",
+            "last_processed_comment_id=ret-2",
+            "--set",
+            "last_verdict_comment_id=verdict-99",
+        )
+        self.assertEqual(mark.returncode, 0, mark.stderr)
+        r3 = self.run_helper("preflight", "--issue", "MUL-1", "--no-git", "--triage")
+        self.assertEqual(r3.returncode, 0, r3.stderr)
+        p3 = json.loads(r3.stdout)
+        self.assertEqual(p3["triage"]["unprocessed_returns"], [])
+        self.assertEqual(p3["triage"]["last_verdict_comment_id"], "verdict-99")
+        self.assertEqual(p3["triage"]["recommended_action"], "already_processed")
 
     def test_transient_read_retries_while_write_fails_closed_without_retry(self):
         ok_read = self.run_helper(

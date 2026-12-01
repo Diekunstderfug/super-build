@@ -33,9 +33,9 @@ Complement `multica-platform` with ephemeral-worktree artifact persistence, stag
 
 Run [scripts/multica_collab.py](scripts/multica_collab.py) (`--workspace-id <id>` and `--profile <name>` optional when daemon env is active):
 - **Standard metadata keys**:
-  - Delivery & review: `phase` (`string`), `candidate_sha` (`string`), `repair_cycles_used` (`number`), `canonical_doc_id` (`string`).
+  - Delivery, review & callback index: `phase` (`string`), `candidate_sha` (`string`), `repair_cycles_used` (`number`), `canonical_doc_id` (`string`), `dispatch_comment_id` (`string`), `expected_returns` (`number`), `last_processed_comment_id` (`string`), `last_verdict_comment_id` (`string`).
   - RSI loop: `autonomy_mode` (`off|observe|auto`), `target_branch` (`string`), `cycle` (`number`), `consecutive_autonomy_cycles` (`number`, `<= 2` in `auto`), `consecutive_no_gain` (`number`), `landed_sha` (`string`), `key_node_required` (`bool`).
-- **Preflight**: `python3 -B <skill_dir>/scripts/multica_collab.py preflight --issue <id> [--repo <dir>]` — returns JSON issue status, metadata, `runs --siblings` overlap (`task_id` + truncation), `usage` lower-bound telemetry, and local worktree Git hygiene.
+- **Preflight**: `python3 -B <skill_dir>/scripts/multica_collab.py preflight --issue <id> [--repo <dir> | --no-git] [--triage [--dispatch-comment <id>] [--expected-returns <N>]]` — concurrently reads issue status, metadata, `children` summary, `runs --siblings` overlap (`task_id` + truncation), `usage` lower-bound telemetry, local Git hygiene (skipped with `--no-git`), and optional `--triage` callback summary (`no_action_wait|stop_loss_now|adjudicate_now|already_processed` without dumping full comment prose).
 - **Read state**: `python3 -B <skill_dir>/scripts/multica_collab.py state-get --issue <id> [--key <key>]` — reads the flat metadata map or a single typed scalar.
 - **Write / transition state**: `python3 -B <skill_dir>/scripts/multica_collab.py state-set --issue <id> [--set key=val ...] [--rsi-transition init|chain-auto|key-node|human-steer|no-gain] [--autonomy-mode off|observe|auto] [--target-branch <br>] [--landed-sha <sha>] [--canonical-doc-id <id>] [--dry-run]` — enforces `--type`, rejects protected `target_branch` names (`main`, `master`, `prod*`, `production*`, `release/*`), caps `auto <= 2`, sets `key_node_required`, and on `human-steer` resets only `consecutive_autonomy_cycles = 0` while preserving `consecutive_no_gain`.
 - **Sync staged/DAG sub-issues**: `python3 -B <skill_dir>/scripts/multica_collab.py sync-dag --parent <id> --spec <json-file> [--apply]` — validates unique keys, `stage >= 1`, `status in {backlog, todo}`, and acyclic `blocked_by` (`--dry-run` default), then idempotently creates/updates children and wires resolved `--blocked-by <uuid> --no-start` edges:
@@ -47,3 +47,4 @@ Run [scripts/multica_collab.py](scripts/multica_collab.py) (`--workspace-id <id>
     ]
   }
   ```
+  Unknown spec or package fields reject the entire plan before any writes. For matched children, only live `backlog` and `todo` statuses can be changed; preview and apply report the retained status for other workflow states.

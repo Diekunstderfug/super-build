@@ -169,7 +169,7 @@ def snapshot_managed(args, profiles, destination):
             command = [kind, 'get', str(item['id'])] + (['--with-content'] if kind == 'skill' else [])
             detail = install_multica.object_response(install_multica.cli(args, command), kind)
             fields = {'agent': ('id', 'name', 'description', 'instructions', 'runtime_id', 'model', 'thinking_level', 'max_concurrent_tasks', 'permission_mode', 'invocation_targets', 'visibility'),
-                      'skill': ('id', 'name', 'content', 'files'),
+                      'skill': ('id', 'name', 'description', 'revision', 'content', 'files'),
                       'squad': ('id', 'name', 'instructions', 'leader_id', 'handoff_mode')}[kind]
             saved = {key: detail[key] for key in fields if key in detail}
             if kind == 'agent':

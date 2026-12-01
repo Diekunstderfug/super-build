@@ -28,7 +28,7 @@ Compiler-verified CLI flags, JSON response shapes, and operational gotchas for `
 
 | Domain | Keys & explicit `--type` |
 | --- | --- |
-| Slice / squad coordination | `phase` (`string`), `candidate_sha` (`string`), `repair_cycles_used` (`number`), `canonical_doc_id` (`string`) |
+| Slice / squad coordination | `phase` (`string`), `candidate_sha` (`string`), `repair_cycles_used` (`number`), `canonical_doc_id` (`string`), `dispatch_comment_id` (`string`), `expected_returns` (`number`), `last_processed_comment_id` (`string`), `last_verdict_comment_id` (`string`) |
 | RSI Mandate & loop state | `autonomy_mode` (`string`: `off\|observe\|auto`), `target_branch` (`string`), `cycle` (`number`), `consecutive_autonomy_cycles` (`number`, `<= 2` in `auto`), `consecutive_no_gain` (`number`), `landed_sha` (`string`), `key_node_required` (`bool`), `last_transition` (`string`) |
 
 ## 3. Sibling Overlap & Token Telemetry (`issue runs`, `issue usage`)

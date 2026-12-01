@@ -12,7 +12,7 @@ Three worked journeys cover research → experiment → MVP, analytics → engin
 
 | Concept | Application here |
 | --- | --- |
-| Substantive, composable methods | Fourteen skills (thirteen domain/method skills plus `multica-collab` for `Multica 0.13.0+` runtime collaboration) with procedures, focused references, deterministic helpers, and useful working records; supporting depth is loaded when useful. |
+| Substantive, composable methods | Fifteen skills (fourteen domain/method skills plus `multica-collab` for `Multica 0.13.0+` runtime collaboration) with procedures, focused references, deterministic helpers, and useful working records; supporting depth is loaded when useful. |
 | Clarification and shared terminology | Clarify consequential unknowns; keep project terms and units with project context. A clear task needs no compulsory interview. |
 | Small working increments and feedback loops | Build one observable slice; test behavior and measurement validity at meaningful boundaries. |
 | Source-based research and cheap prototypes | Inquiry can end in understanding. Experiments preserve scientific validity even when implementation is temporary. |

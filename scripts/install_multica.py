@@ -13,7 +13,6 @@ import re
 import subprocess
 import sys
 import time
-import zipfile
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -48,11 +47,14 @@ def is_read_only(command):
     return any(tuple(command[:len(prefix)]) == prefix for prefix in READ_ONLY_COMMANDS)
 
 
-def cli(args, command):
+def cli(args, command, json_output=True):
     cmd = ['multica']
     if args.profile:
         cmd += ['--profile', args.profile]
-    cmd += ['--workspace-id', args.workspace_id] + command + ['--output', 'json']
+    cmd += ['--workspace-id', args.workspace_id] + command
+    if json_output:
+        cmd += ['--output', 'json']
+    label = ' '.join(command[:3] if command[:2] == ['skill', 'files'] else command[:2])
     attempts = 1 + len(READ_RETRY_DELAYS) if is_read_only(command) else 1
     for attempt in range(attempts):
         try:
@@ -61,17 +63,19 @@ def cli(args, command):
             if attempt + 1 < attempts:
                 time.sleep(READ_RETRY_DELAYS[attempt])
                 continue
-            raise InstallError(f"Cannot run Multica CLI for {' '.join(command[:2])}: {type(error).__name__}") from error
+            raise InstallError(f"Cannot run Multica CLI for {label}: {type(error).__name__}") from error
         if result.returncode:
             if attempt + 1 < attempts:
                 time.sleep(READ_RETRY_DELAYS[attempt])
                 continue
             # CLI errors can contain account details or provider secrets. Do not print them.
-            raise InstallError(f"Multica command {' '.join(command[:2])} failed (exit {result.returncode}); inspect it separately with the CLI if needed")
+            raise InstallError(f"Multica command {label} failed (exit {result.returncode}); inspect it separately with the CLI if needed")
+        if not json_output:
+            return result.stdout
         try:
             return json.loads(result.stdout)
         except ValueError as error:
-            raise InstallError(f"Unexpected non-JSON response from {' '.join(command[:2])}") from error
+            raise InstallError(f"Unexpected non-JSON response from {label}") from error
 
 
 def object_response(value, kind):
@@ -129,7 +133,7 @@ def id_value(item):
 
 
 def prepare_bundle():
-    # Rebuild from current checked sources, so stale archives cannot be installed.
+    # Rebuild from current checked sources, so stale prompts or unvalidated skills cannot be installed.
     prepare.prepare(ROOT)
     manifest = json.loads((BUNDLE / 'bundle.json').read_text(encoding='utf-8'))
     return manifest
@@ -347,21 +351,157 @@ def resolve_runtimes(args, existing_agents, valid_runtime_ids):
     return overrides
 
 
-def verify_skill(args, name, skill_id, manifest):
+def _extract_revision(item, name):
+    if not isinstance(item, dict) or 'revision' not in item or item['revision'] is None:
+        return None
+    rev = item['revision']
+    if isinstance(rev, bool) or not isinstance(rev, int) or rev <= 0:
+        raise InstallError(f'Invalid skill revision for {name}: {rev!r}')
+    return rev
+
+
+def _advance_revision(current_rev, response=None):
+    if isinstance(response, dict) and 'revision' in response and response['revision'] is not None:
+        rev = response['revision']
+        if isinstance(rev, bool) or not isinstance(rev, int) or rev <= 0:
+            raise InstallError(f'Invalid skill revision in CLI response: {rev!r}')
+        return rev
+    return (current_rev + 1) if current_rev is not None else None
+
+
+def _base_revision_flags(args, rev):
+    if rev is not None and getattr(args, '_cli_version', (0, 13, 0)) >= (0, 13, 0):
+        return ['--base-revision', str(rev)]
+    return []
+
+
+def local_skill_source(name, manifest=None):
+    raw_files = prepare.skill_files(ROOT, name)
+    if manifest is not None and name in manifest.get('skills', {}):
+        expected = manifest['skills'][name]['files']
+        actual = {
+            path: {'sha256': prepare.digest(content), 'bytes': len(content)}
+            for path, content in raw_files.items()
+        }
+        if actual != expected:
+            raise InstallError(f'Local skill source {name} changed after bundle preparation')
+    decoded = {path: content.decode('utf-8') for path, content in raw_files.items()}
+    entrypoint = decoded.pop('SKILL.md')
+    frontmatter = prepare.parse_skill_frontmatter(entrypoint, f'skills/{name}/SKILL.md')
+    return frontmatter['description'], entrypoint, decoded
+
+
+def inspect_skill_diff(args, name, skill_id, manifest=None, require_delete_ids=True):
+    description, entrypoint, local_files = local_skill_source(name, manifest)
     info = object_response(cli(args, ['skill', 'get', skill_id, '--with-content']), 'skill')
-    if id_value(info) != skill_id or info.get('name') != name or not isinstance(info.get('content'), str) or not isinstance(info.get('files'), list):
+    if (id_value(info) != skill_id or info.get('name') != name
+            or not isinstance(info.get('content'), str) or not isinstance(info.get('files'), list)):
         raise InstallError(f'Cannot verify skill {name}: content or file list absent')
-    with zipfile.ZipFile(BUNDLE / manifest['skills'][name]['archive']) as archive:
-        contents = {p: archive.read(p).decode('utf-8') for p in archive.namelist()}
-    files = {}
+    if 'description' in info and info['description'] is not None and not isinstance(info['description'], str):
+        raise InstallError(f'Cannot verify skill {name}: unexpected description format')
+    rev = _extract_revision(info, name)
+    remote_files = {}
     for item in info['files']:
         if not isinstance(item, dict) or not isinstance(item.get('path'), str) or not isinstance(item.get('content'), str):
             raise InstallError(f'Cannot verify skill {name}: unexpected file format')
-        if item['path'] in files:
+        path = item['path']
+        if path in remote_files:
             raise InstallError(f'Cannot verify skill {name}: duplicate file paths')
-        files[item['path']] = item['content']
-    if info['content'] != contents.pop('SKILL.md') or files != contents:
-        raise InstallError(f'Skill {name} contents differ from the local archive')
+        remote_files[path] = item
+    desc_mismatch = ('description' in info and info['description'] is not None and info['description'] != description)
+    needs_skill_update = (info['content'] != entrypoint) or desc_mismatch
+    files_to_upsert = [
+        relpath for relpath in sorted(local_files)
+        if relpath not in remote_files or remote_files[relpath]['content'] != local_files[relpath]
+    ]
+    files_to_delete = [
+        (relpath, id_value(remote_files[relpath]) if require_delete_ids else remote_files[relpath].get('id'))
+        for relpath in sorted(remote_files)
+        if relpath not in local_files
+    ]
+    return {
+        'revision': rev,
+        'description': description,
+        'needs_skill_update': needs_skill_update,
+        'files_to_upsert': files_to_upsert,
+        'files_to_delete': files_to_delete,
+    }
+
+
+def verify_skill(args, name, skill_id, manifest=None):
+    diff = inspect_skill_diff(args, name, skill_id, manifest, require_delete_ids=False)
+    if diff['needs_skill_update'] or diff['files_to_upsert'] or diff['files_to_delete']:
+        raise InstallError(f'Skill {name} contents differ from the local skill source')
+
+
+def _create_skill(args, name, manifest):
+    description, _, local_files = local_skill_source(name, manifest)
+    entrypoint_rel = f'skills/{name}/SKILL.md'
+    prepare.checked_path(ROOT, entrypoint_rel)
+    created = object_response(
+        cli(args, [
+            'skill', 'create',
+            '--name', name,
+            '--description', description,
+            '--content-file', entrypoint_rel,
+        ]),
+        'skill',
+    )
+    skill_id = id_value(created)
+    rev = _extract_revision(created, name)
+    for relpath in sorted(local_files):
+        file_rel = f'skills/{name}/{relpath}'
+        prepare.checked_path(ROOT, file_rel)
+        upserted = object_response(
+            cli(args, [
+                'skill', 'files', 'upsert', skill_id,
+                '--path', relpath,
+                '--content-file', file_rel,
+                *_base_revision_flags(args, rev),
+            ]),
+            'file',
+        )
+        rev = _advance_revision(rev, upserted)
+    return skill_id
+
+
+def _apply_skill_diff(args, name, skill_id, diff):
+    rev = diff['revision']
+    if diff['needs_skill_update']:
+        entrypoint_rel = f'skills/{name}/SKILL.md'
+        prepare.checked_path(ROOT, entrypoint_rel)
+        updated = object_response(
+            cli(args, [
+                'skill', 'update', skill_id,
+                '--description', diff['description'],
+                '--content-file', entrypoint_rel,
+                *_base_revision_flags(args, rev),
+            ]),
+            'skill',
+        )
+        if id_value(updated) != skill_id:
+            raise InstallError(f'Overwritten skill {name} returned a different ID; inspect existing bindings')
+        rev = _advance_revision(rev, updated)
+    for relpath in diff['files_to_upsert']:
+        file_rel = f'skills/{name}/{relpath}'
+        prepare.checked_path(ROOT, file_rel)
+        upserted = object_response(
+            cli(args, [
+                'skill', 'files', 'upsert', skill_id,
+                '--path', relpath,
+                '--content-file', file_rel,
+                *_base_revision_flags(args, rev),
+            ]),
+            'file',
+        )
+        rev = _advance_revision(rev, upserted)
+    for _relpath, file_id in diff['files_to_delete']:
+        cli(
+            args,
+            ['skill', 'files', 'delete', skill_id, file_id, *_base_revision_flags(args, rev)],
+            json_output=False,
+        )
+        rev = _advance_revision(rev)
 
 
 def ids_from_bindings(items):
@@ -702,28 +842,24 @@ def sync_profiles(args, profiles):
             squad_detail = object_response(cli(work_args, ['squad', 'get', id_value(squad_item)]), 'squad')
             verify_squad_handoff_mode(squad_detail, squad_item['name'])
     overwrite_targets = {}
+    skill_diffs = {}
     reuse_skills = {}
     for name in SKILLS:
         item = existing_skills.get(name.casefold())
         if item is not None:
             if item['name'] != name:
                 raise InstallError(f'Existing skill name differs in case: {item["name"]}; cannot safely use {name}')
+            skill_id = id_value(item)
             if work_args.reuse_existing:
-                reuse_skills[name] = id_value(item)
-                verify_skill(work_args, name, reuse_skills[name], manifest)
-            else:
-                overwrite_targets[name] = id_value(item)
-    # Reuse byte-identical skill archives during an explicit refresh.
-    if work_args.update_existing:
-        for name, skill_id in list(overwrite_targets.items()):
-            try:
-                verify_skill(work_args, name, skill_id, manifest)
-            except InstallError as error:
-                if str(error) != f'Skill {name} contents differ from the local archive':
-                    raise
-            else:
                 reuse_skills[name] = skill_id
-                del overwrite_targets[name]
+                verify_skill(work_args, name, skill_id, manifest)
+            else:
+                diff = inspect_skill_diff(work_args, name, skill_id, manifest)
+                if not diff['needs_skill_update'] and not diff['files_to_upsert'] and not diff['files_to_delete']:
+                    reuse_skills[name] = skill_id
+                else:
+                    overwrite_targets[name] = skill_id
+                    skill_diffs[name] = diff
     reuse_agents = {}
     unchanged_agents = set()
     original_bindings = {}
@@ -823,12 +959,15 @@ def sync_profiles(args, profiles):
     for name in SKILLS:
         if name in reuse_skills:
             continue
-        strategy = 'overwrite' if name in overwrite_targets else 'fail'
-        obj = object_response(cli(work_args, ['skill', 'import', '--file', str(BUNDLE / 'skills' / (name + '.zip')), '--on-conflict', strategy]), 'skill')
-        skill_ids[name] = id_value(obj)
-        print(f'{"Overwrote" if name in overwrite_targets else "Created"} skill {name}: {skill_ids[name]}', flush=True)
-        if name in overwrite_targets and skill_ids[name] != overwrite_targets[name]:
-            raise InstallError(f'Overwritten skill {name} returned a different ID; inspect existing bindings')
+        if name in overwrite_targets:
+            skill_id = overwrite_targets[name]
+            _apply_skill_diff(work_args, name, skill_id, skill_diffs[name])
+            skill_ids[name] = skill_id
+            print(f'Overwrote skill {name}: {skill_id}', flush=True)
+        else:
+            skill_id = _create_skill(work_args, name, manifest)
+            skill_ids[name] = skill_id
+            print(f'Created skill {name}: {skill_id}', flush=True)
         verify_skill(work_args, name, skill_ids[name], manifest)
     agents = dict(reuse_agents)
     for stem, (label, skills, description) in SPECS.items():
@@ -902,7 +1041,7 @@ def run(args):
 if __name__ == '__main__':
     try:
         run(parse_args())
-    except (InstallError, OSError, ValueError, KeyError, zipfile.BadZipFile) as error:
+    except (InstallError, OSError, ValueError, KeyError) as error:
         print(f'Installation stopped: {error}', file=sys.stderr)
         print('If --apply was used, inspect the target workspace by all planned names before retrying: an interrupted write may have succeeded without returning an ID. Overwritten skills and other changes are not automatically rolled back.', file=sys.stderr)
         raise SystemExit(1) from error

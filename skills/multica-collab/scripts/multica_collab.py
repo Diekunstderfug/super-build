@@ -8,6 +8,7 @@ Provides:
 """
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
@@ -29,7 +30,10 @@ AUTONOMY_MODES = ("off", "observe", "auto")
 RSI_TRANSITIONS = ("init", "chain-auto", "key-node", "human-steer", "no-gain")
 VALID_PRIORITIES = {"urgent", "high", "medium", "low", "none"}
 VALID_SPEC_STATUSES = {"backlog", "todo"}
-PROGRESSED_ISSUE_STATUSES = {"in_progress", "in_review", "done", "blocked"}
+DAG_PACKAGE_FIELDS = {
+    "key", "title", "status", "stage", "description", "description_file",
+    "assignee", "assignee_id", "priority", "project_id", "blocked_by",
+}
 
 STRING_METADATA_KEYS = {
     "autonomy_mode",
@@ -42,6 +46,9 @@ STRING_METADATA_KEYS = {
     "collab_wp_key",
     "collab_assignee",
     "collab_blocked_by",
+    "dispatch_comment_id",
+    "last_processed_comment_id",
+    "last_verdict_comment_id",
 }
 STRING_KEY_SUFFIXES = ("_sha", "_id", "_branch", "_mode", "_ref", "_path", "_url")
 INT_METADATA_KEYS = {
@@ -49,6 +56,7 @@ INT_METADATA_KEYS = {
     "consecutive_autonomy_cycles",
     "consecutive_no_gain",
     "repair_cycles_used",
+    "expected_returns",
 }
 BOOL_METADATA_KEYS = {"key_node_required"}
 RSI_STATE_KEYS = {
@@ -67,8 +75,15 @@ READ_ONLY_PREFIXES = (
     ("issue", "metadata", "list"),
     ("issue", "metadata", "get"),
     ("issue", "children"),
+    ("issue", "comment", "list"),
 )
 READ_RETRY_DELAYS = (0.15, 0.45)
+
+BLOCKER_LINE_RE = re.compile(
+    r"^\s*(?:[-*#>\s]*)(?:\*\*|`)?BLOCKER(?:\*\*|`)?\s*[:：]\s*(.*)$",
+    re.IGNORECASE,
+)
+EMPTY_BLOCKER_VALUES = {"", "none", "n/a", "na", "nil", "null", "无", "无。", "暂无", "-"}
 
 
 class CollabError(Exception):
@@ -327,13 +342,208 @@ def inspect_git_repo(repo_path):
     }
 
 
+def _has_stop_signal(content):
+    if not isinstance(content, str) or not content:
+        return False
+    for line in content.splitlines():
+        match = BLOCKER_LINE_RE.match(line)
+        if not match:
+            continue
+        cleaned = re.sub(r"[`*_~]+", "", match.group(1)).strip().lower()
+        if cleaned not in EMPTY_BLOCKER_VALUES:
+            return True
+    return False
+
+
+def _summarize_children(children_raw):
+    items = flatten_children_response(children_raw)
+    by_status = {}
+    summary_items = []
+    for item in items:
+        status = item.get("status") or "unknown"
+        by_status[status] = by_status.get(status, 0) + 1
+        summary_items.append(
+            {
+                "id": item.get("id"),
+                "identifier": item.get("identifier"),
+                "title": item.get("title"),
+                "status": item.get("status"),
+                "stage": item.get("stage"),
+                "assignee_id": item.get("assignee_id"),
+            }
+        )
+    summary_items.sort(
+        key=lambda x: (
+            x["stage"] is None,
+            x["stage"] if x["stage"] is not None else 0,
+            x.get("identifier") or "",
+            x.get("id") or "",
+        )
+    )
+    return {
+        "total": len(summary_items),
+        "by_status": dict(sorted(by_status.items())),
+        "items": summary_items,
+    }
+
+
+def _compute_triage(comments_raw, runs_raw, meta_raw, issue_obj, dispatch_override=None, expected_override=None):
+    if isinstance(comments_raw, dict) and isinstance(comments_raw.get("comments"), list):
+        comments = comments_raw["comments"]
+    elif isinstance(comments_raw, list):
+        comments = comments_raw
+    else:
+        raise CollabError("Expected JSON array from issue comment list")
+
+    if not isinstance(runs_raw, list):
+        raise CollabError("Expected JSON array from issue runs")
+
+    run_by_id = {}
+    lead_agent_ids = set()
+    for row in runs_raw:
+        if not isinstance(row, dict):
+            continue
+        rid = row.get("id") or row.get("task_id")
+        if rid:
+            run_by_id[rid] = row
+        if row.get("is_leader_task") is True and row.get("agent_id"):
+            lead_agent_ids.add(row["agent_id"])
+
+    dispatch_id = dispatch_override or meta_raw.get("dispatch_comment_id")
+    if isinstance(dispatch_id, str):
+        dispatch_id = dispatch_id.strip() or None
+    else:
+        dispatch_id = None
+
+    comments_by_id = {}
+    for c in comments:
+        if isinstance(c, dict) and c.get("id"):
+            comments_by_id[c["id"]] = c
+
+    if dispatch_id and dispatch_id in comments_by_id:
+        disp = comments_by_id[dispatch_id]
+        disp_run = run_by_id.get(disp.get("source_task_id"), {})
+        disp_agent = disp_run.get("agent_id") or disp.get("author_id")
+        if disp_agent:
+            lead_agent_ids.add(disp_agent)
+
+    if not lead_agent_ids and issue_obj.get("assignee_type") == "agent" and issue_obj.get("assignee_id"):
+        lead_agent_ids.add(issue_obj["assignee_id"])
+
+    sorted_comments = sorted(
+        (c for c in comments if isinstance(c, dict) and c.get("id")),
+        key=lambda c: (c.get("created_at") or "", c.get("id") or ""),
+    )
+
+    worker_returns = []
+    for c in sorted_comments:
+        cid = c["id"]
+        if dispatch_id:
+            if cid == dispatch_id or c.get("parent_id") != dispatch_id:
+                continue
+        else:
+            if not c.get("parent_id"):
+                continue
+        if c.get("author_type") == "member":
+            continue
+        run = run_by_id.get(c.get("source_task_id"), {})
+        if run.get("is_leader_task") is True:
+            continue
+        agent_id = run.get("agent_id") or c.get("author_id")
+        if agent_id and agent_id in lead_agent_ids:
+            continue
+        content = c.get("content") or ""
+        worker_returns.append(
+            {
+                "comment_id": cid,
+                "agent_id": agent_id,
+                "source_task_id": c.get("source_task_id"),
+                "created_at": c.get("created_at"),
+                "char_len": len(content),
+                "has_blocker": _has_stop_signal(content),
+            }
+        )
+
+    last_processed = meta_raw.get("last_processed_comment_id")
+    if isinstance(last_processed, str):
+        last_processed = last_processed.strip() or None
+    else:
+        last_processed = None
+
+    if last_processed:
+        idx = next((i for i, r in enumerate(worker_returns) if r["comment_id"] == last_processed), None)
+        if idx is not None:
+            unprocessed = worker_returns[idx + 1:]
+        elif last_processed in comments_by_id:
+            cutoff_ts = comments_by_id[last_processed].get("created_at") or ""
+            unprocessed = [r for r in worker_returns if (r["created_at"] or "") > cutoff_ts]
+        else:
+            unprocessed = list(worker_returns)
+    else:
+        unprocessed = list(worker_returns)
+
+    if expected_override is not None:
+        if expected_override < 0:
+            raise CollabError(f"--expected-returns cannot be negative ({expected_override})")
+        expected_returns = expected_override
+    else:
+        expected_returns = _read_int_field(meta_raw, "expected_returns", 0)
+
+    received_returns = len(worker_returns)
+    has_stop_signal = any(r["has_blocker"] for r in unprocessed)
+
+    if last_processed and not unprocessed:
+        recommended_action = "already_processed"
+    elif has_stop_signal:
+        recommended_action = "stop_loss_now"
+    elif expected_returns > 0 and received_returns < expected_returns:
+        recommended_action = "no_action_wait"
+    elif received_returns > 0:
+        recommended_action = "adjudicate_now"
+    else:
+        recommended_action = "no_action_wait"
+
+    return {
+        "dispatch_comment_id": dispatch_id,
+        "last_processed_comment_id": last_processed,
+        "last_verdict_comment_id": meta_raw.get("last_verdict_comment_id"),
+        "expected_returns": expected_returns,
+        "received_returns": received_returns,
+        "distinct_worker_agents": len({r["agent_id"] for r in worker_returns if r["agent_id"]}),
+        "missing_returns": max(0, expected_returns - received_returns) if expected_returns > 0 else 0,
+        "has_stop_signal": has_stop_signal,
+        "unprocessed_returns": unprocessed,
+        "recommended_action": recommended_action,
+    }
+
+
 def cmd_preflight(client, args):
-    issue_raw, _ = client.run_json(["issue", "get", args.issue])
+    include_triage = bool(getattr(args, "triage", False))
+    skip_git = bool(getattr(args, "no_git", False))
+    dispatch_override = getattr(args, "dispatch_comment", None)
+    expected_override = getattr(args, "expected_returns", None)
+
+    with ThreadPoolExecutor(max_workers=7) as pool:
+        f_issue = pool.submit(client.run_json, ["issue", "get", args.issue])
+        f_siblings = pool.submit(client.run_json, ["issue", "runs", args.issue, "--siblings"])
+        f_usage = pool.submit(client.run_json, ["issue", "usage", args.issue])
+        f_meta = pool.submit(client.run_json, ["issue", "metadata", "list", args.issue])
+        f_children = pool.submit(client.run_json, ["issue", "children", args.issue])
+        f_git = None if skip_git else pool.submit(inspect_git_repo, args.repo or os.getcwd())
+        f_runs = pool.submit(client.run_json, ["issue", "runs", args.issue]) if include_triage else None
+
+        issue_raw, _ = f_issue.result()
+        siblings_raw, siblings_stderr = f_siblings.result()
+        usage_raw, _ = f_usage.result()
+        meta_raw, _ = f_meta.result()
+        children_raw, _ = f_children.result()
+        git_state = None if f_git is None else f_git.result()
+        runs_raw = f_runs.result()[0] if f_runs is not None else None
+
     issue = unwrap_issue(issue_raw)
     issue_uuid = issue["id"]
     issue_ident = issue.get("identifier")
 
-    siblings_raw, siblings_stderr = client.run_json(["issue", "runs", args.issue, "--siblings"])
     if not isinstance(siblings_raw, list):
         raise CollabError("Expected JSON array from issue runs --siblings")
 
@@ -365,7 +575,6 @@ def cmd_preflight(client, args):
     stderr_note = siblings_stderr.strip()
     truncated = ("truncat" in stderr_note.lower()) or (len(runs) >= 20 and bool(stderr_note))
 
-    usage_raw, _ = client.run_json(["issue", "usage", args.issue])
     if not isinstance(usage_raw, dict):
         raise CollabError("Expected JSON object from issue usage")
 
@@ -378,13 +587,12 @@ def cmd_preflight(client, args):
     cache_read_tok = int(usage_raw.get("total_cache_read_tokens", 0))
     cache_write_tok = int(usage_raw.get("total_cache_write_tokens", 0))
 
-    meta_raw, _ = client.run_json(["issue", "metadata", "list", args.issue])
     if not isinstance(meta_raw, dict):
         raise CollabError("Expected flat JSON object from issue metadata list")
 
-    git_state = inspect_git_repo(args.repo or os.getcwd())
+    children_summary = _summarize_children(children_raw)
 
-    return {
+    result = {
         "issue": {
             "id": issue_uuid,
             "identifier": issue_ident,
@@ -399,6 +607,7 @@ def cmd_preflight(client, args):
             "description_revision": issue.get("description_revision"),
         },
         "metadata": meta_raw,
+        "children": children_summary,
         "sibling_runs": {
             "count": len(runs),
             "other_issue_count": other_issue_count,
@@ -423,8 +632,25 @@ def cmd_preflight(client, args):
         "git": git_state,
     }
 
+    if include_triage:
+        dispatch_id = dispatch_override or meta_raw.get("dispatch_comment_id")
+        comment_cmd = ["issue", "comment", "list", args.issue]
+        if isinstance(dispatch_id, str) and dispatch_id.strip():
+            comment_cmd += ["--thread", dispatch_id.strip()]
+        comments_raw, _ = client.run_json(comment_cmd)
+        result["triage"] = _compute_triage(
+            comments_raw,
+            runs_raw,
+            meta_raw,
+            issue,
+            dispatch_override=dispatch_override,
+            expected_override=expected_override,
+        )
 
-def evaluate_rsi_flags(state, transition=None):
+    return result
+
+
+def evaluate_rsi_flags(state):
     mode = state.get("autonomy_mode")
     if mode is not None and mode not in AUTONOMY_MODES:
         raise CollabError(f"Invalid autonomy_mode {mode!r}; expected one of {AUTONOMY_MODES}")
@@ -448,7 +674,9 @@ def evaluate_rsi_flags(state, transition=None):
         reasons.append("consecutive_autonomy_cycles==2")
     if no_gain >= 2:
         reasons.append("consecutive_no_gain>=2")
-    if transition == "key-node":
+    elif no_gain == 1 and state.get("last_transition") != "human-steer":
+        reasons.append("no gain pending human decision")
+    if state.get("last_transition") == "key-node":
         reasons.append("transition=key-node")
     return bool(reasons), reasons
 
@@ -474,7 +702,7 @@ def cmd_state_get(client, args):
     return {
         "issue_id": args.issue,
         "metadata": meta_raw,
-        "key_node_required": bool(meta_raw.get("key_node_required", key_node)),
+        "key_node_required": key_node or bool(meta_raw.get("key_node_required")),
         "key_node_reasons": reasons,
     }
 
@@ -565,14 +793,9 @@ def cmd_state_set(client, args):
                 raise CollabError(
                     f"Cannot run --rsi-transition chain-auto when autonomy_mode is {mode!r} (requires 'auto')"
                 )
-            if prev_no_gain >= 2:
-                raise CollabError(
-                    f"Cannot chain autonomous cycle: consecutive_no_gain is {prev_no_gain} (>= 2); human Key-Node required"
-                )
-            if prev_auto >= 2:
-                raise CollabError(
-                    f"Cannot chain autonomous cycle: consecutive_autonomy_cycles is already {prev_auto} (cap is 2)"
-                )
+            blocked, reasons = evaluate_rsi_flags(current_raw)
+            if blocked:
+                raise CollabError(f"Cannot chain autonomous cycle: {', '.join(reasons)}")
             next_cycle = explicit_updates["cycle"][0] if "cycle" in explicit_updates else (max(1, prev_cycle) + 1 if prev_cycle >= 1 else 1)
             stage_write("cycle", next_cycle, "number")
             stage_write("consecutive_autonomy_cycles", prev_auto + 1, "number")
@@ -595,8 +818,7 @@ def cmd_state_set(client, args):
         elif transition == "human-steer":
             # Reset ONLY consecutive_autonomy_cycles = 0 while preserving consecutive_no_gain!
             stage_write("consecutive_autonomy_cycles", 0, "number")
-            if "consecutive_no_gain" not in explicit_updates:
-                stage_write("consecutive_no_gain", prev_no_gain, "number")
+            stage_write("consecutive_no_gain", prev_no_gain, "number")
             if prev_cycle > 0 and "cycle" not in explicit_updates:
                 stage_write("cycle", prev_cycle, "number")
         stage_write("last_transition", transition, "string")
@@ -604,7 +826,7 @@ def cmd_state_set(client, args):
     key_node_required = None
     key_node_reasons = []
     if rsi_active or "target_branch" in merged:
-        key_node_required, key_node_reasons = evaluate_rsi_flags(merged, transition=transition)
+        key_node_required, key_node_reasons = evaluate_rsi_flags(merged)
         if rsi_active:
             stage_write("key_node_required", key_node_required, "bool")
 
@@ -666,6 +888,9 @@ def load_and_validate_dag_spec(spec_path):
     if isinstance(raw, list):
         raw_items = raw
     elif isinstance(raw, dict):
+        unknown = raw.keys() - {"project_id", "packages", "children", "issues"}
+        if unknown:
+            raise CollabError(f"Unknown top-level spec fields: {', '.join(sorted(unknown))}")
         if "project_id" in raw and raw["project_id"] is not None:
             if not isinstance(raw["project_id"], str) or not raw["project_id"].strip():
                 raise CollabError("Top-level project_id must be a non-empty string")
@@ -692,6 +917,9 @@ def load_and_validate_dag_spec(spec_path):
         key = item.get("key")
         if not isinstance(key, str) or not WP_KEY_RE.fullmatch(key):
             raise CollabError(f"Invalid or missing work-package key at index {index}: {key!r}")
+        unknown = item.keys() - DAG_PACKAGE_FIELDS
+        if unknown:
+            raise CollabError(f"Work package {key!r} has unknown fields: {', '.join(sorted(unknown))}")
         if key in seen_keys:
             raise CollabError(f"Duplicate work-package key: {key!r}")
         seen_keys.add(key)
@@ -940,6 +1168,8 @@ def cmd_sync_dag(client, args):
             else:
                 issue_obj, meta = matched[key]
                 current_blockers = extract_blocker_ids(issue_obj, meta)
+                current_status = issue_obj.get("status")
+                planned_status = pkg["status"] if current_status in VALID_SPEC_STATUSES else current_status
                 needs_change = (
                     (issue_obj.get("title") or "").strip() != pkg["title"]
                     or not descriptions_equal(issue_obj.get("description"), pkg["description"])
@@ -954,10 +1184,7 @@ def cmd_sync_dag(client, args):
                             and str(meta.get("collab_assignee", "")).casefold() == pkg["assignee"].casefold()
                         )
                     )
-                    or (
-                        issue_obj.get("status") not in PROGRESSED_ISSUE_STATUSES
-                        and issue_obj.get("status") != pkg["status"]
-                    )
+                    or current_status != planned_status
                 )
                 plan_actions.append(
                     {
@@ -966,7 +1193,7 @@ def cmd_sync_dag(client, args):
                         "issue_id": issue_obj["id"],
                         "title": pkg["title"],
                         "stage": pkg["stage"],
-                        "status": pkg["status"],
+                        "status": planned_status,
                         "blocked_by": resolved_blockers,
                     }
                 )
@@ -1150,9 +1377,9 @@ def cmd_sync_dag(client, args):
                     meta = meta_resp
                 mutated = True
 
-        # Status reconciliation: preserve already-progressed runtime statuses; park backlog with --no-start.
+        # Only transition children still in planner-controlled statuses.
         current_status = issue_obj.get("status")
-        if current_status not in PROGRESSED_ISSUE_STATUSES and current_status != pkg["status"]:
+        if current_status in VALID_SPEC_STATUSES and current_status != pkg["status"]:
             status_cmd = ["issue", "status", child_uuid, pkg["status"]]
             if pkg["status"] == "backlog":
                 status_cmd.append("--no-start")
@@ -1199,9 +1426,13 @@ def build_parser():
     )
     subparsers = parser.add_subparsers(dest="subcommand", required=True)
 
-    p_pre = subparsers.add_parser("preflight", parents=[common], help="Read issue, sibling runs, usage, metadata, and Git state")
+    p_pre = subparsers.add_parser("preflight", parents=[common], help="Read issue, children, sibling runs, usage, metadata, Git state, and optional callback triage")
     p_pre.add_argument("--issue", required=True, help="Issue UUID or identifier (e.g. MUL-42)")
     p_pre.add_argument("--repo", default=None, help="Local Git worktree/repository directory (default: CWD)")
+    p_pre.add_argument("--no-git", action="store_true", help="Skip local Git inspection for non-code/research issues")
+    p_pre.add_argument("--triage", action="store_true", help="Summarize unprocessed worker returns and recommended callback action without dumping full comment text")
+    p_pre.add_argument("--dispatch-comment", default=None, help="Override dispatch_comment_id metadata when triaging replies")
+    p_pre.add_argument("--expected-returns", type=int, default=None, help="Override expected_returns metadata count when triaging replies")
 
     p_get = subparsers.add_parser("state-get", parents=[common], help="Read issue metadata map or a single typed key")
     p_get.add_argument("--issue", required=True, help="Issue UUID or identifier")

@@ -1,7 +1,7 @@
 """Single registry for generated roles, skill bindings and squad membership."""
 
 SPECS = {
-    'lead': ('Lead', ['frame-problem', 'rsi-cycle', 'multica-collab'], 'Coordinates specialist work and human decisions'),
+    'lead': ('Lead', ['frame-problem', 'plan-work', 'rsi-cycle', 'multica-collab'], 'Coordinates specialist work and human decisions'),
     'scout': ('Scout', ['investigate-question', 'frame-problem', 'multica-collab'], 'Explores questions and evidence'),
     'paper-reviewer': ('Paper Reviewer', ['review-paper', 'extract-paper-pdf', 'investigate-question', 'multica-collab'], 'Reviews papers and literature'),
     'analyst': ('Analyst', ['analyze-data', 'run-experiment', 'frame-problem', 'ub-coding', 'rsi-cycle', 'multica-collab'], 'Owns analysis and measurement contracts'),
@@ -43,6 +43,6 @@ SQUADS = {
         'optional_members': ('analyst', 'systems-engineer', 'verifier', 'product-manager'),
     },
 }
-SKILLS = ('frame-problem', 'investigate-question', 'review-paper', 'extract-paper-pdf', 'analyze-data',
+SKILLS = ('frame-problem', 'plan-work', 'investigate-question', 'review-paper', 'extract-paper-pdf', 'analyze-data',
           'run-experiment', 'deliver-slice', 'explain-work', 'design-solution',
           'ub-coding', 'ub-review', 'ub-design', 'rsi-cycle', 'multica-collab')

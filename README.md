@@ -1,6 +1,6 @@
 # Multica Engineer Practices
 
-A reusable **Multica multi-agent workflow starter** with **nine agent roles, six squad presets, and fourteen skills** for research, data analysis, system design, software delivery, and Key-Node autonomous RSI iteration.
+A reusable **Multica multi-agent workflow starter** with **nine agent roles, six squad presets, and fifteen skills** for research, data analysis, system design, software delivery, and Key-Node autonomous RSI iteration.
 
 Give a clear task directly to a specialist, or use a squad when work needs coordination: **Lead chooses who works next, sends a focused brief, and evaluates what comes back.** Specialists contribute to a defined part of the task.
 
@@ -14,7 +14,7 @@ This repository provides reusable agent, skill, and squad configuration plus set
 | --- | --- |
 | What is it? | A Multica starter kit for coordinating AI agent work through individual specialists or reusable squads. |
 | What work does it cover? | Research and paper review, data analysis, engineering design, software delivery, and Key-Node RSI iteration. |
-| What is included? | Nine agent roles, six squad presets, fourteen skills (thirteen domain/method skills plus `multica-collab`), setup and project-ops tools, and worked examples. |
+| What is included? | Nine agent roles, six squad presets, fifteen skills (fourteen domain/method skills plus `multica-collab`), setup and project-ops tools, and worked examples. |
 | What do I need to run it? | An authenticated Multica CLI, a selected workspace, and a configured runtime. See [fresh-workspace setup](docs/new-workspace-pilot.md). |
 | How do I verify it? | Setup checks configuration; a live pilot is needed to verify actual agent routing and behavior. See [validation limits](VALIDATION.md). |
 
@@ -104,7 +104,7 @@ Official Multica references: [agent configuration](https://multica.ai/docs/agent
 
 Choose the requested outcome: a research answer, design proposal, bounded prototype, or accepted roadmap increment. A clear request carries its scope and authority. Substantial roadmap work follows the [working rules and human checkpoints](docs/workflow.md); a quick MVP uses the [compact brief](templates/quick-mvp.md). Implementation and review detail stay with the responsible task, and Lead returns the substantive result.
 
-Fourteen [skills](docs/skill-design.md)—thirteen domain/method skills plus `multica-collab`—support the roles with procedures, runtime collaboration helpers, and working resources (`rsi-cycle` adds Key-Node autonomous RSI iteration and verified direct branch landing; `multica-collab` adds `Multica 0.13.0+` staged child DAGs, issue metadata/usage/sibling telemetry, `multica doc` persistence, and managed-worktree Git safety). Tools must be available in the worker's runtime; see [PDF capabilities](docs/pdf-capabilities.md) and [validation limits](VALIDATION.md). Generic pilot cases are authored public examples. Their presence, or a successful import, does not establish that managed runs have passed them.
+Fifteen [skills](docs/skill-design.md)—fourteen domain/method skills plus `multica-collab`—support the roles with procedures, runtime collaboration helpers, and working resources (`rsi-cycle` adds Key-Node autonomous RSI iteration and verified direct branch landing; `multica-collab` adds `Multica 0.13.0+` staged child DAGs, issue metadata/usage/sibling telemetry, `multica doc` persistence, and managed-worktree Git safety). Tools must be available in the worker's runtime; see [PDF capabilities](docs/pdf-capabilities.md) and [validation limits](VALIDATION.md). Generic pilot cases are authored public examples. Their presence, or a successful import, does not establish that managed runs have passed them.
 
 Worked examples: [research to experiment](examples/research-to-mvp.md), [analytics to engineering](examples/analytics-to-engineering.md), and [existing code to reliable delivery](examples/code-to-reliable-delivery.md).
 
