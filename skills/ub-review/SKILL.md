@@ -5,7 +5,7 @@ description: Independently review software correctness and test effectiveness vi
 
 # Independent software and test review
 
-Original adaptation of [ub-mode](https://github.com/unclebob/ub-mode/blob/57a8bdd28e45ed41900ace0bafa2ff76dd9ed70f/SKILL.md).
+Original adaptation of [ub-mode](https://github.com/unclebob/ub-mode/blob/3da62bf3fcfd2034de41f30d920d2739e566171f/SKILL.md) (MIT).
 
 Inspect the exact accepted candidate, base-to-candidate diff, criteria, and affected contracts (never rely solely on working-tree `--changed` flags for committed candidates). Trace acceptance rules to observable assertions; examine failure paths, boundaries, state, resources, and concurrency; construct counterexamples and challenge vacuous tests that pass when behavior breaks. Reuse valid unchanged evidence and run missing material checks within budget.
 

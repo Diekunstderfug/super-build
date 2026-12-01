@@ -5,7 +5,7 @@ description: Apply scoped ub-mode-inspired coding discipline to authorized softw
 
 # Scoped software construction
 
-Original adaptation of [ub-mode](https://github.com/unclebob/ub-mode/blob/57a8bdd28e45ed41900ace0bafa2ff76dd9ed70f/SKILL.md) (not a claim of full upstream compliance).
+Original adaptation of [ub-mode](https://github.com/unclebob/ub-mode/blob/3da62bf3fcfd2034de41f30d920d2739e566171f/SKILL.md) (MIT; not a claim of full upstream compliance).
 
 Confirm accepted behavior, candidate, allowed paths, test command, quality profile, and budget. Make the smallest coherent change achieving the outcome: write an honest failing behavior test, observe meaningful failure, implement, and verify regressions (explain when automated tests are impractical; implementation-mirroring tests are not evidence).
 
@@ -18,4 +18,4 @@ Match profile depth using runtime `crapper`, `dryer`, `mutator`, and the repo qu
 
 Missing required checks are gaps, never `PASS`. Treat metrics with judgment—preserve justified exceptions, expose unsupported languages or uncovered paths, avoid repo-wide cleanup, and never treat re-activation of an exhausted budget as fresh budget.
 
-Return behavior, candidate, commands/results, review needs, and limits (keeping raw logs in child evidence). Delegated pushes of independently `PASS`-verified commits onto an explicitly authorized dev/milestone integration branch are permitted (never unverified work, never `--force`, and never `main`, `master`, or production/release branches without explicit release authority; unrelated cleanup/releases need explicit task authority).
+Return behavior, candidate (commit the candidate on the task branch before handing off to independent review so review targets a fixed SHA rather than a dirty tree), commands/results, review needs, and limits (keeping raw logs in child evidence). Delegated pushes of independently `PASS`-verified commits onto an explicitly authorized dev/milestone integration branch are permitted (never unverified work, never `--force`, and never `main`, `master`, or production/release branches without explicit release authority; unrelated cleanup/releases need explicit task authority).

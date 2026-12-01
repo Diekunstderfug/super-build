@@ -24,7 +24,7 @@ docling convert --from pdf --to md --to json \
 
 Reuse complete existing bundles matching SHA-256, Docling version, and material flags (hash/conversion != reading coverage). On conversion: verify exit code AND conversion status/page coverage (`--fail-on partial` rejects partial runs where supported; exit `0` alone is insufficient on older CLI versions), inspect actual output filenames, and keep full logs/JSON/Markdown/base64 out of chat (return only status, paths, and failure excerpt).
 
-- **Scanned / mixed PDFs & math**: Enable `--ocr` with an installed local OCR engine/language only where needed (verify OCR pages visually; never overwrite clean digital text). Use formula enrichment only for demonstrated math gaps, checking consequential symbols visually and logging flag deltas.
+- **Scanned / mixed PDFs & math**: Enable `--ocr` with an installed local OCR engine/language only where needed (verify OCR pages visually; never overwrite clean digital text). Use formula enrichment—or, on newer Docling (`2.155+`) with authorized local weights, an optional VLM preset (e.g., Granite Docling V2)—only for demonstrated math/layout gaps, checking consequential symbols visually and logging flag deltas.
 - **Visuals**: `--image-export-mode referenced` writes file refs (`placeholder` skips image files). If a needed visual is missing or cropped in exports, render the original PDF page/region with an available PDF renderer and inspect it directly.
 
 ## Navigate saved bundle
