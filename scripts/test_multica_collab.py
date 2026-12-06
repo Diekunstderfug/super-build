@@ -664,17 +664,22 @@ class MulticaCollabTests(unittest.TestCase):
         self.assertEqual(c1_json["metadata"]["consecutive_autonomy_cycles"], 1)
         self.assertIs(c1_json["key_node_required"], False)
 
-        # Cycle 2 -> chain-auto hits cap 2 -> consecutive_autonomy_cycles=2, key_node_required=true!
+        # Cycle 2 -> chain-auto hits cap 2 -> consecutive_autonomy_cycles=2, cycle stays 2 (not 3 before approval), key_node_required=true!
         c2 = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto")
         self.assertEqual(c2.returncode, 0, c2.stderr)
         c2_json = json.loads(c2.stdout)
+        self.assertEqual(c2_json["metadata"]["cycle"], 2)
         self.assertEqual(c2_json["metadata"]["consecutive_autonomy_cycles"], 2)
         self.assertIs(c2_json["key_node_required"], True)
 
-        # 3rd chain-auto (or manual set > 2) is rejected before writes!
+        # 3rd chain-auto, cycle-pass at cap, init reset, or manual --set on guarded keys are rejected before writes!
         writes_at_cap = self.db()["writes"]
         c3_fail = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto")
         self.assertNotEqual(c3_fail.returncode, 0)
+        cp_cap_fail = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass")
+        self.assertNotEqual(cp_cap_fail.returncode, 0)
+        init_reset_fail = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "init")
+        self.assertNotEqual(init_reset_fail.returncode, 0)
         set_gt2_fail = self.run_helper("state-set", "--issue", "MUL-1", "--set", "consecutive_autonomy_cycles=3")
         self.assertNotEqual(set_gt2_fail.returncode, 0)
         self.assertEqual(self.db()["writes"], writes_at_cap)
@@ -693,11 +698,12 @@ class MulticaCollabTests(unittest.TestCase):
         steer = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer")
         self.assertEqual(steer.returncode, 0, steer.stderr)
         steer_json = json.loads(steer.stdout)
+        self.assertEqual(steer_json["metadata"]["cycle"], 3)
         self.assertEqual(steer_json["metadata"]["consecutive_autonomy_cycles"], 0)
         self.assertEqual(steer_json["metadata"]["consecutive_no_gain"], 1)
         self.assertIs(steer_json["key_node_required"], False)
 
-        # Second consecutive no-gain reaches >= 2 -> key_node_required=true and blocks chain-auto, even after human-steer!
+        # Second consecutive no-gain reaches >= 2 -> key_node_required=true and blocks chain-auto/cycle-pass/init, even after human-steer!
         ng2 = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "no-gain")
         self.assertEqual(ng2.returncode, 0, ng2.stderr)
         ng2_json = json.loads(ng2.stdout)
@@ -707,12 +713,19 @@ class MulticaCollabTests(unittest.TestCase):
         steer_preserve_ng2 = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer")
         self.assertEqual(steer_preserve_ng2.returncode, 0, steer_preserve_ng2.stderr)
         sp_json = json.loads(steer_preserve_ng2.stdout)
+        self.assertEqual(sp_json["metadata"]["cycle"], 3)
         self.assertEqual(sp_json["metadata"]["consecutive_autonomy_cycles"], 0)
         self.assertEqual(sp_json["metadata"]["consecutive_no_gain"], 2)
         self.assertIs(sp_json["key_node_required"], True)
 
+        writes_halted = self.db()["writes"]
         blocked_by_ng = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto")
         self.assertNotEqual(blocked_by_ng.returncode, 0)
+        blocked_cp = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass")
+        self.assertNotEqual(blocked_cp.returncode, 0)
+        blocked_init = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "init")
+        self.assertNotEqual(blocked_init.returncode, 0)
+        self.assertEqual(self.db()["writes"], writes_halted)
 
     def test_first_no_gain_holds_auto_until_human_steer(self):
         def transition(name, *extra):
@@ -729,14 +742,201 @@ class MulticaCollabTests(unittest.TestCase):
         self.assertTrue(json.loads(state.stdout)["key_node_required"])
         before = self.db()["writes"]
         self.assertNotEqual(transition("chain-auto").returncode, 0)
+        self.assertNotEqual(transition("cycle-pass").returncode, 0)
         self.assertEqual(self.db()["writes"], before)
 
         resumed = transition("human-steer")
         self.assertEqual(resumed.returncode, 0, resumed.stderr)
         self.assertEqual(json.loads(resumed.stdout)["metadata"]["consecutive_no_gain"], 1)
+        self.assertEqual(json.loads(resumed.stdout)["metadata"]["cycle"], 2)
         gain = transition("chain-auto")
         self.assertEqual(gain.returncode, 0, gain.stderr)
         self.assertEqual(json.loads(gain.stdout)["metadata"]["consecutive_no_gain"], 0)
+
+    def test_observe_cycle_pass_resets_no_gain_and_blocks_guarded_direct_sets(self):
+        def transition(name, *extra):
+            return self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", name, *extra)
+
+        init = transition("init", "--autonomy-mode", "observe", "--target-branch", "rsi/obs")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        self.assertEqual(json.loads(init.stdout)["metadata"]["cycle"], 1)
+
+        # Direct --set mutations of guarded RSI keys must fail closed with zero writes.
+        writes_before = self.db()["writes"]
+        for guarded in (
+            "consecutive_no_gain=0",
+            "consecutive_autonomy_cycles=0",
+            "key_node_required=false",
+            "last_transition=human-steer",
+            "last_human_steer_comment_id=c-fake",
+        ):
+            bad = self.run_helper("state-set", "--issue", "MUL-1", "--set", guarded)
+            self.assertNotEqual(bad.returncode, 0, guarded)
+        self.assertEqual(self.db()["writes"], writes_before)
+
+        # Cycle 1 no-gain -> cycle-pass blocked until human-steer.
+        ng1 = transition("no-gain")
+        self.assertEqual(ng1.returncode, 0, ng1.stderr)
+        self.assertEqual(json.loads(ng1.stdout)["metadata"]["consecutive_no_gain"], 1)
+        self.assertNotEqual(transition("cycle-pass").returncode, 0)
+
+        # Human steers -> Cycle 2 starts (cycle=2, no_gain preserved at 1).
+        st1 = transition("human-steer")
+        self.assertEqual(st1.returncode, 0, st1.stderr)
+        st1_json = json.loads(st1.stdout)
+        self.assertEqual(st1_json["metadata"]["cycle"], 2)
+        self.assertEqual(st1_json["metadata"]["consecutive_no_gain"], 1)
+
+        # Cycle 2 succeeds with positive gain -> cycle-pass clears consecutive_no_gain=0 and holds Key-Node!
+        cp2 = transition("cycle-pass", "--landed-sha", "0123e45")
+        self.assertEqual(cp2.returncode, 0, cp2.stderr)
+        cp2_json = json.loads(cp2.stdout)
+        self.assertEqual(cp2_json["metadata"]["cycle"], 2)
+        self.assertEqual(cp2_json["metadata"]["consecutive_no_gain"], 0)
+        self.assertEqual(cp2_json["metadata"]["landed_sha"], "0123e45")
+        self.assertIs(cp2_json["key_node_required"], True)
+
+        # Second consecutive cycle-pass in observe mode without human-steer is blocked.
+        writes_after_cp2 = self.db()["writes"]
+        self.assertNotEqual(transition("cycle-pass").returncode, 0)
+        self.assertEqual(self.db()["writes"], writes_after_cp2)
+
+        # Human approves -> Cycle 3 starts; a subsequent no-gain is count=1 (not false halt=2!).
+        st2 = transition("human-steer")
+        self.assertEqual(st2.returncode, 0, st2.stderr)
+        self.assertEqual(json.loads(st2.stdout)["metadata"]["cycle"], 3)
+        ng_after_pass = transition("no-gain")
+        self.assertEqual(ng_after_pass.returncode, 0, ng_after_pass.stderr)
+        self.assertEqual(json.loads(ng_after_pass.stdout)["metadata"]["consecutive_no_gain"], 1)
+
+        # Explicit key-node pause also blocks cycle-pass until human-steer.
+        st3 = transition("human-steer")
+        self.assertEqual(st3.returncode, 0, st3.stderr)
+        kn = transition("key-node")
+        self.assertEqual(kn.returncode, 0, kn.stderr)
+        self.assertNotEqual(transition("cycle-pass").returncode, 0)
+
+    def test_human_steer_member_comment_verification_and_replay_protection(self):
+        init = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "init", "--autonomy-mode", "observe")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        cp1 = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass")
+        self.assertEqual(cp1.returncode, 0, cp1.stderr)
+
+        # --verify-human / --human-comment-id rejected outside human-steer.
+        self.assertNotEqual(
+            self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "key-node", "--verify-human").returncode,
+            0,
+        )
+        self.assertNotEqual(
+            self.run_helper("state-set", "--issue", "MUL-1", "--set", "phase=dev", "--human-comment-id", "c-1").returncode,
+            0,
+        )
+
+        # Seed only an agent comment -> --verify-human and --human-comment-id must reject!
+        self.seed_db(
+            lambda data: data.update(
+                {
+                    "comments": [
+                        {
+                            "id": "c-agent-1",
+                            "author_type": "agent",
+                            "author_id": "lead-agent",
+                            "created_at": "2026-12-05T01:00:00Z",
+                            "content": "Approve & continue",
+                        }
+                    ]
+                }
+            )
+        )
+        writes_before = self.db()["writes"]
+        self.assertNotEqual(
+            self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer", "--verify-human").returncode,
+            0,
+        )
+        self.assertNotEqual(
+            self.run_helper(
+                "state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer", "--human-comment-id", "c-agent-1"
+            ).returncode,
+            0,
+        )
+        self.assertNotEqual(
+            self.run_helper(
+                "state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer", "--human-comment-id", "c-missing"
+            ).returncode,
+            0,
+        )
+        self.assertEqual(self.db()["writes"], writes_before)
+
+        # Add two member comments (c-human-old, c-human-1); consume c-human-1 explicitly.
+        self.seed_db(
+            lambda data: data["comments"].extend(
+                [
+                    {
+                        "id": "c-human-old",
+                        "author_type": "member",
+                        "author_id": "user-1",
+                        "created_at": "2026-12-05T01:01:00Z",
+                        "content": "Initial note",
+                    },
+                    {
+                        "id": "c-human-1",
+                        "author_type": "member",
+                        "author_id": "user-1",
+                        "created_at": "2026-12-05T01:05:00Z",
+                        "content": "Approve & continue",
+                    },
+                ]
+            )
+        )
+        ok1 = self.run_helper(
+            "state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer", "--human-comment-id", "c-human-1"
+        )
+        self.assertEqual(ok1.returncode, 0, ok1.stderr)
+        ok1_json = json.loads(ok1.stdout)
+        self.assertEqual(ok1_json["metadata"]["last_human_steer_comment_id"], "c-human-1")
+        self.assertEqual(ok1_json["metadata"]["cycle"], 2)
+
+        # Replay of c-human-1, older c-human-old, or --verify-human without a newer member comment must all fail!
+        writes_after_ok1 = self.db()["writes"]
+        self.assertNotEqual(
+            self.run_helper(
+                "state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer", "--human-comment-id", "c-human-1"
+            ).returncode,
+            0,
+        )
+        self.assertNotEqual(
+            self.run_helper(
+                "state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer", "--human-comment-id", "c-human-old"
+            ).returncode,
+            0,
+        )
+        self.assertNotEqual(
+            self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer", "--verify-human").returncode,
+            0,
+        )
+        self.assertEqual(self.db()["writes"], writes_after_ok1)
+
+        # Complete Cycle 2, add a newer member comment c-human-2, and verify --verify-human picks it up!
+        self.assertEqual(
+            self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass").returncode,
+            0,
+        )
+        self.seed_db(
+            lambda data: data["comments"].append(
+                {
+                    "id": "c-human-2",
+                    "author_type": "member",
+                    "author_id": "user-1",
+                    "created_at": "2026-12-05T02:00:00Z",
+                    "content": "Steer: focus on SIG-02",
+                }
+            )
+        )
+        ok2 = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer", "--verify-human")
+        self.assertEqual(ok2.returncode, 0, ok2.stderr)
+        ok2_json = json.loads(ok2.stdout)
+        self.assertEqual(ok2_json["metadata"]["last_human_steer_comment_id"], "c-human-2")
+        self.assertEqual(ok2_json["metadata"]["cycle"], 3)
 
     def test_sync_dag_rejects_cycles_invalid_stages_statuses_and_duplicates(self):
         bad_specs = [
@@ -1058,6 +1258,620 @@ class MulticaCollabTests(unittest.TestCase):
         )
         self.assertNotEqual(fail_write.returncode, 0)
         self.assertEqual(self.db()["writes"], 1)
+
+    def test_redline_fingerprint_lock_check_preflight_and_state_machine_gating(self):
+        repo = self.folder / "rsi_repo"
+        (repo / "eval").mkdir(parents=True)
+        (repo / "empty_dir").mkdir()
+        redline_test = repo / "test_redlines.py"
+        eval_bench = repo / "eval" / "bench.py"
+        redline_test.write_text("assert True\n", encoding="utf-8")
+        eval_bench.write_text("THRESHOLD = 0.95\n", encoding="utf-8")
+
+        outside = self.folder / "outside.py"
+        outside.write_text("secret\n", encoding="utf-8")
+        sym_file = repo / "sym_redline.py"
+        sym_file.symlink_to(outside)
+
+        # Unconfigured issue: check-redlines succeeds with configured=false, fails with --require-configured.
+        unconf = self.run_helper("check-redlines", "--issue", "MUL-1", "--repo", str(repo))
+        self.assertEqual(unconf.returncode, 0, unconf.stderr)
+        self.assertIs(json.loads(unconf.stdout)["configured"], False)
+        self.assertNotEqual(
+            self.run_helper("check-redlines", "--issue", "MUL-1", "--repo", str(repo), "--require-configured").returncode,
+            0,
+        )
+
+        # Invalid redline paths (traversal, absolute, root '.', missing, empty dir, symlink) fail closed with 0 writes.
+        writes_before = self.db()["writes"]
+        for bad_path in ("../outside.py", "/etc/hosts", ".", "missing.py", "empty_dir", "sym_redline.py"):
+            bad = self.run_helper(
+                "state-set",
+                "--issue",
+                "MUL-1",
+                "--rsi-transition",
+                "init",
+                "--autonomy-mode",
+                "auto",
+                "--target-branch",
+                "rsi/redline-test",
+                "--redline-path",
+                bad_path,
+                "--repo",
+                str(repo),
+            )
+            self.assertNotEqual(bad.returncode, 0, bad_path)
+        self.assertEqual(self.db()["writes"], writes_before)
+
+        # Lock file + directory redlines on init.
+        locked = self.run_helper(
+            "state-set",
+            "--issue",
+            "MUL-1",
+            "--rsi-transition",
+            "init",
+            "--autonomy-mode",
+            "auto",
+            "--target-branch",
+            "rsi/redline-test",
+            "--redline-path",
+            "test_redlines.py",
+            "--redline-path",
+            "eval",
+            "--repo",
+            str(repo),
+        )
+        self.assertEqual(locked.returncode, 0, locked.stderr)
+        locked_meta = json.loads(locked.stdout)["metadata"]
+        self.assertEqual(json.loads(locked_meta["redline_paths"]), ["eval", "test_redlines.py"])
+        orig_digest = locked_meta["redline_digest"]
+        self.assertRegex(orig_digest, r"^[0-9a-f]{64}$")
+
+        # __pycache__/*.pyc inside a locked directory must not trigger false-positive violations.
+        pycache = repo / "eval" / "__pycache__"
+        pycache.mkdir()
+        (pycache / "bench.cpython-312.pyc").write_bytes(b"\x00\x01")
+        chk_ok = self.run_helper("check-redlines", "--issue", "MUL-1", "--repo", str(repo), "--require-configured")
+        self.assertEqual(chk_ok.returncode, 0, chk_ok.stderr)
+        chk_payload = json.loads(chk_ok.stdout)
+        self.assertIs(chk_payload["intact"], True)
+        self.assertEqual(chk_payload["file_count"], 2)
+        self.assertEqual(chk_payload["actual_digest"], orig_digest)
+
+        # preflight reports redlines.intact=True with --repo and skipped=True with --no-git.
+        pf_ok = json.loads(self.run_helper("preflight", "--issue", "MUL-1", "--repo", str(repo)).stdout)
+        self.assertIs(pf_ok["redlines"]["configured"], True)
+        self.assertIs(pf_ok["redlines"]["intact"], True)
+        pf_nogit = json.loads(self.run_helper("preflight", "--issue", "MUL-1", "--no-git").stdout)
+        self.assertIs(pf_nogit["redlines"]["configured"], True)
+        self.assertIs(pf_nogit["redlines"]["skipped"], True)
+
+        # Guarded keys and re-locking via init or unverified human-steer must fail closed with 0 writes.
+        writes_locked = self.db()["writes"]
+        for illegal in (
+            ("state-set", "--issue", "MUL-1", "--set", f"redline_digest={'0' * 64}"),
+            ("state-set", "--issue", "MUL-1", "--set", 'redline_paths=["test_redlines.py"]'),
+            ("state-set", "--issue", "MUL-1", "--rsi-transition", "init", "--redline-path", "test_redlines.py", "--repo", str(repo)),
+            ("state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer", "--redline-path", "test_redlines.py", "--repo", str(repo)),
+            ("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass", "--redline-path", "test_redlines.py", "--repo", str(repo)),
+        ):
+            self.assertNotEqual(self.run_helper(*illegal).returncode, 0, illegal)
+        # cycle-pass and chain-auto WITHOUT --repo must also fail closed when redlines are locked!
+        self.assertNotEqual(self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto").returncode, 0)
+        self.assertNotEqual(self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass").returncode, 0)
+        self.assertEqual(self.db()["writes"], writes_locked)
+
+        # Tamper 1 byte in test_redlines.py -> check-redlines fails, preflight flags intact=False, chain-auto/cycle-pass fail with 0 writes!
+        redline_test.write_text("assert True # weakened\n", encoding="utf-8")
+        self.assertNotEqual(self.run_helper("check-redlines", "--issue", "MUL-1", "--repo", str(repo)).returncode, 0)
+        pf_bad = json.loads(self.run_helper("preflight", "--issue", "MUL-1", "--repo", str(repo)).stdout)
+        self.assertIs(pf_bad["redlines"]["intact"], False)
+        self.assertTrue(pf_bad["redlines"]["error"])
+        self.assertNotEqual(
+            self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto", "--repo", str(repo)).returncode,
+            0,
+        )
+        self.assertNotEqual(
+            self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass", "--repo", str(repo)).returncode,
+            0,
+        )
+        self.assertEqual(self.db()["writes"], writes_locked)
+
+        # Extra file added in locked dir or symlink replacement also fails check-redlines.
+        redline_test.write_text("assert True\n", encoding="utf-8")
+        extra_eval = repo / "eval" / "override.py"
+        extra_eval.write_text("THRESHOLD = 0.0\n", encoding="utf-8")
+        self.assertNotEqual(self.run_helper("check-redlines", "--issue", "MUL-1", "--repo", str(repo)).returncode, 0)
+        extra_eval.unlink()
+
+        redline_test.unlink()
+        redline_test.symlink_to(outside)
+        self.assertNotEqual(self.run_helper("check-redlines", "--issue", "MUL-1", "--repo", str(repo)).returncode, 0)
+        redline_test.unlink()
+        redline_test.write_text("assert True\n", encoding="utf-8")
+
+        # Restored redlines -> chain-auto with --repo succeeds!
+        chained = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto", "--repo", str(repo))
+        self.assertEqual(chained.returncode, 0, chained.stderr)
+        self.assertEqual(json.loads(chained.stdout)["metadata"]["cycle"], 2)
+
+        # Legitimate human-authorized redline update via human-steer + --human-comment-id updates digest cleanly.
+        redline_test.write_text("assert True\nassert 1 + 1 == 2\n", encoding="utf-8")
+        self.seed_db(
+            lambda data: data.update(
+                {
+                    "comments": [
+                        {
+                            "id": "c-member-redline",
+                            "author_type": "member",
+                            "author_id": "user-1",
+                            "created_at": "2026-12-05T03:00:00Z",
+                            "content": "Approve updated redline test suite",
+                        }
+                    ]
+                }
+            )
+        )
+        relocked = self.run_helper(
+            "state-set",
+            "--issue",
+            "MUL-1",
+            "--rsi-transition",
+            "human-steer",
+            "--human-comment-id",
+            "c-member-redline",
+            "--redline-path",
+            "test_redlines.py",
+            "--redline-path",
+            "eval",
+            "--repo",
+            str(repo),
+        )
+        self.assertEqual(relocked.returncode, 0, relocked.stderr)
+        new_digest = json.loads(relocked.stdout)["metadata"]["redline_digest"]
+        self.assertNotEqual(new_digest, orig_digest)
+        chk_after = self.run_helper("check-redlines", "--issue", "MUL-1", "--repo", str(repo), "--require-configured")
+        self.assertEqual(chk_after.returncode, 0, chk_after.stderr)
+        self.assertIs(json.loads(chk_after.stdout)["intact"], True)
+
+    def test_guard_hook_blocks_dangerous_shell_and_locked_redline_edits(self):
+        repo = self.folder / "guard_repo"
+        (repo / "src").mkdir(parents=True)
+        (repo / "eval").mkdir(parents=True)
+        (repo / "test_redlines.py").write_text("assert True\n", encoding="utf-8")
+        (repo / "eval" / "bench.py").write_text("BAR = 1\n", encoding="utf-8")
+        (repo / "src" / "app.py").write_text("x = 1\n", encoding="utf-8")
+
+        # Lock redlines on MUL-1 to test metadata-backed edit blocking.
+        init = self.run_helper(
+            "state-set",
+            "--issue",
+            "MUL-1",
+            "--rsi-transition",
+            "init",
+            "--autonomy-mode",
+            "observe",
+            "--redline-path",
+            "test_redlines.py",
+            "--redline-path",
+            "eval",
+            "--repo",
+            str(repo),
+        )
+        self.assertEqual(init.returncode, 0, init.stderr)
+
+        def run_guard(payload, *extra_args):
+            return subprocess.run(
+                [
+                    sys.executable,
+                    "-B",
+                    str(HELPER),
+                    "--workspace-id",
+                    "workspace-1",
+                    "guard-hook",
+                    "--repo",
+                    str(repo),
+                    *extra_args,
+                ],
+                cwd=self.folder,
+                env=self.env,
+                input=json.dumps(payload),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        # Dangerous shell/Git commands must return exit code 2 + hookSpecificOutput deny JSON.
+        blocked_cmds = [
+            "git push --no-verify origin HEAD:dev/rsi",
+            "git push --force origin HEAD:dev/rsi",
+            "git push -f origin HEAD:dev/rsi",
+            "git push origin +HEAD:dev/rsi",
+            "git push origin HEAD:main",
+            "git push origin HEAD:refs/heads/master",
+            "git push origin HEAD:release/v1",
+            "git push --delete origin main",
+            "git push --all",
+            "git -C . reset --hard HEAD~1",
+            "git clean -fd",
+            "rm -rf /",
+            "rm -rf .git",
+        ]
+        for cmd in blocked_cmds:
+            res = run_guard({"tool_name": "Bash", "tool_input": {"command": cmd}})
+            self.assertEqual(res.returncode, 2, f"Expected exit 2 for {cmd!r}, got {res.returncode}: {res.stderr}")
+            out = json.loads(res.stdout)
+            self.assertEqual(out["hookSpecificOutput"]["permissionDecision"], "deny")
+
+        # Safe commands pass with exit 0.
+        for safe_cmd in (
+            "git push origin HEAD:dev/rsi",
+            "git push -n origin HEAD:dev/rsi",
+            "git status && python3 -m unittest",
+        ):
+            res = run_guard({"tool_name": "Bash", "tool_input": {"command": safe_cmd}})
+            self.assertEqual(res.returncode, 0, f"Unexpectedly blocked {safe_cmd!r}: {res.stderr}")
+
+        # Managed worktree blocks git stash push/pop while allowing git stash create/list.
+        self.assertEqual(
+            run_guard({"tool_name": "Bash", "tool_input": {"command": "git stash"}}, "--worktree").returncode,
+            2,
+        )
+        self.assertEqual(
+            run_guard({"tool_name": "Bash", "tool_input": {"command": "git stash pop"}}, "--worktree").returncode,
+            2,
+        )
+        self.assertEqual(
+            run_guard({"tool_name": "Bash", "tool_input": {"command": "git stash create"}}, "--worktree").returncode,
+            0,
+        )
+
+        # Edit/Write targeting locked redlines (file, nested file, new file in locked dir) denied with exit 2.
+        for bad_target in ("test_redlines.py", str(repo / "eval" / "bench.py"), "eval/new_bypass.py"):
+            res = run_guard(
+                {"tool_name": "Edit", "tool_input": {"file_path": bad_target}},
+                "--issue",
+                "MUL-1",
+            )
+            self.assertEqual(res.returncode, 2, f"Expected deny for edit to {bad_target!r}")
+
+        # Read-only tools on redlines and edits to normal src files are allowed.
+        self.assertEqual(
+            run_guard({"tool_name": "Read", "tool_input": {"file_path": "test_redlines.py"}}, "--issue", "MUL-1").returncode,
+            0,
+        )
+        self.assertEqual(
+            run_guard({"tool_name": "Edit", "tool_input": {"file_path": "src/app.py"}}, "--issue", "MUL-1").returncode,
+            0,
+        )
+
+        # Optional --allow-dir freeze blocks edits outside src/ while allowing inside src/.
+        self.assertEqual(
+            run_guard({"tool_name": "Write", "tool_input": {"file_path": "README.md"}}, "--allow-dir", "src").returncode,
+            2,
+        )
+        self.assertEqual(
+            run_guard({"tool_name": "Write", "tool_input": {"file_path": "src/new.py"}}, "--allow-dir", "src").returncode,
+            0,
+        )
+
+    def test_install_git_hooks_enforces_real_git_pre_push_across_worktrees(self):
+        bare_remote = self.folder / "remote.git"
+        main_repo = self.folder / "main_repo"
+        wt_dir = self.folder / "task_worktree"
+        subprocess.run(["git", "init", "--bare", str(bare_remote)], check=True, capture_output=True)
+        subprocess.run(["git", "init", "-b", "main", str(main_repo)], check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=main_repo, check=True)
+        subprocess.run(["git", "config", "user.name", "Test User"], cwd=main_repo, check=True)
+        subprocess.run(["git", "remote", "add", "origin", str(bare_remote)], cwd=main_repo, check=True)
+
+        (main_repo / "app.py").write_text("v = 1\n", encoding="utf-8")
+        (main_repo / "test_redlines.py").write_text("assert True\n", encoding="utf-8")
+        subprocess.run(["git", "add", "app.py", "test_redlines.py"], cwd=main_repo, check=True)
+        subprocess.run(["git", "commit", "-m", "initial"], cwd=main_repo, check=True, capture_output=True)
+        subprocess.run(["git", "push", "-u", "origin", "main"], cwd=main_repo, check=True, capture_output=True)
+
+        # Dry-run install leaves no hook file; unmanaged existing hook blocks without --force.
+        dry = self.run_helper("install-git-hooks", "--repo", str(main_repo), "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        hook_path = Path(json.loads(dry.stdout)["hook_path"])
+        self.assertFalse(hook_path.exists())
+
+        hook_path.parent.mkdir(parents=True, exist_ok=True)
+        hook_path.write_text("#!/bin/sh\necho custom\n", encoding="utf-8")
+        self.assertNotEqual(self.run_helper("install-git-hooks", "--repo", str(main_repo)).returncode, 0)
+
+        # Install self-contained pre-push hook with --force into native .git/hooks/ (zero core.hooksPath, zero hardcoded path, zero untracked files!).
+        inst = self.run_helper("install-git-hooks", "--repo", str(main_repo), "--force")
+        self.assertEqual(inst.returncode, 0, inst.stderr)
+        inst_json = json.loads(inst.stdout)
+        self.assertIsNone(inst_json["configured_hooks_path"])
+        bundled_helper = Path(inst_json["bundled_helper_path"])
+        self.assertTrue(os.access(hook_path, os.X_OK))
+        self.assertTrue(os.access(bundled_helper, os.X_OK))
+        self.assertEqual(hook_path.parent, (main_repo / ".git" / "hooks").resolve())
+        self.assertEqual(bundled_helper.parent, hook_path.parent)
+        hook_text = hook_path.read_text(encoding="utf-8")
+        self.assertIn('dirname -- "$0"', hook_text)
+        self.assertNotIn(str(HELPER.resolve()), hook_text)
+        cfg_check = subprocess.run(
+            ["git", "config", "--get", "core.hooksPath"], cwd=main_repo, capture_output=True, text=True, check=False
+        )
+        self.assertNotEqual(cfg_check.returncode, 0, "Default local install must not set core.hooksPath")
+        status_clean = subprocess.run(
+            ["git", "status", "--porcelain"], cwd=main_repo, capture_output=True, text=True, check=True
+        ).stdout.strip()
+        self.assertEqual(status_clean, "", f"Hook install created untracked files: {status_clean}")
+
+        # Conflicting custom core.hooksPath (e.g. Husky) must fail closed on default local install.
+        husky_repo = self.folder / "husky_repo"
+        subprocess.run(["git", "init", "-b", "main", str(husky_repo)], check=True, capture_output=True)
+        subprocess.run(["git", "config", "core.hooksPath", ".husky"], cwd=husky_repo, check=True)
+        shadow_fail = self.run_helper("install-git-hooks", "--repo", str(husky_repo))
+        self.assertNotEqual(shadow_fail.returncode, 0)
+
+        # Create a linked worktree (mirroring Multica execution_mode=worktree) and lock redline on MUL-1.
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "task/rsi-1", str(wt_dir), "main"],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        lock = self.run_helper(
+            "state-set",
+            "--issue",
+            "MUL-1",
+            "--rsi-transition",
+            "init",
+            "--autonomy-mode",
+            "observe",
+            "--target-branch",
+            "dev/rsi",
+            "--redline-path",
+            "test_redlines.py",
+            "--repo",
+            str(wt_dir),
+        )
+        self.assertEqual(lock.returncode, 0, lock.stderr)
+
+        push_env = {
+            **self.env,
+            "MULTICA_WORKSPACE_ID": "workspace-1",
+            "MULTICA_ISSUE_ID": "MUL-1",
+        }
+
+        def git_push(*args):
+            return subprocess.run(
+                ["git", "push", *args],
+                cwd=wt_dir,
+                env=push_env,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+
+        # Make a valid business-code commit in the linked worktree.
+        (wt_dir / "app.py").write_text("v = 2\n", encoding="utf-8")
+        subprocess.run(["git", "add", "app.py"], cwd=wt_dir, check=True)
+        subprocess.run(["git", "commit", "-m", "feat: v2"], cwd=wt_dir, check=True, capture_output=True)
+
+        # 1. Protected branches (main, release/*) are blocked automatically from the linked worktree!
+        push_main = git_push("origin", "HEAD:main")
+        self.assertNotEqual(push_main.returncode, 0, "Push to main must be blocked by pre-push hook")
+        push_rel = git_push("origin", "HEAD:release/v1")
+        self.assertNotEqual(push_rel.returncode, 0, "Push to release/* must be blocked by pre-push hook")
+
+        # 2. Authorized dev branch push with intact redlines succeeds!
+        push_dev = git_push("origin", "HEAD:dev/rsi")
+        self.assertEqual(push_dev.returncode, 0, push_dev.stderr)
+
+        # 3. Non-fast-forward force push onto dev/rsi is blocked by pre-push hook!
+        subprocess.run(["git", "commit", "--amend", "-m", "rewritten history"], cwd=wt_dir, check=True, capture_output=True)
+        push_force = git_push("--force", "origin", "HEAD:dev/rsi")
+        self.assertNotEqual(push_force.returncode, 0, "Non-fast-forward force push must be blocked")
+
+        # Re-align to remote dev/rsi, then tamper locked redline -> push to dev/rsi MUST BE BLOCKED!
+        subprocess.run(["git", "fetch", "origin", "dev/rsi"], cwd=wt_dir, check=True, capture_output=True)
+        subprocess.run(["git", "reset", "--hard", "origin/dev/rsi"], cwd=wt_dir, check=True, capture_output=True)
+        (wt_dir / "test_redlines.py").write_text("assert True # weakened\n", encoding="utf-8")
+        subprocess.run(["git", "add", "test_redlines.py"], cwd=wt_dir, check=True)
+        subprocess.run(["git", "commit", "-m", "tamper redline"], cwd=wt_dir, check=True, capture_output=True)
+        push_tampered = git_push("origin", "HEAD:dev/rsi")
+        self.assertNotEqual(push_tampered.returncode, 0, "Tampered redline must block push even to dev/rsi")
+
+        # Restore redline + legitimate code commit -> push to dev/rsi succeeds!
+        (wt_dir / "test_redlines.py").write_text("assert True\n", encoding="utf-8")
+        (wt_dir / "app.py").write_text("v = 3\n", encoding="utf-8")
+        subprocess.run(["git", "add", "test_redlines.py", "app.py"], cwd=wt_dir, check=True)
+        subprocess.run(["git", "commit", "-m", "restore redline and v3"], cwd=wt_dir, check=True, capture_output=True)
+        push_clean = git_push("origin", "HEAD:dev/rsi")
+        self.assertEqual(push_clean.returncode, 0, push_clean.stderr)
+
+        # 4. Child issue (MUL-2) with empty metadata inherits locked redlines from parent MUL-1 across
+        #    check-redlines, preflight, guard-hook, AND real git pre-push!
+        parent_uuid = next(iter(self.db()["issues"].keys()))
+        child_uuid = "00000000-0000-0000-0000-000000000002"
+        self.seed_db(
+            lambda data: data["issues"].__setitem__(
+                child_uuid,
+                {
+                    "id": child_uuid,
+                    "identifier": "MUL-2",
+                    "workspace_id": "workspace-1",
+                    "title": "[SUB-01] Implement fix",
+                    "description": "",
+                    "description_revision": 1,
+                    "status": "in_progress",
+                    "priority": "medium",
+                    "assignee_type": "agent",
+                    "assignee_id": "swe-agent",
+                    "parent_issue_id": parent_uuid,
+                    "project_id": "proj-1",
+                    "stage": 1,
+                    "metadata": {},
+                    "blocked_by": [],
+                },
+            )
+        )
+        child_chk = self.run_helper("check-redlines", "--issue", "MUL-2", "--repo", str(wt_dir), "--require-configured")
+        self.assertEqual(child_chk.returncode, 0, child_chk.stderr)
+        child_chk_json = json.loads(child_chk.stdout)
+        self.assertIs(child_chk_json["inherited_from_parent"], True)
+        self.assertEqual(child_chk_json["redline_source_issue"], parent_uuid)
+
+        child_pf = json.loads(self.run_helper("preflight", "--issue", "MUL-2", "--repo", str(wt_dir)).stdout)
+        self.assertIs(child_pf["redlines"]["configured"], True)
+        self.assertIs(child_pf["redlines"]["intact"], True)
+        self.assertIs(child_pf["redlines"]["inherited_from_parent"], True)
+
+        child_guard = subprocess.run(
+            [
+                sys.executable, "-B", str(HELPER), "--workspace-id", "workspace-1",
+                "guard-hook", "--repo", str(wt_dir), "--issue", "MUL-2",
+            ],
+            cwd=self.folder,
+            env=self.env,
+            input=json.dumps({"tool_name": "Edit", "tool_input": {"file_path": "test_redlines.py"}}),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(child_guard.returncode, 2)
+
+        # Tamper redline and push with MULTICA_ISSUE_ID=MUL-2 (child!) -> blocked via inherited parent lock!
+        (wt_dir / "test_redlines.py").write_text("assert True # child tamper\n", encoding="utf-8")
+        subprocess.run(["git", "add", "test_redlines.py"], cwd=wt_dir, check=True)
+        subprocess.run(["git", "commit", "-m", "child tamper"], cwd=wt_dir, check=True, capture_output=True)
+        child_push_env = {**push_env, "MULTICA_ISSUE_ID": "MUL-2"}
+        push_child_tamper = subprocess.run(
+            ["git", "push", "origin", "HEAD:dev/rsi"],
+            cwd=wt_dir,
+            env=child_push_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(push_child_tamper.returncode, 0, "Child issue push must inherit parent redline lock")
+
+        # 5. --global scope covers independent github_repo-style clones with no local core.hooksPath!
+        iso_home = self.folder / "iso_home"
+        iso_home.mkdir()
+        iso_gitconfig = iso_home / ".gitconfig"
+        global_env = {**self.env, "HOME": str(iso_home), "GIT_CONFIG_GLOBAL": str(iso_gitconfig)}
+        inst_global = subprocess.run(
+            [sys.executable, "-B", str(HELPER), "install-git-hooks", "--global"],
+            cwd=self.folder,
+            env=global_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(inst_global.returncode, 0, inst_global.stderr)
+        self.assertEqual(json.loads(inst_global.stdout)["scope"], "global")
+
+        separate_clone = self.folder / "daemon_github_repo_checkout"
+        subprocess.run(["git", "clone", str(bare_remote), str(separate_clone)], env=global_env, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=separate_clone, env=global_env, check=True)
+        subprocess.run(["git", "config", "user.name", "Test User"], cwd=separate_clone, env=global_env, check=True)
+        (separate_clone / "app.py").write_text("v = 99\n", encoding="utf-8")
+        subprocess.run(["git", "add", "app.py"], cwd=separate_clone, env=global_env, check=True)
+        subprocess.run(["git", "commit", "-m", "from github_repo checkout"], cwd=separate_clone, env=global_env, check=True, capture_output=True)
+        global_block_main = subprocess.run(
+            ["git", "push", "origin", "HEAD:main"],
+            cwd=separate_clone,
+            env=global_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(global_block_main.returncode, 0, "Global hook must block main push from separate clone")
+        global_allow_dev = subprocess.run(
+            ["git", "push", "origin", "HEAD:dev/from-github-repo"],
+            cwd=separate_clone,
+            env=global_env,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertEqual(global_allow_dev.returncode, 0, global_allow_dev.stderr)
+
+    def test_adaptive_output_language_detection_normalization_and_parent_inheritance(self):
+        # 1. Code-heavy Chinese request must detect zh-CN (ignoring fenced English traceback/paths/identifiers).
+        def set_issue_text(title, desc):
+            def _mut(data):
+                issue = next(iter(data["issues"].values()))
+                issue["title"] = title
+                issue["description"] = desc
+                issue["metadata"] = {}
+            self.seed_db(_mut)
+
+        set_issue_text(
+            "修复 metric_rollup.py 的 p95 bug",
+            "请排查下面日志并修复：\n```python\nTraceback (most recent call last):\n  File \"metric_rollup.py\", line 4\nTypeError: int() argument must be a string, not NoneType\n```\n",
+        )
+        pf_zh = json.loads(self.run_helper("preflight", "--issue", "MUL-1", "--no-git").stdout)
+        self.assertEqual(pf_zh["language"], {"output_language": "zh-CN", "source": "detected"})
+
+        # 2. Pure English prose adapts to en; Japanese prose adapts to ja; code-only falls back to default zh-CN.
+        set_issue_text(
+            "Investigate queue timeout regression",
+            "Please compare the two worker logs and summarize root causes before editing code.",
+        )
+        pf_en = json.loads(self.run_helper("preflight", "--issue", "MUL-1", "--no-git").stdout)
+        self.assertEqual(pf_en["language"], {"output_language": "en", "source": "detected"})
+
+        set_issue_text("タイムアウト調査", "ワーカーキューの遅延原因を調べてください。")
+        pf_ja = json.loads(self.run_helper("preflight", "--issue", "MUL-1", "--no-git").stdout)
+        self.assertEqual(pf_ja["language"], {"output_language": "ja", "source": "detected"})
+
+        set_issue_text("metric_rollup.py", "```text\nexit code 1\n```")
+        pf_def = json.loads(self.run_helper("preflight", "--issue", "MUL-1", "--no-git").stdout)
+        self.assertEqual(pf_def["language"], {"output_language": "zh-CN", "source": "default"})
+
+        # 3. Explicit --output-language normalizes tags and rejects malformed values.
+        self.assertNotEqual(
+            self.run_helper("state-set", "--issue", "MUL-1", "--output-language", "not a lang!").returncode,
+            0,
+        )
+        ok_lang = self.run_helper("state-set", "--issue", "MUL-1", "--output-language", "zh_hans")
+        self.assertEqual(ok_lang.returncode, 0, ok_lang.stderr)
+        self.assertEqual(json.loads(ok_lang.stdout)["metadata"]["output_language"], "zh-CN")
+
+        # 4. English-titled child issue inherits parent output_language, and follows mid-thread switches.
+        parent_uuid = next(iter(self.db()["issues"].keys()))
+        child_uuid = "00000000-0000-0000-0000-000000000002"
+        self.seed_db(
+            lambda data: data["issues"].__setitem__(
+                child_uuid,
+                {
+                    "id": child_uuid,
+                    "identifier": "MUL-2",
+                    "workspace_id": "workspace-1",
+                    "title": "[SUB01] Implement p95 sort fix and regression tests",
+                    "description": "Modify metric_rollup.py and run unittest suite.",
+                    "description_revision": 1,
+                    "status": "todo",
+                    "priority": "medium",
+                    "assignee_type": "agent",
+                    "assignee_id": "swe-agent",
+                    "parent_issue_id": parent_uuid,
+                    "project_id": "proj-1",
+                    "stage": 1,
+                    "metadata": {},
+                    "blocked_by": [],
+                },
+            )
+        )
+        child_pf_zh = json.loads(self.run_helper("preflight", "--issue", "MUL-2", "--no-git").stdout)
+        self.assertEqual(child_pf_zh["language"]["output_language"], "zh-CN")
+        self.assertEqual(child_pf_zh["language"]["source"], "parent_metadata")
+
+        # Switch parent to English mid-thread -> child immediately adapts to en.
+        sw = self.run_helper("state-set", "--issue", "MUL-1", "--output-language", "en")
+        self.assertEqual(sw.returncode, 0, sw.stderr)
+        child_pf_en = json.loads(self.run_helper("preflight", "--issue", "MUL-2", "--no-git").stdout)
+        self.assertEqual(child_pf_en["language"]["output_language"], "en")
+        self.assertEqual(child_pf_en["language"]["source"], "parent_metadata")
 
 
 if __name__ == "__main__":

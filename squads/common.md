@@ -84,7 +84,7 @@ Label every requested output `planned`, `drafted`, `inspected`, `executed`, `ind
 Resolve members, routes, and missing inputs before dispatch rather than making workers guess. Since Multica workers read the full issue and comments, keep delegation comments to **2–4 concise bullets** (delta context, Mandate/criteria absent from the issue, exact candidate SHA/target branch, budget/stop rule, return route; inline missing canonical ID defs or inaccessible files only when absent from the thread). Guarantee clarity on five items:
 1. Question/outcome, mode, scope, human approval source/version, and next checkpoint or planning stop boundary.
 2. Exact candidate/code/data/config versions, owner, and writable paths.
-3. Output/depth, phase/gate or review scope, chat-evidence rules, and actual execution obligations (plans != requested runs).
+3. Output/depth, `output_language` (write child titles/briefs and user-facing headings in the active language so cross-runtime workers do not drift to English while keeping code/commands/IDs/`PASS`/`BLOCKER:` verbatim), phase/gate or review scope, chat-evidence rules, and actual execution obligations (plans != requested runs).
 4. Resource/stop bound (no repair counter on initial builds; repairs state defect, prior attempts, count, closure checks, remaining approach limit).
 5. One supported return thread (child for child work; on comment-triggered `@Agent` runs, reply via `multica issue comment add <issue-id> --parent <trigger-comment-id>` without routing mention—omitting `--parent` is rejected; multi-part reviews label intermediate parts incomplete and the final part explicitly; no worker-to-worker dispatch chain).
 

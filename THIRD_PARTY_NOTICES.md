@@ -84,3 +84,29 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 The optional host bootstrap fetches Crapper, Dryer and Mutator at the exact revisions in `toolkits.lock.json`. Their source checkouts retain their own Zero-Clause BSD license files under the installed environment's `sources` directory. Python dependencies retain their individual distribution licenses; they are installed from the pinned requirements, not copied into this repository's source. UML Viewer is referenced as an optional future integration and is not installed.
+
+## gstack — Garry Tan
+
+The headless `PreToolUse` guardrail pattern (`multica_collab.py guard-hook`, combining destructive shell/Git command interception with edit-path boundary locks and `hookSpecificOutput.permissionDecision`) is adapted in original Python from concepts in [garrytan/gstack](https://github.com/garrytan/gstack) ([MIT license](https://github.com/garrytan/gstack/blob/main/LICENSE), checked 2026-12-06; specifically the `/careful` and `/freeze` guardrail patterns, converted from interactive `"ask"` / single-directory allowlist to headless `"deny"` + locked-redline denylist for Multica daemon runs). No source code or runtime dependencies (such as Bun) from `gstack` are copied into this repository.
+
+MIT License
+
+Copyright (c) Garry Tan / gstack contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

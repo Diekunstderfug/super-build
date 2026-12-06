@@ -2,17 +2,22 @@
 """Deterministic Multica 0.13.0+ collaboration helper for agent runs.
 
 Provides:
-- preflight: issue + sibling overlap + token usage + metadata + worktree Git summary
-- state-get / state-set: explicit-type issue metadata KV + RSI guardrail state machine
+- preflight: issue + sibling overlap + token usage + metadata + worktree Git + redline summary
+- state-get / state-set: explicit-type issue metadata KV + RSI guardrail state machine + redline locking
+- check-redlines: deterministic SHA-256 verification of locked Mandate redline paths
+- guard-hook: PreToolUse safety guardrail (headless deny + exit 2) for dangerous shell/Git ops & locked redlines
+- pre-push-check / install-git-hooks: runtime-agnostic Git pre-push guardrail across all worktrees
 - sync-dag: offline validation + idempotent staged/DAG child synchronization
 """
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import re
+import shlex
 import subprocess
 import sys
 import time
@@ -27,7 +32,7 @@ UUID_RE = re.compile(
 STRICT_NUMBER_RE = re.compile(r"^-?(?:0|[1-9]\d*)(?:\.\d+)?$")
 
 AUTONOMY_MODES = ("off", "observe", "auto")
-RSI_TRANSITIONS = ("init", "chain-auto", "key-node", "human-steer", "no-gain")
+RSI_TRANSITIONS = ("init", "cycle-pass", "chain-auto", "key-node", "human-steer", "no-gain")
 VALID_PRIORITIES = {"urgent", "high", "medium", "low", "none"}
 VALID_SPEC_STATUSES = {"backlog", "todo"}
 DAG_PACKAGE_FIELDS = {
@@ -49,6 +54,10 @@ STRING_METADATA_KEYS = {
     "dispatch_comment_id",
     "last_processed_comment_id",
     "last_verdict_comment_id",
+    "last_human_steer_comment_id",
+    "redline_paths",
+    "redline_digest",
+    "output_language",
 }
 STRING_KEY_SUFFIXES = ("_sha", "_id", "_branch", "_mode", "_ref", "_path", "_url")
 INT_METADATA_KEYS = {
@@ -59,6 +68,16 @@ INT_METADATA_KEYS = {
     "expected_returns",
 }
 BOOL_METADATA_KEYS = {"key_node_required"}
+RSI_GUARDED_KEYS = {
+    "consecutive_autonomy_cycles",
+    "consecutive_no_gain",
+    "key_node_required",
+    "last_transition",
+    "last_human_steer_comment_id",
+    "redline_paths",
+    "redline_digest",
+    "output_language",
+}
 RSI_STATE_KEYS = {
     "autonomy_mode",
     "target_branch",
@@ -88,6 +107,100 @@ EMPTY_BLOCKER_VALUES = {"", "none", "n/a", "na", "nil", "null", "无", "无。",
 
 class CollabError(Exception):
     """Deterministic validation or CLI execution failure."""
+
+
+class GuardDeniedError(Exception):
+    """Hard PreToolUse guardrail denial (exits with code 2)."""
+
+
+OUTPUT_LANGUAGE_RE = re.compile(r"^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8})*$")
+FENCED_CODE_RE = re.compile(r"```[\s\S]*?```")
+INLINE_CODE_RE = re.compile(r"`[^`\n]*`")
+URL_RE = re.compile(r"https?://\S+", re.IGNORECASE)
+PATH_OR_EXT_RE = re.compile(
+    r"(?:(?:[A-Za-z0-9_.-]+/)+[A-Za-z0-9_.:-]+|\b[A-Za-z0-9_-]+\.(?:py|js|ts|tsx|go|rs|java|md|json|jsonl|toml|yml|yaml|sh|csv|log|txt|sql)\b)"
+)
+IDENT_OR_HEX_RE = re.compile(r"(?:\b[a-z]+_[a-z0-9_]+\b|\b[A-Z]{2,}-\d+\b|\b[0-9a-f]{7,40}\b)")
+
+
+def normalize_output_language(raw_lang):
+    if not isinstance(raw_lang, str) or not raw_lang.strip():
+        raise CollabError(f"Invalid output_language: {raw_lang!r}")
+    cleaned = raw_lang.strip().replace("_", "-")
+    if not OUTPUT_LANGUAGE_RE.fullmatch(cleaned):
+        raise CollabError(f"Invalid output_language tag (expected BCP-47 like 'zh-CN' or 'en'): {raw_lang!r}")
+    parts = cleaned.split("-")
+    primary = parts[0].lower()
+    if primary == "zh" and len(parts) == 1:
+        return "zh-CN"
+    if primary == "zh" and len(parts) >= 2:
+        sub = parts[1].lower()
+        if sub in ("cn", "hans", "sg"):
+            return "zh-CN"
+        if sub in ("tw", "hant", "hk", "mo"):
+            return "zh-TW"
+    norm_parts = [primary] + [p.upper() if len(p) == 2 else p.capitalize() for p in parts[1:]]
+    return "-".join(norm_parts)
+
+
+def detect_prose_language(text):
+    """Detect natural prose language after stripping code blocks, inline code, URLs, paths, and identifiers."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    stripped = FENCED_CODE_RE.sub(" ", text)
+    stripped = INLINE_CODE_RE.sub(" ", stripped)
+    stripped = URL_RE.sub(" ", stripped)
+    stripped = PATH_OR_EXT_RE.sub(" ", stripped)
+    stripped = IDENT_OR_HEX_RE.sub(" ", stripped)
+
+    kana_count = sum(1 for ch in stripped if "\u3040" <= ch <= "\u30ff")
+    if kana_count >= 2:
+        return "ja"
+    hangul_count = sum(1 for ch in stripped if "\uac00" <= ch <= "\ud7af")
+    if hangul_count >= 2:
+        return "ko"
+    cjk_count = sum(1 for ch in stripped if "\u4e00" <= ch <= "\u9fff")
+    if cjk_count >= 2:
+        return "zh-CN"
+    latin_words = re.findall(r"\b[A-Za-z]{2,}\b", stripped)
+    if len(latin_words) >= 3:
+        return "en"
+    return None
+
+
+def resolve_output_language(client, issue_obj, meta_raw, parent_meta=None):
+    own_raw = meta_raw.get("output_language")
+    if isinstance(own_raw, str) and own_raw.strip():
+        try:
+            return {"output_language": normalize_output_language(own_raw), "source": "metadata"}
+        except CollabError:
+            pass
+
+    parent_id = issue_obj.get("parent_issue_id")
+    if isinstance(parent_id, str) and parent_id.strip() and parent_id.strip() != issue_obj.get("id"):
+        p_meta = parent_meta
+        if p_meta is None:
+            try:
+                p_meta, _ = client.run_json(["issue", "metadata", "list", parent_id.strip()])
+            except CollabError:
+                p_meta = None
+        if isinstance(p_meta, dict):
+            p_raw = p_meta.get("output_language")
+            if isinstance(p_raw, str) and p_raw.strip():
+                try:
+                    return {
+                        "output_language": normalize_output_language(p_raw),
+                        "source": "parent_metadata",
+                        "source_issue": parent_id.strip(),
+                    }
+                except CollabError:
+                    pass
+
+    prose = "\n".join(part for part in (issue_obj.get("title") or "", issue_obj.get("description") or "") if part)
+    detected = detect_prose_language(prose)
+    if detected:
+        return {"output_language": detected, "source": "detected"}
+    return {"output_language": "zh-CN", "source": "default"}
 
 
 def validate_metadata_key(key):
@@ -342,6 +455,758 @@ def inspect_git_repo(repo_path):
     }
 
 
+SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+IGNORED_REDLINE_DIRS = {"__pycache__"}
+IGNORED_REDLINE_SUFFIXES = (".pyc", ".pyo")
+
+
+def normalize_redline_paths(raw_paths):
+    if not isinstance(raw_paths, (list, tuple)) or not raw_paths:
+        raise CollabError("Redline paths must be a non-empty list of repository-relative paths")
+    normalized = []
+    seen = set()
+    for raw in raw_paths:
+        if not isinstance(raw, str) or not raw.strip():
+            raise CollabError(f"Invalid redline path: {raw!r}")
+        cleaned = raw.strip().replace("\\", "/")
+        if cleaned.startswith("/") or re.match(r"^[a-zA-Z]:", cleaned):
+            raise CollabError(f"Redline path must be repository-relative, not absolute: {raw!r}")
+        parts = [p for p in PurePosixPath(cleaned).parts if p not in ("", ".")]
+        if not parts or any(p == ".." for p in parts):
+            raise CollabError(f"Invalid or escaping redline path: {raw!r}")
+        rel = "/".join(parts)
+        if rel not in seen:
+            seen.add(rel)
+            normalized.append(rel)
+    normalized.sort()
+    return normalized
+
+
+def _assert_no_symlink_components(repo_root, rel_posix):
+    cursor = repo_root
+    for part in PurePosixPath(rel_posix).parts:
+        cursor = cursor / part
+        if cursor.is_symlink():
+            raise CollabError(f"Refusing symlink in redline path: {rel_posix!r}")
+    return cursor
+
+
+def compute_redline_fingerprint(repo_path, raw_paths):
+    repo = Path(repo_path)
+    if not repo.exists() or not repo.is_dir():
+        raise CollabError(f"Repository path does not exist or is not a directory: {repo}")
+    repo = repo.resolve()
+    paths = normalize_redline_paths(raw_paths)
+
+    files = {}
+    for rel in paths:
+        target = _assert_no_symlink_components(repo, rel)
+        if not target.exists():
+            raise CollabError(f"Locked redline path is missing: {rel!r}")
+        if target.is_file():
+            resolved = target.resolve()
+            if repo not in resolved.parents:
+                raise CollabError(f"Redline path escapes repository root: {rel!r}")
+            data = target.read_bytes()
+            files[rel] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+        elif target.is_dir():
+            dir_file_count = 0
+            for root_str, dirnames, filenames in os.walk(target, followlinks=False):
+                root_path = Path(root_str)
+                # Inspect every child directory before pruning so symlinked dirs never slip through.
+                kept_dirs = []
+                for dname in sorted(dirnames):
+                    dpath = root_path / dname
+                    if dpath.is_symlink():
+                        rel_d = dpath.relative_to(repo).as_posix()
+                        raise CollabError(f"Refusing symlink inside redline directory: {rel_d!r}")
+                    if dname in IGNORED_REDLINE_DIRS:
+                        continue
+                    kept_dirs.append(dname)
+                dirnames[:] = kept_dirs
+                for fname in sorted(filenames):
+                    fpath = root_path / fname
+                    rel_f = fpath.relative_to(repo).as_posix()
+                    if fpath.is_symlink():
+                        raise CollabError(f"Refusing symlink inside redline directory: {rel_f!r}")
+                    if fname.endswith(IGNORED_REDLINE_SUFFIXES):
+                        continue
+                    if not fpath.is_file():
+                        raise CollabError(f"Unsupported non-regular file in redline directory: {rel_f!r}")
+                    data = fpath.read_bytes()
+                    files[rel_f] = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+                    dir_file_count += 1
+            if dir_file_count == 0:
+                raise CollabError(f"Locked redline directory contains no regular files: {rel!r}")
+        else:
+            raise CollabError(f"Unsupported non-regular redline path: {rel!r}")
+
+    canonical_rows = [[k, files[k]["bytes"], files[k]["sha256"]] for k in sorted(files)]
+    digest = hashlib.sha256(
+        json.dumps(canonical_rows, separators=(",", ":"), ensure_ascii=False).encode("utf-8")
+    ).hexdigest()
+    return {
+        "paths": paths,
+        "paths_json": json.dumps(paths, separators=(",", ":"), ensure_ascii=False),
+        "digest": digest,
+        "file_count": len(files),
+        "files": {k: files[k] for k in sorted(files)},
+    }
+
+
+def parse_locked_redlines(meta):
+    has_paths = "redline_paths" in meta and meta.get("redline_paths") is not None
+    has_digest = "redline_digest" in meta and meta.get("redline_digest") is not None
+    if not has_paths and not has_digest:
+        return None, None
+    if has_paths != has_digest:
+        raise CollabError("Corrupt redline metadata: both redline_paths and redline_digest must be set together")
+    raw_paths = meta["redline_paths"]
+    raw_digest = meta["redline_digest"]
+    if not isinstance(raw_paths, str):
+        raise CollabError(f"Corrupt redline_paths metadata: expected JSON string, got {type(raw_paths).__name__}")
+    try:
+        parsed_paths = json.loads(raw_paths)
+    except ValueError as error:
+        raise CollabError(f"Corrupt redline_paths JSON: {raw_paths!r}") from error
+    paths = normalize_redline_paths(parsed_paths)
+    if not isinstance(raw_digest, str) or not SHA256_HEX_RE.fullmatch(raw_digest):
+        raise CollabError(f"Corrupt redline_digest metadata: {raw_digest!r}")
+    return paths, raw_digest
+
+
+def verify_redlines_against_metadata(meta, repo_path, require_configured=False):
+    paths, expected_digest = parse_locked_redlines(meta)
+    if paths is None:
+        if require_configured:
+            raise CollabError("No locked redlines configured on issue (missing redline_paths/redline_digest)")
+        return {
+            "configured": False,
+            "intact": None,
+            "paths": [],
+            "expected_digest": None,
+            "actual_digest": None,
+            "file_count": 0,
+            "files": {},
+        }
+    fp = compute_redline_fingerprint(repo_path, paths)
+    if fp["digest"] != expected_digest:
+        raise CollabError(
+            f"Redline integrity check failed for {paths}: "
+            f"expected digest {expected_digest}, got {fp['digest']}"
+        )
+    return {
+        "configured": True,
+        "intact": True,
+        "paths": paths,
+        "expected_digest": expected_digest,
+        "actual_digest": fp["digest"],
+        "file_count": fp["file_count"],
+        "files": fp["files"],
+    }
+
+
+def summarize_redlines_for_preflight(meta, repo_path, skip_git=False):
+    try:
+        paths, expected_digest = parse_locked_redlines(meta)
+    except CollabError as error:
+        return {
+            "configured": True,
+            "intact": False,
+            "paths": [],
+            "expected_digest": meta.get("redline_digest"),
+            "actual_digest": None,
+            "file_count": 0,
+            "error": str(error),
+        }
+    if paths is None:
+        return {
+            "configured": False,
+            "intact": None,
+            "paths": [],
+            "expected_digest": None,
+            "actual_digest": None,
+            "file_count": 0,
+            "error": None,
+        }
+    if skip_git:
+        return {
+            "configured": True,
+            "intact": None,
+            "skipped": True,
+            "paths": paths,
+            "expected_digest": expected_digest,
+            "actual_digest": None,
+            "file_count": 0,
+            "error": None,
+        }
+    try:
+        fp = compute_redline_fingerprint(repo_path, paths)
+    except CollabError as error:
+        return {
+            "configured": True,
+            "intact": False,
+            "paths": paths,
+            "expected_digest": expected_digest,
+            "actual_digest": None,
+            "file_count": 0,
+            "error": str(error),
+        }
+    intact = fp["digest"] == expected_digest
+    return {
+        "configured": True,
+        "intact": intact,
+        "paths": paths,
+        "expected_digest": expected_digest,
+        "actual_digest": fp["digest"],
+        "file_count": fp["file_count"],
+        "error": None if intact else f"Digest mismatch: expected {expected_digest}, got {fp['digest']}",
+    }
+
+
+def resolve_effective_redlines_metadata(client, issue_ref, meta_raw=None, issue_obj=None):
+    """Return (effective_meta, source_issue_id, inherited_from_parent).
+
+    Child issues inherit locked redline_paths/redline_digest from their parent
+    issue when they do not define their own redline lock.
+    """
+    if meta_raw is None:
+        meta_raw, _ = client.run_json(["issue", "metadata", "list", issue_ref])
+        if not isinstance(meta_raw, dict):
+            raise CollabError("Expected flat JSON object from issue metadata list")
+
+    paths, _ = parse_locked_redlines(meta_raw)
+    if paths is not None:
+        return meta_raw, issue_ref, False
+
+    if issue_obj is None:
+        issue_raw, _ = client.run_json(["issue", "get", issue_ref])
+        issue_obj = unwrap_issue(issue_raw)
+
+    parent_id = issue_obj.get("parent_issue_id")
+    if isinstance(parent_id, str) and parent_id.strip() and parent_id.strip() != issue_obj.get("id"):
+        parent_ref = parent_id.strip()
+        parent_meta, _ = client.run_json(["issue", "metadata", "list", parent_ref])
+        if not isinstance(parent_meta, dict):
+            raise CollabError("Expected flat JSON object from parent issue metadata list")
+        parent_paths, _ = parse_locked_redlines(parent_meta)
+        if parent_paths is not None:
+            return parent_meta, parent_ref, True
+
+    return meta_raw, issue_ref, False
+
+
+def cmd_check_redlines(client, args):
+    effective_meta, source_issue, inherited = resolve_effective_redlines_metadata(client, args.issue)
+    repo_dir = args.repo or os.getcwd()
+    report = verify_redlines_against_metadata(
+        effective_meta,
+        repo_dir,
+        require_configured=bool(getattr(args, "require_configured", False)),
+    )
+    return {
+        "issue_id": args.issue,
+        "redline_source_issue": source_issue if report["configured"] else None,
+        "inherited_from_parent": inherited if report["configured"] else False,
+        "repo": str(Path(repo_dir).resolve()),
+        **report,
+    }
+
+
+SHELL_TOOL_NAMES = {
+    "bash", "shell", "powershell", "run_command", "terminal", "exec", "execute",
+}
+EDIT_TOOL_NAMES = {
+    "write", "edit", "multiedit", "notebookedit", "write_file", "edit_file",
+    "replace_file_content", "multi_replace_file_content", "apply_patch",
+}
+READ_ONLY_TOOL_NAMES = {
+    "read", "read_file", "view_file", "glob", "grep", "ls", "find_by_name", "grep_search",
+}
+GIT_GLOBAL_OPTS_WITH_ARG = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--super-prefix", "--config-env"}
+SAFE_GIT_STASH_SUBCMDS = {"create", "list", "show"}
+PRE_PUSH_HOOK_MARKER = "# managed-by: multica-collab-pre-push"
+ZERO_SHA_RE = re.compile(r"^0{40,64}$")
+
+
+def _split_shell_segments(command):
+    return [seg.strip() for seg in re.split(r"(?:&&|\|\||[;|\n])+", command) if seg.strip()]
+
+
+def _tokenize_segment(segment):
+    try:
+        return shlex.split(segment, posix=True)
+    except ValueError:
+        return segment.split()
+
+
+def _extract_git_subcommand(tokens):
+    idx = 0
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if "=" in tok and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tok):
+            idx += 1
+            continue
+        if tok in ("env", "command", "sudo", "nohup"):
+            idx += 1
+            continue
+        break
+    if idx >= len(tokens):
+        return None, []
+    cmd_name = Path(tokens[idx]).name
+    if cmd_name != "git":
+        return None, []
+    idx += 1
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if tok in GIT_GLOBAL_OPTS_WITH_ARG:
+            idx += 2
+            continue
+        if any(tok.startswith(opt + "=") for opt in GIT_GLOBAL_OPTS_WITH_ARG if opt.startswith("--")):
+            idx += 1
+            continue
+        if tok.startswith("-"):
+            idx += 1
+            continue
+        return tok, tokens[idx + 1 :]
+    return None, []
+
+
+def _check_git_push_args(push_args, current_branch=None):
+    positional = []
+    idx = 0
+    while idx < len(push_args):
+        tok = push_args[idx]
+        if tok == "--":
+            positional.extend(push_args[idx + 1 :])
+            break
+        if tok == "--no-verify":
+            return "Blocked 'git push --no-verify': bypassing Git pre-push guardrails is forbidden"
+        if tok in ("--force", "-f", "--force-if-includes") or tok.startswith("--force-with-lease"):
+            return f"Blocked force push ({tok!r}): non-fast-forward overwrites violate RSI safety rules"
+        if tok in ("--mirror", "--all"):
+            return f"Blocked 'git push {tok}': blanket push may target protected branches"
+        if tok.startswith("-") and not tok.startswith("--") and "f" in tok[1:]:
+            return f"Blocked force push flag ({tok!r}): non-fast-forward overwrites violate RSI safety rules"
+        if tok in ("--repo", "--receive-pack", "--exec", "-o", "--push-option"):
+            idx += 2
+            continue
+        if tok.startswith("-"):
+            idx += 1
+            continue
+        positional.append(tok)
+        idx += 1
+
+    # Positional args: [remote, refspec1, refspec2, ...]
+    refspecs = positional[1:] if len(positional) >= 2 else []
+    if not refspecs and current_branch:
+        try:
+            normalize_branch_for_policy(current_branch)
+        except CollabError as error:
+            return f"Blocked git push from protected branch {current_branch!r}: {error}"
+    for spec in refspecs:
+        if spec.startswith("+"):
+            return f"Blocked force refspec ({spec!r}): '+' force push is forbidden"
+        dest = spec.split(":", 1)[1] if ":" in spec else spec
+        if not dest:
+            continue
+        try:
+            normalize_branch_for_policy(dest)
+        except CollabError as error:
+            return f"Blocked git push targeting protected branch: {error}"
+    return None
+
+
+def evaluate_shell_guard(command, is_worktree=False, current_branch=None):
+    if not isinstance(command, str) or not command.strip():
+        return None
+    for segment in _split_shell_segments(command):
+        tokens = _tokenize_segment(segment)
+        if not tokens:
+            continue
+        subcmd, subargs = _extract_git_subcommand(tokens)
+        if subcmd == "push":
+            reason = _check_git_push_args(subargs, current_branch=current_branch)
+            if reason:
+                return reason
+        elif subcmd == "reset":
+            if "--hard" in subargs:
+                return "Blocked 'git reset --hard': destructive history/worktree reset is forbidden"
+        elif subcmd == "clean":
+            for tok in subargs:
+                if tok == "--force" or (tok.startswith("-") and not tok.startswith("--") and "f" in tok[1:]):
+                    return f"Blocked 'git clean {tok}': forced untracked-file deletion is forbidden"
+        elif subcmd == "stash" and is_worktree:
+            stash_action = next((t for t in subargs if not t.startswith("-")), "push")
+            if stash_action not in SAFE_GIT_STASH_SUBCMDS:
+                return (
+                    f"Blocked 'git stash {stash_action}' inside a managed worktree: "
+                    "Git stash is shared across worktrees; use a commit or 'git stash create'"
+                )
+        else:
+            # Check catastrophic rm -rf / , ~, ., .., .git
+            idx = 0
+            while idx < len(tokens) and (tokens[idx] in ("env", "command", "sudo") or ("=" in tokens[idx] and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", tokens[idx]))):
+                idx += 1
+            if idx < len(tokens) and Path(tokens[idx]).name == "rm":
+                rm_args = tokens[idx + 1 :]
+                has_r = any(
+                    t == "--recursive" or (t.startswith("-") and not t.startswith("--") and ("r" in t[1:] or "R" in t[1:]))
+                    for t in rm_args
+                )
+                has_f = any(
+                    t == "--force" or (t.startswith("-") and not t.startswith("--") and "f" in t[1:])
+                    for t in rm_args
+                )
+                if has_r and has_f:
+                    targets = [t for t in rm_args if not t.startswith("-")]
+                    for tgt in targets:
+                        norm = tgt.rstrip("/") or "/"
+                        if norm in {"/", "/*", "~", "$HOME", "${HOME}", ".", "..", ".git"} or norm.endswith("/.git"):
+                            return f"Blocked destructive recursive delete ('rm -rf {tgt}')"
+    return None
+
+
+def _resolve_target_for_guard(file_path, repo_root):
+    raw = Path(file_path)
+    candidate = raw if raw.is_absolute() else (repo_root / raw)
+    # Resolve existing ancestors while preserving non-existent leaf names cleanly.
+    missing_parts = []
+    cursor = Path(os.path.normpath(str(candidate)))
+    while not cursor.exists() and cursor != cursor.parent:
+        missing_parts.append(cursor.name)
+        cursor = cursor.parent
+    resolved = cursor.resolve()
+    for part in reversed(missing_parts):
+        resolved = resolved / part
+    return resolved
+
+
+def evaluate_edit_guard(file_path, repo_path, redline_paths=None, allow_dirs=None):
+    if not isinstance(file_path, str) or not file_path.strip():
+        return None
+    repo_root = Path(repo_path).resolve()
+    resolved = _resolve_target_for_guard(file_path.strip(), repo_root)
+    try:
+        rel_posix = resolved.relative_to(repo_root).as_posix()
+        inside_repo = True
+    except ValueError:
+        rel_posix = None
+        inside_repo = False
+
+    if redline_paths and inside_repo:
+        for rp in normalize_redline_paths(redline_paths):
+            if rel_posix == rp or rel_posix.startswith(rp + "/"):
+                return (
+                    f"Blocked write/edit to locked Mandate redline path {rel_posix!r} "
+                    f"(protected by redline entry {rp!r})"
+                )
+
+    if allow_dirs:
+        norm_allows = normalize_redline_paths(allow_dirs)
+        if not inside_repo:
+            return f"Blocked write/edit outside repository allowed directories: {file_path!r}"
+        if not any(rel_posix == ad or rel_posix.startswith(ad + "/") for ad in norm_allows):
+            return (
+                f"Blocked write/edit to {rel_posix!r}: path is outside allowed scope {norm_allows}"
+            )
+    return None
+
+
+def cmd_guard_hook(client, args):
+    if getattr(args, "input_file", None):
+        try:
+            raw_text = Path(args.input_file).read_text(encoding="utf-8")
+        except OSError as error:
+            raise CollabError(f"Cannot read --input-file: {error}") from error
+    else:
+        raw_text = sys.stdin.read()
+    if not raw_text.strip():
+        raise CollabError("guard-hook expects PreToolUse JSON payload on stdin (or --input-file)")
+    try:
+        payload = json.loads(raw_text)
+    except ValueError as error:
+        raise CollabError(f"Invalid JSON payload for guard-hook: {error}") from error
+    if not isinstance(payload, dict):
+        raise CollabError("guard-hook payload must be a JSON object")
+
+    tool_name = str(payload.get("tool_name") or payload.get("tool") or "").strip()
+    tool_low = tool_name.lower()
+    tool_input = payload.get("tool_input") if isinstance(payload.get("tool_input"), dict) else {}
+
+    repo_dir = args.repo or os.getcwd()
+    is_worktree = bool(getattr(args, "worktree", False))
+    current_branch = None
+    try:
+        gstate = inspect_git_repo(repo_dir)
+        current_branch = gstate.get("branch")
+        if not is_worktree:
+            is_worktree = bool(gstate.get("is_linked_worktree"))
+    except CollabError:
+        pass
+
+    if tool_low in READ_ONLY_TOOL_NAMES:
+        return {"decision": "allow", "tool_name": tool_name}
+
+    # 1. Shell command guard (gstack /careful adapted for headless deny).
+    cmd_text = tool_input.get("command") or tool_input.get("cmd") or tool_input.get("CommandLine")
+    if isinstance(cmd_text, str) and (not tool_low or tool_low in SHELL_TOOL_NAMES or "command" in tool_input or "cmd" in tool_input):
+        deny_reason = evaluate_shell_guard(cmd_text, is_worktree=is_worktree, current_branch=current_branch)
+        if deny_reason:
+            raise GuardDeniedError(deny_reason)
+
+    # 2. File-edit guard (locked redline denylist + optional allow-dir freeze).
+    file_target = (
+        tool_input.get("file_path")
+        or tool_input.get("path")
+        or tool_input.get("target_file")
+        or tool_input.get("notebook_path")
+        or tool_input.get("Path")
+        or tool_input.get("TargetFile")
+    )
+    if isinstance(file_target, str) and (not tool_low or tool_low in EDIT_TOOL_NAMES or any(k in tool_input for k in ("file_path", "target_file", "notebook_path", "Path", "TargetFile"))):
+        redline_paths = list(getattr(args, "redline_paths", None) or [])
+        issue_ref = getattr(args, "issue", None)
+        if issue_ref:
+            effective_meta, _, _ = resolve_effective_redlines_metadata(client, issue_ref)
+            locked, _ = parse_locked_redlines(effective_meta)
+            if locked:
+                redline_paths.extend(locked)
+        allow_dirs = list(getattr(args, "allow_dirs", None) or [])
+        deny_reason = evaluate_edit_guard(
+            file_target,
+            repo_dir,
+            redline_paths=redline_paths or None,
+            allow_dirs=allow_dirs or None,
+        )
+        if deny_reason:
+            raise GuardDeniedError(deny_reason)
+
+    return {"decision": "allow", "tool_name": tool_name}
+
+
+def cmd_pre_push_check(client, args):
+    repo = Path(args.repo or os.getcwd())
+    if not repo.exists() or not repo.is_dir():
+        raise CollabError(f"Repository path does not exist or is not a directory: {repo}")
+    repo = repo.resolve()
+
+    if getattr(args, "stdin_file", None):
+        raw_lines = Path(args.stdin_file).read_text(encoding="utf-8").splitlines()
+    else:
+        raw_lines = sys.stdin.read().splitlines()
+
+    checked_refs = []
+    for raw_line in raw_lines:
+        line = raw_line.strip()
+        if not line:
+            continue
+        parts = line.split()
+        if len(parts) < 4:
+            raise CollabError(f"Malformed Git pre-push stdin line: {raw_line!r}")
+        local_ref, local_sha, remote_ref, remote_sha = parts[:4]
+        target = remote_ref
+        if target.startswith("refs/heads/"):
+            target = target[len("refs/heads/") :]
+        elif target == "HEAD":
+            sym = subprocess.run(
+                ["git", "-C", str(repo), "symbolic-ref", "--quiet", "--short", "HEAD"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            target = sym.stdout.strip() if sym.returncode == 0 and sym.stdout.strip() else "HEAD"
+
+        # Block protected branches (including deletions).
+        if remote_ref.startswith("refs/heads/") or remote_ref == "HEAD":
+            normalize_branch_for_policy(target)
+
+        # Block non-fast-forward / force overwrites on existing remote refs.
+        if (
+            not ZERO_SHA_RE.fullmatch(local_sha)
+            and not ZERO_SHA_RE.fullmatch(remote_sha)
+            and local_sha != remote_sha
+        ):
+            anc = subprocess.run(
+                ["git", "-C", str(repo), "merge-base", "--is-ancestor", remote_sha, local_sha],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            if anc.returncode != 0:
+                raise CollabError(
+                    f"Non-fast-forward push to {remote_ref!r} ({remote_sha[:12]} -> {local_sha[:12]}) "
+                    "is blocked by RSI pre-push guardrail"
+                )
+        checked_refs.append({"local_ref": local_ref, "remote_ref": remote_ref, "target": target})
+
+    issue_ref = getattr(args, "issue", None) or os.environ.get("MULTICA_ISSUE_ID") or None
+    redline_report = None
+    redline_source_issue = None
+    inherited_from_parent = False
+    if issue_ref:
+        effective_meta, redline_source_issue, inherited_from_parent = resolve_effective_redlines_metadata(
+            client, issue_ref
+        )
+        redline_report = verify_redlines_against_metadata(effective_meta, repo, require_configured=False)
+
+    return {
+        "ok": True,
+        "repo": str(repo),
+        "checked_refs": checked_refs,
+        "issue": issue_ref,
+        "redline_source_issue": redline_source_issue if (redline_report and redline_report["configured"]) else None,
+        "inherited_from_parent": inherited_from_parent if (redline_report and redline_report["configured"]) else False,
+        "redlines": redline_report,
+    }
+
+
+def cmd_install_git_hooks(args):
+    is_global = bool(getattr(args, "global_scope", False))
+    is_worktree = bool(getattr(args, "worktree", False))
+    if is_global and is_worktree:
+        raise CollabError("--global and --worktree cannot be combined")
+
+    repo = None
+    explicit_hooks_dir = getattr(args, "hooks_dir", None)
+    configure_hooks_path = True
+
+    if is_global:
+        scope = "global"
+        hooks_dir = (
+            Path(explicit_hooks_dir).expanduser().resolve()
+            if explicit_hooks_dir
+            else (Path.home() / ".config" / "multica" / "hooks").resolve()
+        )
+    else:
+        repo = Path(args.repo or os.getcwd())
+        if not repo.exists() or not repo.is_dir():
+            raise CollabError(f"Repository path does not exist or is not a directory: {repo}")
+        repo = repo.resolve()
+        git_state = inspect_git_repo(repo)
+        if not git_state["is_git_repo"]:
+            raise CollabError(f"Not a Git repository: {repo}")
+        scope = "worktree" if is_worktree else "local"
+        cdir_proc = subprocess.run(
+            ["git", "-C", str(repo), "rev-parse", "--git-common-dir"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+        )
+        if cdir_proc.returncode != 0 or not cdir_proc.stdout.strip():
+            raise CollabError(f"Failed to resolve git common dir for {repo}")
+        common_dir = (repo / cdir_proc.stdout.strip()).resolve()
+
+        if explicit_hooks_dir:
+            hooks_dir = Path(explicit_hooks_dir).expanduser().resolve()
+        elif is_worktree:
+            hooks_dir = (common_dir / "multica-hooks").resolve()
+        else:
+            # Default local install uses Git's native <git-common-dir>/hooks with zero core.hooksPath config.
+            hooks_dir = (common_dir / "hooks").resolve()
+            existing_cfg = subprocess.run(
+                ["git", "-C", str(repo), "config", "--get", "core.hooksPath"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            if existing_cfg.returncode == 0 and existing_cfg.stdout.strip():
+                existing_raw = existing_cfg.stdout.strip()
+                existing_resolved = (
+                    Path(existing_raw).expanduser().resolve()
+                    if Path(existing_raw).is_absolute() or existing_raw.startswith("~")
+                    else (repo / existing_raw).resolve()
+                )
+                if existing_resolved != hooks_dir:
+                    raise CollabError(
+                        f"Repository already configures core.hooksPath={existing_raw!r}, which would shadow "
+                        f"{hooks_dir}; pass --hooks-dir <dir> to install into a custom hooks directory"
+                    )
+            configure_hooks_path = False
+
+    hook_path = hooks_dir / "pre-push"
+    bundled_helper_path = hooks_dir / "multica_collab.py"
+    source_helper = Path(__file__).resolve()
+
+    if hook_path.exists():
+        if hook_path.is_symlink():
+            raise CollabError(f"Refusing symlink hook path: {hook_path}")
+        existing = hook_path.read_text(encoding="utf-8", errors="replace")
+        if PRE_PUSH_HOOK_MARKER not in existing and not getattr(args, "force", False):
+            raise CollabError(
+                f"Existing unmanaged pre-push hook found at {hook_path}; pass --force to overwrite"
+            )
+    if bundled_helper_path.exists() and bundled_helper_path.is_symlink():
+        raise CollabError(f"Refusing symlink helper path: {bundled_helper_path}")
+
+    script_body = (
+        "#!/usr/bin/env sh\n"
+        f"{PRE_PUSH_HOOK_MARKER}\n"
+        "set -eu\n"
+        'HOOK_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"\n'
+        'REPO_TOP="$(git rev-parse --show-toplevel)"\n'
+        'HELPER="$HOOK_DIR/multica_collab.py"\n'
+        'if [ -n "${MULTICA_WORKSPACE_ID:-}" ]; then\n'
+        '  set -- --workspace-id "$MULTICA_WORKSPACE_ID"\n'
+        "else\n"
+        "  set --\n"
+        "fi\n"
+        'if [ -n "${MULTICA_ISSUE_ID:-}" ]; then\n'
+        '  exec python3 -B "$HELPER" "$@" pre-push-check --repo "$REPO_TOP" --issue "$MULTICA_ISSUE_ID"\n'
+        "else\n"
+        '  exec python3 -B "$HELPER" "$@" pre-push-check --repo "$REPO_TOP"\n'
+        "fi\n"
+    )
+
+    if getattr(args, "dry_run", False):
+        return {
+            "dry_run": True,
+            "repo": str(repo) if repo else None,
+            "hooks_dir": str(hooks_dir),
+            "hook_path": str(hook_path),
+            "bundled_helper_path": str(bundled_helper_path),
+            "scope": scope,
+            "configured_hooks_path": str(hooks_dir) if configure_hooks_path else None,
+        }
+
+    hooks_dir.mkdir(parents=True, exist_ok=True)
+    bundled_helper_path.write_bytes(source_helper.read_bytes())
+    bundled_helper_path.chmod(0o755)
+    hook_path.write_text(script_body, encoding="utf-8")
+    hook_path.chmod(0o755)
+
+    if configure_hooks_path:
+        if scope == "global":
+            cfg_cmd = ["git", "config", "--global", "core.hooksPath", str(hooks_dir)]
+        elif scope == "worktree":
+            ext = subprocess.run(
+                ["git", "-C", str(repo), "config", "extensions.worktreeConfig", "true"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            if ext.returncode != 0:
+                raise CollabError(f"Failed to enable extensions.worktreeConfig: {ext.stderr.strip()}")
+            cfg_cmd = ["git", "-C", str(repo), "config", "--worktree", "core.hooksPath", str(hooks_dir)]
+        else:
+            cfg_cmd = ["git", "-C", str(repo), "config", "core.hooksPath", str(hooks_dir)]
+
+        cfg = subprocess.run(cfg_cmd, capture_output=True, text=True, timeout=15)
+        if cfg.returncode != 0:
+            raise CollabError(f"Failed to configure core.hooksPath: {cfg.stderr.strip()}")
+
+    return {
+        "dry_run": False,
+        "installed": True,
+        "repo": str(repo) if repo else None,
+        "hooks_dir": str(hooks_dir),
+        "hook_path": str(hook_path),
+        "bundled_helper_path": str(bundled_helper_path),
+        "scope": scope,
+        "configured_hooks_path": str(hooks_dir) if configure_hooks_path else None,
+    }
+
+
 def _has_stop_signal(content):
     if not isinstance(content, str) or not content:
         return False
@@ -592,6 +1457,30 @@ def cmd_preflight(client, args):
 
     children_summary = _summarize_children(children_raw)
 
+    redline_meta = meta_raw
+    redline_source = issue_uuid
+    redline_inherited = False
+    parent_meta_cache = None
+    try:
+        effective_meta, redline_source, redline_inherited = resolve_effective_redlines_metadata(
+            client, args.issue, meta_raw=meta_raw, issue_obj=issue
+        )
+        redline_meta = effective_meta
+        if redline_inherited:
+            parent_meta_cache = effective_meta
+    except CollabError:
+        pass
+    redlines_summary = summarize_redlines_for_preflight(
+        redline_meta,
+        args.repo or os.getcwd(),
+        skip_git=skip_git,
+    )
+    if redlines_summary.get("configured"):
+        redlines_summary["source_issue"] = redline_source
+        redlines_summary["inherited_from_parent"] = redline_inherited
+
+    language_summary = resolve_output_language(client, issue, meta_raw, parent_meta=parent_meta_cache)
+
     result = {
         "issue": {
             "id": issue_uuid,
@@ -607,6 +1496,7 @@ def cmd_preflight(client, args):
             "description_revision": issue.get("description_revision"),
         },
         "metadata": meta_raw,
+        "language": language_summary,
         "children": children_summary,
         "sibling_runs": {
             "count": len(runs),
@@ -630,6 +1520,7 @@ def cmd_preflight(client, args):
             "total_tokens": in_tok + out_tok + cache_read_tok + cache_write_tok,
         },
         "git": git_state,
+        "redlines": redlines_summary,
     }
 
     if include_triage:
@@ -719,11 +1610,75 @@ def _read_int_field(mapping, key, default=0):
     return val
 
 
+def _verify_human_steer_comment(client, issue_ref, current_raw, human_comment_id=None):
+    comments_raw, _ = client.run_json(["issue", "comment", "list", issue_ref])
+    if isinstance(comments_raw, dict) and isinstance(comments_raw.get("comments"), list):
+        comments = comments_raw["comments"]
+    elif isinstance(comments_raw, list):
+        comments = comments_raw
+    else:
+        raise CollabError("Expected JSON array from issue comment list")
+
+    sorted_comments = sorted(
+        (c for c in comments if isinstance(c, dict) and c.get("id")),
+        key=lambda c: (c.get("created_at") or "", c.get("id") or ""),
+    )
+    by_id = {c["id"]: c for c in sorted_comments}
+    prev_steer = current_raw.get("last_human_steer_comment_id")
+    if isinstance(prev_steer, str):
+        prev_steer = prev_steer.strip() or None
+    else:
+        prev_steer = None
+
+    if human_comment_id is not None:
+        cid = human_comment_id.strip()
+        if not cid or any(ch.isspace() for ch in cid):
+            raise CollabError(f"Invalid --human-comment-id: {human_comment_id!r}")
+        comment = by_id.get(cid)
+        if comment is None:
+            raise CollabError(f"Human steer comment {cid!r} not found on issue {issue_ref}")
+        if comment.get("author_type") != "member":
+            raise CollabError(
+                f"Comment {cid!r} is not authored by a human workspace member "
+                f"(author_type={comment.get('author_type')!r})"
+            )
+        if prev_steer:
+            if cid == prev_steer:
+                raise CollabError(f"Human steer comment {cid!r} was already consumed")
+            prev_idx = next((i for i, c in enumerate(sorted_comments) if c["id"] == prev_steer), None)
+            cid_idx = next((i for i, c in enumerate(sorted_comments) if c["id"] == cid), None)
+            if prev_idx is not None and cid_idx is not None and cid_idx <= prev_idx:
+                raise CollabError(
+                    f"Human steer comment {cid!r} is not newer than already-consumed steer {prev_steer!r}"
+                )
+        return cid
+
+    if prev_steer:
+        idx = next((i for i, c in enumerate(sorted_comments) if c["id"] == prev_steer), None)
+        if idx is not None:
+            candidates = sorted_comments[idx + 1 :]
+        else:
+            candidates = [c for c in sorted_comments if c["id"] != prev_steer]
+    else:
+        candidates = sorted_comments
+
+    member_comments = [c for c in candidates if c.get("author_type") == "member"]
+    if not member_comments:
+        raise CollabError(
+            f"No new human member comment found on issue {issue_ref} to authorize human-steer"
+        )
+    return member_comments[-1]["id"]
+
+
 def cmd_state_set(client, args):
     explicit_updates = {}
 
     for entry in args.set_items or []:
         key, val, vtype = parse_set_entry(entry)
+        if key in RSI_GUARDED_KEYS:
+            raise CollabError(
+                f"Metadata key {key!r} is managed by --rsi-transition and cannot be set directly via --set"
+            )
         explicit_updates[key] = (val, vtype)
 
     if args.autonomy_mode is not None:
@@ -739,6 +1694,31 @@ def cmd_state_set(client, args):
         if not args.canonical_doc_id.strip() or any(c.isspace() for c in args.canonical_doc_id.strip()):
             raise CollabError("Invalid --canonical-doc-id: expected non-empty document ID")
         explicit_updates["canonical_doc_id"] = (args.canonical_doc_id.strip(), "string")
+    if getattr(args, "output_language", None) is not None:
+        explicit_updates["output_language"] = (normalize_output_language(args.output_language), "string")
+    if "output_language" in explicit_updates:
+        explicit_updates["output_language"] = (
+            normalize_output_language(explicit_updates["output_language"][0]),
+            "string",
+        )
+
+    verify_human = bool(getattr(args, "verify_human", False))
+    human_comment_id = getattr(args, "human_comment_id", None)
+    if (verify_human or human_comment_id is not None) and args.rsi_transition != "human-steer":
+        raise CollabError("--verify-human and --human-comment-id require --rsi-transition human-steer")
+
+    redline_paths_arg = list(getattr(args, "redline_paths", None) or [])
+    repo_arg = getattr(args, "repo", None)
+    if redline_paths_arg:
+        allowed_lock = (
+            args.rsi_transition == "init"
+            or (args.rsi_transition == "human-steer" and (verify_human or human_comment_id is not None))
+        )
+        if not allowed_lock:
+            raise CollabError(
+                "--redline-path requires --rsi-transition init, or --rsi-transition human-steer "
+                "with --verify-human / --human-comment-id"
+            )
 
     if not explicit_updates and not args.rsi_transition:
         raise CollabError("state-set requires at least one --set/field option or --rsi-transition")
@@ -762,7 +1742,7 @@ def cmd_state_set(client, args):
         ordered_writes[key] = (value, value_type)
 
     # Apply explicit mode/branch/doc/sha/custom updates first, then compute transition rules,
-    # while allowing explicit --set overrides on non-transition fields.
+    # while allowing explicit --set overrides on non-guarded fields.
     for key, (val, vtype) in explicit_updates.items():
         stage_write(key, val, vtype)
 
@@ -782,11 +1762,55 @@ def cmd_state_set(client, args):
         prev_cycle = _read_int_field(current_raw, "cycle", 0)
         prev_auto = _read_int_field(current_raw, "consecutive_autonomy_cycles", 0)
         prev_no_gain = _read_int_field(current_raw, "consecutive_no_gain", 0)
+        prev_transition = current_raw.get("last_transition")
 
         if transition == "init":
+            if prev_no_gain > 0 or prev_auto > 0:
+                raise CollabError(
+                    f"Cannot re-initialize RSI state via init while consecutive_no_gain={prev_no_gain} "
+                    f"or consecutive_autonomy_cycles={prev_auto} is non-zero; use human-steer or start a new issue"
+                )
+            if redline_paths_arg:
+                existing_paths, _ = parse_locked_redlines(current_raw)
+                if existing_paths is not None:
+                    raise CollabError(
+                        "Redlines are already locked on this issue; updating them requires "
+                        "--rsi-transition human-steer with --verify-human or --human-comment-id"
+                    )
+                fp = compute_redline_fingerprint(repo_arg or os.getcwd(), redline_paths_arg)
+                stage_write("redline_paths", fp["paths_json"], "string")
+                stage_write("redline_digest", fp["digest"], "string")
             cycle_val = explicit_updates["cycle"][0] if "cycle" in explicit_updates else 1
             stage_write("cycle", cycle_val, "number")
             stage_write("consecutive_autonomy_cycles", 0, "number")
+            stage_write("consecutive_no_gain", 0, "number")
+        elif transition == "cycle-pass":
+            if prev_no_gain >= 2:
+                raise CollabError("Cannot record cycle-pass: series halted at consecutive_no_gain>=2")
+            if prev_no_gain == 1 and prev_transition != "human-steer":
+                raise CollabError("Cannot record cycle-pass: no gain pending human decision")
+            if prev_transition == "key-node":
+                raise CollabError("Cannot record cycle-pass: Key-Node pause pending human-steer")
+            if mode == "observe" and prev_transition == "cycle-pass":
+                raise CollabError(
+                    "Cannot record consecutive cycle-pass in 'observe' mode without human-steer"
+                )
+            if mode == "auto" and prev_auto >= 2:
+                raise CollabError(
+                    "Cannot record cycle-pass: consecutive_autonomy_cycles reached cap of 2 in 'auto' mode; "
+                    "human Key-Node steer required"
+                )
+            locked_paths, _ = parse_locked_redlines(current_raw)
+            if locked_paths is not None:
+                if not repo_arg:
+                    raise CollabError(
+                        "Cannot record cycle-pass: issue has locked redlines; pass --repo <dir> to verify redline integrity"
+                    )
+                verify_redlines_against_metadata(current_raw, repo_arg, require_configured=True)
+            cycle_val = explicit_updates["cycle"][0] if "cycle" in explicit_updates else max(1, prev_cycle)
+            stage_write("cycle", cycle_val, "number")
+            next_auto = (prev_auto + 1) if mode == "auto" else prev_auto
+            stage_write("consecutive_autonomy_cycles", next_auto, "number")
             stage_write("consecutive_no_gain", 0, "number")
         elif transition == "chain-auto":
             if mode != "auto":
@@ -796,11 +1820,24 @@ def cmd_state_set(client, args):
             blocked, reasons = evaluate_rsi_flags(current_raw)
             if blocked:
                 raise CollabError(f"Cannot chain autonomous cycle: {', '.join(reasons)}")
-            next_cycle = explicit_updates["cycle"][0] if "cycle" in explicit_updates else (max(1, prev_cycle) + 1 if prev_cycle >= 1 else 1)
+            locked_paths, _ = parse_locked_redlines(current_raw)
+            if locked_paths is not None:
+                if not repo_arg:
+                    raise CollabError(
+                        "Cannot record chain-auto: issue has locked redlines; pass --repo <dir> to verify redline integrity"
+                    )
+                verify_redlines_against_metadata(current_raw, repo_arg, require_configured=True)
+            next_auto = prev_auto + 1
+            if "cycle" in explicit_updates:
+                next_cycle = explicit_updates["cycle"][0]
+            elif next_auto < 2:
+                next_cycle = (max(1, prev_cycle) + 1) if prev_cycle >= 1 else 1
+            else:
+                # Reaching the 2-cycle cap requires human Key-Node approval before advancing cycle.
+                next_cycle = max(1, prev_cycle)
             stage_write("cycle", next_cycle, "number")
-            stage_write("consecutive_autonomy_cycles", prev_auto + 1, "number")
-            if "consecutive_no_gain" not in explicit_updates:
-                stage_write("consecutive_no_gain", 0, "number")
+            stage_write("consecutive_autonomy_cycles", next_auto, "number")
+            stage_write("consecutive_no_gain", 0, "number")
         elif transition == "no-gain":
             next_no_gain = prev_no_gain + 1
             if prev_cycle == 0 and "cycle" not in explicit_updates:
@@ -816,11 +1853,24 @@ def cmd_state_set(client, args):
             if "consecutive_no_gain" not in merged:
                 stage_write("consecutive_no_gain", prev_no_gain, "number")
         elif transition == "human-steer":
+            if verify_human or human_comment_id is not None:
+                verified_cid = _verify_human_steer_comment(
+                    client, args.issue, current_raw, human_comment_id=human_comment_id
+                )
+                stage_write("last_human_steer_comment_id", verified_cid, "string")
+            if redline_paths_arg:
+                fp = compute_redline_fingerprint(repo_arg or os.getcwd(), redline_paths_arg)
+                stage_write("redline_paths", fp["paths_json"], "string")
+                stage_write("redline_digest", fp["digest"], "string")
             # Reset ONLY consecutive_autonomy_cycles = 0 while preserving consecutive_no_gain!
             stage_write("consecutive_autonomy_cycles", 0, "number")
             stage_write("consecutive_no_gain", prev_no_gain, "number")
-            if prev_cycle > 0 and "cycle" not in explicit_updates:
-                stage_write("cycle", prev_cycle, "number")
+            if "cycle" not in explicit_updates and prev_cycle > 0:
+                should_advance = (
+                    prev_no_gain < 2
+                    and (prev_transition in ("cycle-pass", "key-node", "no-gain") or prev_auto >= 2)
+                )
+                stage_write("cycle", prev_cycle + 1 if should_advance else prev_cycle, "number")
         stage_write("last_transition", transition, "string")
 
     key_node_required = None
@@ -1446,7 +2496,39 @@ def build_parser():
     p_set.add_argument("--target-branch", default=None, help="Set authorized dev/integration target_branch")
     p_set.add_argument("--landed-sha", default=None, help="Set landed commit SHA (--type string)")
     p_set.add_argument("--canonical-doc-id", default=None, help="Set shared multica doc UUID (--type string)")
+    p_set.add_argument("--output-language", default=None, help="Set preferred reply language tag (e.g. zh-CN, en, ja) inherited by child issues")
+    p_set.add_argument("--verify-human", action="store_true", help="With human-steer, verify a new human member comment exists on the issue")
+    p_set.add_argument("--human-comment-id", default=None, help="With human-steer, verify this exact comment ID belongs to a human member and is unconsumed")
+    p_set.add_argument("--redline-path", dest="redline_paths", action="append", default=[], metavar="RELPATH", help="Repository-relative redline file or directory to fingerprint-lock (requires init or verified human-steer)")
+    p_set.add_argument("--repo", default=None, help="Local Git worktree/repository directory for redline locking or cycle-pass/chain-auto verification")
     p_set.add_argument("--dry-run", action="store_true", help="Validate and compute updates without writing to Multica")
+
+    p_red = subparsers.add_parser("check-redlines", parents=[common], help="Verify locked Mandate redline paths against their stored SHA-256 digest")
+    p_red.add_argument("--issue", required=True, help="Issue UUID or identifier")
+    p_red.add_argument("--repo", default=None, help="Local Git worktree/repository directory (default: CWD)")
+    p_red.add_argument("--require-configured", action="store_true", help="Fail closed if redline_paths/redline_digest are not configured on the issue")
+
+    p_guard = subparsers.add_parser("guard-hook", parents=[common], help="PreToolUse headless safety hook for dangerous shell/Git ops and locked redlines (exits 2 on deny)")
+    p_guard.add_argument("--repo", default=None, help="Local repository/worktree root (default: CWD)")
+    p_guard.add_argument("--issue", default=None, help="Optional Multica issue ID to load locked redline_paths from metadata")
+    p_guard.add_argument("--redline-path", dest="redline_paths", action="append", default=[], metavar="RELPATH", help="Repository-relative redline file or directory blocked from Write/Edit")
+    p_guard.add_argument("--allow-dir", dest="allow_dirs", action="append", default=[], metavar="RELPATH", help="Optional allowlist directory restricting Write/Edit scope (gstack /freeze style)")
+    p_guard.add_argument("--worktree", action="store_true", help="Force managed-worktree rules (e.g. block git stash)")
+    p_guard.add_argument("--input-file", default=None, help="Optional path to PreToolUse JSON payload (default: stdin)")
+
+    p_push = subparsers.add_parser("pre-push-check", parents=[common], help="Git pre-push hook validator blocking protected branches, force pushes, and tampered redlines")
+    p_push.add_argument("--repo", default=None, help="Local Git repository/worktree root (default: CWD)")
+    p_push.add_argument("--issue", default=None, help="Optional Multica issue ID for redline verification (falls back to MULTICA_ISSUE_ID env)")
+    p_push.add_argument("--stdin-file", default=None, help="Optional file containing Git pre-push ref lines (default: stdin)")
+
+    p_hooks = subparsers.add_parser("install-git-hooks", parents=[common], help="Install self-contained cross-runtime Git pre-push guardrail hook")
+    p_hooks.add_argument("--repo", default=None, help="Target Git repository root (default: CWD; ignored with --global)")
+    p_hooks.add_argument("--hooks-dir", default=None, help="Directory for hook + bundled helper (default: native <git-common-dir>/hooks, or ~/.config/multica/hooks with --global)")
+    scope_group = p_hooks.add_mutually_exclusive_group()
+    scope_group.add_argument("--worktree", action="store_true", help="Configure core.hooksPath at --worktree scope instead of shared repo config")
+    scope_group.add_argument("--global", dest="global_scope", action="store_true", help="Configure user-global core.hooksPath so daemon github_repo .repos checkouts also inherit pre-push guardrails")
+    p_hooks.add_argument("--force", action="store_true", help="Overwrite an existing unmanaged pre-push hook")
+    p_hooks.add_argument("--dry-run", action="store_true", help="Preview hook installation without writing files or git config")
 
     p_dag = subparsers.add_parser("sync-dag", parents=[common], help="Validate and synchronize staged/DAG sub-issues")
     p_dag.add_argument("--parent", required=True, help="Parent issue UUID or identifier")
@@ -1472,10 +2554,29 @@ def main(argv=None):
             result = cmd_state_get(client, args)
         elif args.subcommand == "state-set":
             result = cmd_state_set(client, args)
+        elif args.subcommand == "check-redlines":
+            result = cmd_check_redlines(client, args)
+        elif args.subcommand == "guard-hook":
+            result = cmd_guard_hook(client, args)
+        elif args.subcommand == "pre-push-check":
+            result = cmd_pre_push_check(client, args)
+        elif args.subcommand == "install-git-hooks":
+            result = cmd_install_git_hooks(args)
         elif args.subcommand == "sync-dag":
             result = cmd_sync_dag(client, args)
         else:
             raise CollabError(f"Unknown subcommand: {args.subcommand}")
+    except GuardDeniedError as denied:
+        hook_resp = {
+            "hookSpecificOutput": {
+                "hookEventName": "PreToolUse",
+                "permissionDecision": "deny",
+                "permissionDecisionReason": str(denied),
+            }
+        }
+        print(json.dumps(hook_resp, indent=2))
+        print(f"GUARDRAIL BLOCKED: {denied}", file=sys.stderr)
+        return 2
     except CollabError as error:
         print(f"Error: {error}", file=sys.stderr)
         return 1

@@ -1,6 +1,6 @@
 # Key-Node decision card
 
-1-screen summary enabling a 1–2 minute human decision without reading worker threads.
+1-screen summary enabling a 1–2 minute human decision without reading worker threads. Render all headings, table headers, explanations, and decision choices naturally in the active `output_language` (e.g., for `zh-CN`: `关键节点决策卡`、`本轮结论`、`证据变化（前后对比）`、`下一轮提案`、`请回复 1 行决策：1. 批准继续 / 2. 调整方向继续 / 3. 暂停停止`), while preserving SHAs, paths, commands, and `PASS`/`FAIL`/`BLOCKER:` markers verbatim.
 
 ## Cycle outcome
 
