@@ -1873,6 +1873,196 @@ class MulticaCollabTests(unittest.TestCase):
         self.assertEqual(child_pf_en["language"]["output_language"], "en")
         self.assertEqual(child_pf_en["language"]["source"], "parent_metadata")
 
+    def test_rsi_ledger_serialized_refinery_land_conflict_abort_and_clean_revert(self):
+        bare_remote = self.folder / "refinery_remote.git"
+        main_repo = self.folder / "refinery_main"
+        wt_a = self.folder / "wt_a"
+        wt_b = self.folder / "wt_b"
+        wt_conflict = self.folder / "wt_conflict"
+        wt_fail = self.folder / "wt_fail"
+        wt_revert = self.folder / "wt_revert"
+
+        subprocess.run(["git", "init", "--bare", str(bare_remote)], check=True, capture_output=True)
+        subprocess.run(["git", "init", "-b", "main", str(main_repo)], check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=main_repo, check=True)
+        subprocess.run(["git", "config", "user.name", "Test User"], cwd=main_repo, check=True)
+        subprocess.run(["git", "remote", "add", "origin", str(bare_remote)], cwd=main_repo, check=True)
+
+        (main_repo / "shared.py").write_text("VALUE = 1\n", encoding="utf-8")
+        (main_repo / "test_redlines.py").write_text("assert True\n", encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=main_repo, check=True)
+        subprocess.run(["git", "commit", "-m", "base"], cwd=main_repo, check=True, capture_output=True)
+        subprocess.run(["git", "push", "-u", "origin", "main"], cwd=main_repo, check=True, capture_output=True)
+        subprocess.run(["git", "push", "origin", "HEAD:refs/heads/dev/rsi"], cwd=main_repo, check=True, capture_output=True)
+
+        # Install self-contained pre-push guardrail + lock test_redlines.py on MUL-1.
+        self.assertEqual(self.run_helper("install-git-hooks", "--repo", str(main_repo)).returncode, 0)
+        init = self.run_helper(
+            "state-set", "--issue", "MUL-1", "--rsi-transition", "init",
+            "--autonomy-mode", "observe", "--target-branch", "dev/rsi",
+            "--redline-path", "test_redlines.py", "--repo", str(main_repo),
+        )
+        self.assertEqual(init.returncode, 0, init.stderr)
+
+        for name, wt in (("task/a", wt_a), ("task/b", wt_b), ("task/c", wt_conflict), ("task/d", wt_fail)):
+            subprocess.run(["git", "worktree", "add", "-b", name, str(wt), "main"], cwd=main_repo, check=True, capture_output=True)
+
+        # 1. no-gain state-set logs dead-end to shared ledger and surfaces automatically in preflight!
+        ng = self.run_helper(
+            "state-set", "--issue", "MUL-1", "--rsi-transition", "no-gain",
+            "--repo", str(wt_a),
+            "--hypothesis", "Batch size 64 failed to improve latency",
+            "--metric-delta", "p95: 250ms -> 252ms",
+            "--note", "discarded before landing",
+        )
+        self.assertEqual(ng.returncode, 0, ng.stderr)
+        ng_json = json.loads(ng.stdout)
+        self.assertEqual(ng_json["ledger_entry"]["status"], "no-gain")
+
+        pf_b = json.loads(self.run_helper("preflight", "--issue", "MUL-1", "--repo", str(wt_b)).stdout)
+        self.assertEqual(pf_b["ledger"]["total_entries"], 1)
+        self.assertEqual(pf_b["ledger"]["dead_end_count"], 1)
+        self.assertEqual(pf_b["ledger"]["recent_dead_ends"][0]["hypothesis"], "Batch size 64 failed to improve latency")
+        # Ledger lives inside <git-common-dir> -> zero untracked files in worktrees!
+        self.assertEqual(
+            subprocess.run(["git", "status", "--porcelain"], cwd=main_repo, capture_output=True, text=True, check=True).stdout.strip(),
+            "",
+        )
+
+        # 2. Prepare two disjoint commits in wt_a and wt_b; land guardrails reject main/dirty/wrong-SHA.
+        (wt_a / "mod_a.py").write_text("A = 1\n", encoding="utf-8")
+        (wt_a / "shared.py").write_text("VALUE = 10\n", encoding="utf-8")
+        subprocess.run(["git", "add", "mod_a.py", "shared.py"], cwd=wt_a, check=True)
+        subprocess.run(["git", "commit", "-m", "feat: slice A"], cwd=wt_a, check=True, capture_output=True)
+        sha_a = subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt_a, capture_output=True, text=True, check=True).stdout.strip()
+
+        (wt_b / "mod_b.py").write_text("B = 2\n", encoding="utf-8")
+        subprocess.run(["git", "add", "mod_b.py"], cwd=wt_b, check=True)
+        subprocess.run(["git", "commit", "-m", "feat: slice B"], cwd=wt_b, check=True, capture_output=True)
+        sha_b = subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt_b, capture_output=True, text=True, check=True).stdout.strip()
+
+        self.assertNotEqual(
+            self.run_helper("land", "--target-branch", "main", "--repo", str(wt_a), "--issue", "MUL-1").returncode,
+            0,
+        )
+        self.assertNotEqual(
+            self.run_helper(
+                "land", "--target-branch", "dev/rsi", "--repo", str(wt_a), "--issue", "MUL-1",
+                "--expected-candidate-sha", "deadbeef",
+            ).returncode,
+            0,
+        )
+
+        # 3. Run BOTH landings concurrently -> Refinery flock serializes them so BOTH land cleanly!
+        land_env = {**self.env, "MULTICA_WORKSPACE_ID": "workspace-1", "MULTICA_ISSUE_ID": "MUL-1"}
+        p_a = subprocess.Popen(
+            [
+                sys.executable, "-B", str(HELPER), "--workspace-id", "workspace-1",
+                "land", "--target-branch", "dev/rsi", "--repo", str(wt_a), "--issue", "MUL-1",
+                "--expected-candidate-sha", sha_a,
+                "--verify-cmd", "python3 -B -c 'import mod_a'",
+                "--hypothesis", "Slice A", "--metric-delta", "ok",
+            ],
+            cwd=self.folder, env=land_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        p_b = subprocess.Popen(
+            [
+                sys.executable, "-B", str(HELPER), "--workspace-id", "workspace-1",
+                "land", "--target-branch", "dev/rsi", "--repo", str(wt_b), "--issue", "MUL-1",
+                "--expected-candidate-sha", sha_b,
+                "--verify-cmd", "python3 -B -c 'import mod_b'",
+                "--hypothesis", "Slice B", "--metric-delta", "ok",
+            ],
+            cwd=self.folder, env=land_env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )
+        out_a, err_a = p_a.communicate(timeout=60)
+        out_b, err_b = p_b.communicate(timeout=60)
+        self.assertEqual(p_a.returncode, 0, err_a)
+        self.assertEqual(p_b.returncode, 0, err_b)
+        land_a = json.loads(out_a)
+        land_b = json.loads(out_b)
+        self.assertIs(land_a["remote_verified"], True)
+        self.assertIs(land_b["remote_verified"], True)
+
+        # Verify BOTH mod_a.py and mod_b.py exist on origin/dev/rsi!
+        remote_tip = subprocess.run(
+            ["git", "-C", str(bare_remote), "rev-parse", "refs/heads/dev/rsi"],
+            capture_output=True, text=True, check=True,
+        ).stdout.strip()
+        tree_files = subprocess.run(
+            ["git", "-C", str(bare_remote), "ls-tree", "--name-only", remote_tip],
+            capture_output=True, text=True, check=True,
+        ).stdout.splitlines()
+        self.assertIn("mod_a.py", tree_files)
+        self.assertIn("mod_b.py", tree_files)
+
+        # 4. Conflicting edit on shared.py -> land aborts cleanly, leaves remote tip untouched, logs conflict!
+        (wt_conflict / "shared.py").write_text("VALUE = 999\n", encoding="utf-8")
+        subprocess.run(["git", "add", "shared.py"], cwd=wt_conflict, check=True)
+        subprocess.run(["git", "commit", "-m", "conflicting shared.py"], cwd=wt_conflict, check=True, capture_output=True)
+        conflict_res = self.run_helper(
+            "land", "--target-branch", "dev/rsi", "--repo", str(wt_conflict), "--issue", "MUL-1",
+            "--hypothesis", "Conflicting shared change",
+            MULTICA_WORKSPACE_ID="workspace-1", MULTICA_ISSUE_ID="MUL-1",
+        )
+        self.assertNotEqual(conflict_res.returncode, 0)
+        self.assertEqual(
+            subprocess.run(["git", "status", "--porcelain"], cwd=wt_conflict, capture_output=True, text=True, check=True).stdout.strip(),
+            "",
+        )
+        self.assertEqual(
+            subprocess.run(["git", "-C", str(bare_remote), "rev-parse", "refs/heads/dev/rsi"], capture_output=True, text=True, check=True).stdout.strip(),
+            remote_tip,
+        )
+
+        # 5. Failing post-merge --verify-cmd -> rolls back local merge without pushing, logs failed!
+        (wt_fail / "broken.py").write_text("BROKEN = 1\n", encoding="utf-8")
+        subprocess.run(["git", "add", "broken.py"], cwd=wt_fail, check=True)
+        subprocess.run(["git", "commit", "-m", "broken slice"], cwd=wt_fail, check=True, capture_output=True)
+        pre_fail_head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt_fail, capture_output=True, text=True, check=True).stdout.strip()
+        fail_res = self.run_helper(
+            "land", "--target-branch", "dev/rsi", "--repo", str(wt_fail), "--issue", "MUL-1",
+            "--verify-cmd", "python3 -B -c 'import sys; sys.exit(1)'",
+            "--hypothesis", "Failing post-merge check",
+            MULTICA_WORKSPACE_ID="workspace-1", MULTICA_ISSUE_ID="MUL-1",
+        )
+        self.assertNotEqual(fail_res.returncode, 0)
+        self.assertEqual(
+            subprocess.run(["git", "rev-parse", "HEAD"], cwd=wt_fail, capture_output=True, text=True, check=True).stdout.strip(),
+            pre_fail_head,
+        )
+        self.assertEqual(
+            subprocess.run(["git", "-C", str(bare_remote), "rev-parse", "refs/heads/dev/rsi"], capture_output=True, text=True, check=True).stdout.strip(),
+            remote_tip,
+        )
+
+        # 6. Clean post-landing revert of the latest landed commit (works for both merge and normal commits!).
+        subprocess.run(["git", "fetch", "origin", "dev/rsi"], cwd=main_repo, check=True, capture_output=True)
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "task/revert", str(wt_revert), "origin/dev/rsi"],
+            cwd=main_repo, check=True, capture_output=True,
+        )
+        rev_res = self.run_helper(
+            "land", "--target-branch", "dev/rsi", "--repo", str(wt_revert), "--issue", "MUL-1",
+            "--revert", remote_tip,
+            "--verify-cmd", "python3 -B -c 'import test_redlines'",
+            "--hypothesis", "Rollback regressed commit",
+            MULTICA_WORKSPACE_ID="workspace-1", MULTICA_ISSUE_ID="MUL-1",
+        )
+        self.assertEqual(rev_res.returncode, 0, rev_res.stderr)
+        rev_json = json.loads(rev_res.stdout)
+        self.assertEqual(rev_json["mode"], "revert")
+        self.assertEqual(rev_json["ledger_entry"]["status"], "reverted")
+
+        # Verify ledger captured keep + no-gain + conflict + failed + reverted accurately!
+        led = json.loads(self.run_helper("ledger", "list", "--repo", str(main_repo), "--limit", "20").stdout)
+        statuses = [row["status"] for row in led["recent_entries"]]
+        self.assertEqual(statuses.count("keep"), 2)
+        self.assertIn("no-gain", statuses)
+        self.assertIn("conflict", statuses)
+        self.assertIn("failed", statuses)
+        self.assertIn("reverted", statuses)
+
 
 if __name__ == "__main__":
     unittest.main()

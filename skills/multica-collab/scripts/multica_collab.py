@@ -2,16 +2,24 @@
 """Deterministic Multica 0.13.0+ collaboration helper for agent runs.
 
 Provides:
-- preflight: issue + sibling overlap + token usage + metadata + worktree Git + redline summary
+- preflight: issue + sibling overlap + token usage + metadata + language + worktree Git + redline + ledger summary
 - state-get / state-set: explicit-type issue metadata KV + RSI guardrail state machine + redline locking
 - check-redlines: deterministic SHA-256 verification of locked Mandate redline paths
 - guard-hook: PreToolUse safety guardrail (headless deny + exit 2) for dangerous shell/Git ops & locked redlines
 - pre-push-check / install-git-hooks: runtime-agnostic Git pre-push guardrail across all worktrees
+- ledger: append-only cross-worktree RSI dead-end & experiment ledger (multica-rsi-ledger.tsv)
+- land: serialized Refinery landing & clean git-revert gate (flock + merge + verify + redlines + push + ledger)
 - sync-dag: offline validation + idempotent staged/DAG child synchronization
 """
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from datetime import datetime, timezone
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None
 import hashlib
 import json
 import os
@@ -1207,6 +1215,454 @@ def cmd_install_git_hooks(args):
     }
 
 
+LEDGER_COLUMNS = (
+    "ts",
+    "issue",
+    "cycle",
+    "status",
+    "candidate_sha",
+    "landed_sha",
+    "metric_delta",
+    "hypothesis",
+    "note",
+)
+LEDGER_STATUSES = ("keep", "no-gain", "reverted", "conflict", "failed")
+DEAD_END_STATUSES = {"no-gain", "reverted", "conflict", "failed"}
+DEFAULT_LEDGER_FILENAME = "multica-rsi-ledger.tsv"
+DEFAULT_LAND_LOCK_FILENAME = "multica-land.lock"
+
+
+def resolve_git_common_dir(repo_path):
+    repo = Path(repo_path)
+    if not repo.exists() or not repo.is_dir():
+        raise CollabError(f"Repository path does not exist or is not a directory: {repo}")
+    repo = repo.resolve()
+    proc = subprocess.run(
+        ["git", "-C", str(repo), "rev-parse", "--git-common-dir"],
+        capture_output=True,
+        text=True,
+        timeout=15,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        raise CollabError(f"Not a Git repository or cannot resolve git common dir: {repo}")
+    return (repo / proc.stdout.strip()).resolve()
+
+
+@contextmanager
+def _repo_file_lock(lock_path, timeout=60.0):
+    lock_file = Path(lock_path)
+    if lock_file.exists() and lock_file.is_symlink():
+        raise CollabError(f"Refusing symlink lock file: {lock_file}")
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(str(lock_file), os.O_CREAT | os.O_RDWR, 0o644)
+    try:
+        if fcntl is not None:
+            deadline = time.monotonic() + max(0.0, float(timeout))
+            while True:
+                try:
+                    fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() >= deadline:
+                        raise CollabError(
+                            f"Timed out after {timeout}s waiting for repository lock {lock_file}"
+                        )
+                    time.sleep(0.05)
+        yield lock_file
+    finally:
+        if fcntl is not None:
+            try:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+            except OSError:
+                pass
+        os.close(fd)
+
+
+def _sanitize_tsv_field(value):
+    if value is None:
+        return ""
+    return re.sub(r"[\t\r\n]+", " ", str(value)).strip()
+
+
+def resolve_ledger_path(repo_path=None, explicit_ledger=None):
+    if explicit_ledger:
+        path = Path(explicit_ledger).expanduser().resolve()
+        if path.exists() and path.is_symlink():
+            raise CollabError(f"Refusing symlink ledger path: {path}")
+        return path
+    common_dir = resolve_git_common_dir(repo_path or os.getcwd())
+    path = (common_dir / DEFAULT_LEDGER_FILENAME).resolve()
+    if path.exists() and path.is_symlink():
+        raise CollabError(f"Refusing symlink ledger path: {path}")
+    return path
+
+
+def append_ledger_entry(
+    ledger_path,
+    *,
+    status,
+    hypothesis="",
+    issue="",
+    cycle="",
+    candidate_sha="",
+    landed_sha="",
+    metric_delta="",
+    note="",
+    ts=None,
+    lock_timeout=30.0,
+):
+    if status not in LEDGER_STATUSES:
+        raise CollabError(f"Invalid ledger status {status!r}; expected one of {LEDGER_STATUSES}")
+    path = Path(ledger_path)
+    if path.exists() and path.is_symlink():
+        raise CollabError(f"Refusing symlink ledger path: {path}")
+    entry = {
+        "ts": _sanitize_tsv_field(ts or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")),
+        "issue": _sanitize_tsv_field(issue),
+        "cycle": _sanitize_tsv_field(cycle),
+        "status": status,
+        "candidate_sha": _sanitize_tsv_field(candidate_sha),
+        "landed_sha": _sanitize_tsv_field(landed_sha),
+        "metric_delta": _sanitize_tsv_field(metric_delta),
+        "hypothesis": _sanitize_tsv_field(hypothesis),
+        "note": _sanitize_tsv_field(note),
+    }
+    lock_file = path.with_name(path.name + ".lock")
+    with _repo_file_lock(lock_file, timeout=lock_timeout):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        needs_header = (not path.exists()) or (path.stat().st_size == 0)
+        with path.open("a", encoding="utf-8") as fh:
+            if needs_header:
+                fh.write("\t".join(LEDGER_COLUMNS) + "\n")
+            fh.write("\t".join(entry[col] for col in LEDGER_COLUMNS) + "\n")
+            fh.flush()
+    return entry
+
+
+def read_ledger_entries(ledger_path, limit=10, status_filter=None):
+    path = Path(ledger_path)
+    if not path.exists():
+        return {
+            "path": str(path),
+            "exists": False,
+            "total_entries": 0,
+            "dead_end_count": 0,
+            "recent_dead_ends": [],
+            "recent_entries": [],
+        }
+    if path.is_symlink():
+        raise CollabError(f"Refusing symlink ledger path: {path}")
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+    entries = []
+    for idx, line in enumerate(lines):
+        if not line.strip():
+            continue
+        parts = line.split("\t")
+        if idx == 0 and parts[: len(LEDGER_COLUMNS)] == list(LEDGER_COLUMNS):
+            continue
+        while len(parts) < len(LEDGER_COLUMNS):
+            parts.append("")
+        row = dict(zip(LEDGER_COLUMNS, parts[: len(LEDGER_COLUMNS)]))
+        entries.append(row)
+
+    dead_ends = [row for row in entries if row.get("status") in DEAD_END_STATUSES]
+    filtered = [row for row in entries if row.get("status") == status_filter] if status_filter else entries
+    cap = max(0, int(limit)) if limit is not None else len(filtered)
+    recent_entries = filtered[-cap:] if cap > 0 else []
+    recent_dead_ends = dead_ends[-cap:] if cap > 0 else []
+    return {
+        "path": str(path),
+        "exists": True,
+        "total_entries": len(entries),
+        "dead_end_count": len(dead_ends),
+        "recent_dead_ends": recent_dead_ends,
+        "recent_entries": recent_entries,
+    }
+
+
+def summarize_ledger_for_preflight(repo_path, skip_git=False):
+    empty = {
+        "path": None,
+        "exists": False,
+        "total_entries": 0,
+        "dead_end_count": 0,
+        "recent_dead_ends": [],
+        "recent_entries": [],
+    }
+    if skip_git:
+        return empty
+    try:
+        ledger_path = resolve_ledger_path(repo_path)
+        return read_ledger_entries(ledger_path, limit=5)
+    except CollabError:
+        return empty
+
+
+def cmd_ledger(args):
+    action = args.ledger_action
+    ledger_path = resolve_ledger_path(getattr(args, "repo", None), getattr(args, "ledger", None))
+    if action == "list":
+        return read_ledger_entries(
+            ledger_path,
+            limit=getattr(args, "limit", 10),
+            status_filter=getattr(args, "status", None),
+        )
+    if action == "add":
+        entry = append_ledger_entry(
+            ledger_path,
+            status=args.status,
+            hypothesis=args.hypothesis or "",
+            issue=args.issue or "",
+            cycle=args.cycle if args.cycle is not None else "",
+            candidate_sha=args.candidate_sha or "",
+            landed_sha=args.landed_sha or "",
+            metric_delta=args.metric_delta or "",
+            note=args.note or "",
+        )
+        return {"path": str(ledger_path), "entry": entry}
+    raise CollabError(f"Unknown ledger action: {action!r}")
+
+
+def _git_run(repo, *git_args, timeout=60):
+    try:
+        return subprocess.run(
+            ["git", "-C", str(repo), *git_args],
+            capture_output=True,
+            text=True,
+            timeout=timeout,
+        )
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise CollabError(f"Cannot run git {' '.join(git_args[:2])}: {type(error).__name__}") from error
+
+
+def _rollback_cmd_for_commit(repo, sha):
+    proc = _git_run(repo, "rev-list", "--parents", "-n", "1", sha)
+    if proc.returncode == 0:
+        parts = proc.stdout.strip().split()
+        if len(parts) >= 3:
+            return f"git revert -m 1 {sha}"
+    return f"git revert {sha}"
+
+
+def _restore_local_head(repo, pre_land_head):
+    cur = _git_run(repo, "rev-parse", "HEAD")
+    if cur.returncode == 0 and cur.stdout.strip() != pre_land_head:
+        _git_run(repo, "reset", "--hard", pre_land_head)
+
+
+def cmd_land(client, args):
+    repo = Path(args.repo or os.getcwd())
+    if not repo.exists() or not repo.is_dir():
+        raise CollabError(f"Repository path does not exist or is not a directory: {repo}")
+    repo = repo.resolve()
+
+    target_branch = normalize_branch_for_policy(args.target_branch)
+    # Strip any remote/ref prefix so git fetch/push refs/heads/<branch> stays canonical.
+    clean_branch = target_branch
+    for prefix in ("refs/heads/", "refs/remotes/origin/", "origin/"):
+        if clean_branch.lower().startswith(prefix):
+            clean_branch = clean_branch[len(prefix) :]
+    clean_branch = clean_branch.strip("/")
+
+    git_state = inspect_git_repo(repo)
+    if not git_state["is_git_repo"]:
+        raise CollabError(f"Not a Git repository: {repo}")
+    if git_state["detached_head"] or not git_state["branch"]:
+        raise CollabError("Refusing to land from detached HEAD; stay on the assigned task branch")
+    if git_state["dirty"]:
+        raise CollabError(
+            f"Working tree has {git_state['dirty_count']} uncommitted change(s); commit or clean before landing"
+        )
+
+    head_sha = git_state["head_sha"]
+    revert_sha = getattr(args, "revert_sha", None)
+    expected_sha = getattr(args, "expected_candidate_sha", None)
+    if expected_sha and not revert_sha:
+        exp = expected_sha.strip().lower()
+        if not head_sha or not head_sha.lower().startswith(exp):
+            raise CollabError(
+                f"HEAD ({head_sha}) does not match --expected-candidate-sha ({expected_sha})"
+            )
+
+    issue_ref = getattr(args, "issue", None) or os.environ.get("MULTICA_ISSUE_ID") or None
+    effective_meta = None
+    redline_source = None
+    redline_inherited = False
+    if issue_ref:
+        effective_meta, redline_source, redline_inherited = resolve_effective_redlines_metadata(client, issue_ref)
+        verify_redlines_against_metadata(effective_meta, repo, require_configured=False)
+
+    common_dir = resolve_git_common_dir(repo)
+    ledger_path = resolve_ledger_path(repo, getattr(args, "ledger", None))
+    lock_path = common_dir / DEFAULT_LAND_LOCK_FILENAME
+    verify_cmd = getattr(args, "verify_cmd", None)
+    mode = "revert" if revert_sha else "land"
+
+    if getattr(args, "dry_run", False):
+        return {
+            "dry_run": True,
+            "mode": mode,
+            "repo": str(repo),
+            "branch": git_state["branch"],
+            "head_sha": head_sha,
+            "target_branch": clean_branch,
+            "revert_sha": revert_sha,
+            "verify_cmd": verify_cmd,
+            "issue": issue_ref,
+            "lock_path": str(lock_path),
+            "ledger_path": str(ledger_path),
+        }
+
+    lock_timeout = float(getattr(args, "lock_timeout", 60.0))
+    cycle_val = getattr(args, "cycle", None)
+    if cycle_val is None and isinstance(effective_meta, dict) and effective_meta.get("cycle") is not None:
+        cycle_val = effective_meta.get("cycle")
+    hypothesis = getattr(args, "hypothesis", None) or (f"Revert {revert_sha}" if revert_sha else "")
+    metric_delta = getattr(args, "metric_delta", None) or ""
+
+    with _repo_file_lock(lock_path, timeout=lock_timeout):
+        pre_land_head = _git_run(repo, "rev-parse", "HEAD").stdout.strip()
+        candidate_sha = revert_sha.strip() if revert_sha else pre_land_head
+
+        # 1. Fetch latest target_branch from origin (if it already exists remotely).
+        remote_check = _git_run(repo, "ls-remote", "--heads", "origin", clean_branch)
+        if remote_check.returncode != 0:
+            raise CollabError(f"Failed to query origin for branch {clean_branch!r}: {remote_check.stderr.strip()}")
+        remote_exists = bool(remote_check.stdout.strip())
+        if remote_exists:
+            fetch = _git_run(repo, "fetch", "origin", clean_branch)
+            if fetch.returncode != 0:
+                raise CollabError(f"git fetch origin {clean_branch} failed: {fetch.stderr.strip()}")
+            remote_tip = _git_run(repo, "rev-parse", f"refs/remotes/origin/{clean_branch}").stdout.strip()
+            anc = _git_run(repo, "merge-base", "--is-ancestor", remote_tip, "HEAD")
+            if anc.returncode != 0:
+                merge = _git_run(repo, "merge", "--no-edit", f"refs/remotes/origin/{clean_branch}")
+                if merge.returncode != 0:
+                    _git_run(repo, "merge", "--abort")
+                    _restore_local_head(repo, pre_land_head)
+                    append_ledger_entry(
+                        ledger_path,
+                        status="conflict",
+                        issue=issue_ref or "",
+                        cycle=cycle_val if cycle_val is not None else "",
+                        candidate_sha=candidate_sha,
+                        metric_delta=metric_delta,
+                        hypothesis=hypothesis,
+                        note=f"Merge conflict against origin/{clean_branch}",
+                    )
+                    raise CollabError(
+                        f"Merge conflict integrating origin/{clean_branch}; aborted cleanly without pushing"
+                    )
+
+        # 2. If --revert was requested, create a clean non-destructive revert commit on top.
+        if revert_sha:
+            rev_resolved = _git_run(repo, "rev-parse", "--verify", f"{revert_sha}^{{commit}}")
+            if rev_resolved.returncode != 0:
+                _restore_local_head(repo, pre_land_head)
+                raise CollabError(f"Cannot resolve --revert commit {revert_sha!r}")
+            full_revert_sha = rev_resolved.stdout.strip()
+            candidate_sha = full_revert_sha
+            parents_proc = _git_run(repo, "rev-list", "--parents", "-n", "1", full_revert_sha)
+            is_merge_commit = parents_proc.returncode == 0 and len(parents_proc.stdout.strip().split()) >= 3
+            rev_args = ["revert", "--no-edit", "-m", "1", full_revert_sha] if is_merge_commit else ["revert", "--no-edit", full_revert_sha]
+            rev_proc = _git_run(repo, *rev_args)
+            if rev_proc.returncode != 0:
+                _git_run(repo, "revert", "--abort")
+                _restore_local_head(repo, pre_land_head)
+                raise CollabError(
+                    f"git revert of {full_revert_sha} conflicted and was aborted cleanly: {rev_proc.stderr.strip()}"
+                )
+
+        # 3. Post-integration verification command (runs on the combined integrated tree BEFORE push!).
+        if verify_cmd:
+            try:
+                vproc = subprocess.run(
+                    verify_cmd,
+                    shell=True,
+                    cwd=str(repo),
+                    capture_output=True,
+                    text=True,
+                    timeout=300,
+                )
+            except (OSError, subprocess.TimeoutExpired) as error:
+                _restore_local_head(repo, pre_land_head)
+                raise CollabError(f"Post-merge verification command error: {type(error).__name__}") from error
+            if vproc.returncode != 0:
+                _restore_local_head(repo, pre_land_head)
+                append_ledger_entry(
+                    ledger_path,
+                    status="failed",
+                    issue=issue_ref or "",
+                    cycle=cycle_val if cycle_val is not None else "",
+                    candidate_sha=candidate_sha,
+                    metric_delta=metric_delta,
+                    hypothesis=hypothesis,
+                    note=f"verify-cmd exited {vproc.returncode}",
+                )
+                raise CollabError(
+                    f"Post-merge verification failed (exit {vproc.returncode}); rolled back local merge without pushing"
+                )
+
+        # 4. Re-verify locked redlines AFTER merge/revert and verification command.
+        redline_report = None
+        if effective_meta is not None:
+            try:
+                redline_report = verify_redlines_against_metadata(effective_meta, repo, require_configured=False)
+            except CollabError:
+                _restore_local_head(repo, pre_land_head)
+                raise
+
+        # 5. Non-force push onto target_branch (passes through .git/hooks/pre-push) + remote readback.
+        landed_sha = _git_run(repo, "rev-parse", "HEAD").stdout.strip()
+        push = _git_run(repo, "push", "origin", f"HEAD:refs/heads/{clean_branch}", timeout=120)
+        if push.returncode != 0:
+            _restore_local_head(repo, pre_land_head)
+            raise CollabError(
+                f"git push origin HEAD:{clean_branch} failed: {(push.stderr or push.stdout).strip()}"
+            )
+
+        readback = _git_run(repo, "ls-remote", "origin", f"refs/heads/{clean_branch}")
+        if readback.returncode != 0 or not readback.stdout.strip():
+            raise CollabError(f"Remote readback failed for refs/heads/{clean_branch}")
+        remote_sha = readback.stdout.strip().split()[0]
+        if remote_sha != landed_sha:
+            raise CollabError(
+                f"Remote readback mismatch for {clean_branch}: expected {landed_sha}, observed {remote_sha}"
+            )
+
+        rollback_cmd = _rollback_cmd_for_commit(repo, landed_sha)
+        ledger_status = "reverted" if revert_sha else "keep"
+        ledger_entry = append_ledger_entry(
+            ledger_path,
+            status=ledger_status,
+            issue=issue_ref or "",
+            cycle=cycle_val if cycle_val is not None else "",
+            candidate_sha=candidate_sha,
+            landed_sha=landed_sha,
+            metric_delta=metric_delta,
+            hypothesis=hypothesis,
+            note=rollback_cmd,
+        )
+
+    return {
+        "ok": True,
+        "mode": mode,
+        "repo": str(repo),
+        "branch": git_state["branch"],
+        "target_branch": clean_branch,
+        "candidate_sha": candidate_sha,
+        "landed_sha": landed_sha,
+        "remote_verified": True,
+        "rollback_cmd": rollback_cmd,
+        "issue": issue_ref,
+        "redline_source_issue": redline_source if (redline_report and redline_report["configured"]) else None,
+        "inherited_from_parent": redline_inherited if (redline_report and redline_report["configured"]) else False,
+        "redlines": redline_report,
+        "ledger_path": str(ledger_path),
+        "ledger_entry": ledger_entry,
+    }
+
+
 def _has_stop_signal(content):
     if not isinstance(content, str) or not content:
         return False
@@ -1521,6 +1977,7 @@ def cmd_preflight(client, args):
         },
         "git": git_state,
         "redlines": redlines_summary,
+        "ledger": summarize_ledger_for_preflight(args.repo or os.getcwd(), skip_git=skip_git),
     }
 
     if include_triage:
@@ -1915,7 +2372,23 @@ def cmd_state_set(client, args):
         if isinstance(resp, dict):
             latest_map = resp
 
-    return {
+    ledger_entry = None
+    if transition == "no-gain" and (getattr(args, "hypothesis", None) or getattr(args, "note", None)):
+        ledger_target = getattr(args, "ledger", None)
+        if ledger_target or repo_arg:
+            lpath = resolve_ledger_path(repo_arg, ledger_target)
+            ledger_entry = append_ledger_entry(
+                lpath,
+                status="no-gain",
+                issue=args.issue,
+                cycle=latest_map.get("cycle", merged.get("cycle", "")),
+                candidate_sha=latest_map.get("candidate_sha", merged.get("candidate_sha", "")),
+                metric_delta=getattr(args, "metric_delta", None) or "",
+                hypothesis=getattr(args, "hypothesis", None) or "",
+                note=getattr(args, "note", None) or "",
+            )
+
+    out_payload = {
         "issue_id": args.issue,
         "dry_run": False,
         "updates": updates_summary,
@@ -1923,6 +2396,9 @@ def cmd_state_set(client, args):
         "key_node_required": latest_map.get("key_node_required", key_node_required),
         "key_node_reasons": key_node_reasons,
     }
+    if ledger_entry is not None:
+        out_payload["ledger_entry"] = ledger_entry
+    return out_payload
 
 
 def load_and_validate_dag_spec(spec_path):
@@ -2500,7 +2976,11 @@ def build_parser():
     p_set.add_argument("--verify-human", action="store_true", help="With human-steer, verify a new human member comment exists on the issue")
     p_set.add_argument("--human-comment-id", default=None, help="With human-steer, verify this exact comment ID belongs to a human member and is unconsumed")
     p_set.add_argument("--redline-path", dest="redline_paths", action="append", default=[], metavar="RELPATH", help="Repository-relative redline file or directory to fingerprint-lock (requires init or verified human-steer)")
-    p_set.add_argument("--repo", default=None, help="Local Git worktree/repository directory for redline locking or cycle-pass/chain-auto verification")
+    p_set.add_argument("--repo", default=None, help="Local Git worktree/repository directory for redline locking, cycle-pass/chain-auto verification, or no-gain ledger logging")
+    p_set.add_argument("--ledger", default=None, help="Optional explicit RSI ledger TSV path when logging a no-gain entry")
+    p_set.add_argument("--hypothesis", default=None, help="Optional hypothesis summary recorded into the RSI ledger on --rsi-transition no-gain")
+    p_set.add_argument("--metric-delta", default=None, help="Optional before->after metric delta recorded into the RSI ledger on --rsi-transition no-gain")
+    p_set.add_argument("--note", default=None, help="Optional reason/note recorded into the RSI ledger on --rsi-transition no-gain")
     p_set.add_argument("--dry-run", action="store_true", help="Validate and compute updates without writing to Multica")
 
     p_red = subparsers.add_parser("check-redlines", parents=[common], help="Verify locked Mandate redline paths against their stored SHA-256 digest")
@@ -2529,6 +3009,40 @@ def build_parser():
     scope_group.add_argument("--global", dest="global_scope", action="store_true", help="Configure user-global core.hooksPath so daemon github_repo .repos checkouts also inherit pre-push guardrails")
     p_hooks.add_argument("--force", action="store_true", help="Overwrite an existing unmanaged pre-push hook")
     p_hooks.add_argument("--dry-run", action="store_true", help="Preview hook installation without writing files or git config")
+
+    p_ledger = subparsers.add_parser("ledger", parents=[common], help="Read or append entries in the cross-worktree RSI experiment/dead-end ledger (TSV)")
+    ledger_sub = p_ledger.add_subparsers(dest="ledger_action", required=True)
+    p_ledger_list = ledger_sub.add_parser("list", parents=[common], help="Read recent RSI ledger entries and dead-ends")
+    p_ledger_list.add_argument("--repo", default=None, help="Local Git repository/worktree root (default: CWD)")
+    p_ledger_list.add_argument("--ledger", default=None, help="Optional explicit ledger TSV path (default: <git-common-dir>/multica-rsi-ledger.tsv)")
+    p_ledger_list.add_argument("--limit", type=int, default=10, help="Maximum recent entries to return (default: 10)")
+    p_ledger_list.add_argument("--status", choices=LEDGER_STATUSES, default=None, help="Filter entries by status")
+
+    p_ledger_add = ledger_sub.add_parser("add", parents=[common], help="Append one entry to the RSI ledger")
+    p_ledger_add.add_argument("--status", choices=LEDGER_STATUSES, required=True, help="Outcome status (keep, no-gain, reverted, conflict, failed)")
+    p_ledger_add.add_argument("--hypothesis", required=True, help="Concise description of the tested hypothesis")
+    p_ledger_add.add_argument("--issue", default=None, help="Optional Multica issue ID")
+    p_ledger_add.add_argument("--cycle", type=int, default=None, help="Optional RSI cycle number")
+    p_ledger_add.add_argument("--candidate-sha", default=None, help="Candidate commit SHA")
+    p_ledger_add.add_argument("--landed-sha", default=None, help="Landed commit SHA (if kept/reverted)")
+    p_ledger_add.add_argument("--metric-delta", default=None, help="Observed before->after metric delta")
+    p_ledger_add.add_argument("--note", default=None, help="Reason, blocker, or rollback command")
+    p_ledger_add.add_argument("--repo", default=None, help="Local Git repository/worktree root (default: CWD)")
+    p_ledger_add.add_argument("--ledger", default=None, help="Optional explicit ledger TSV path")
+
+    p_land = subparsers.add_parser("land", parents=[common], help="Serialized Refinery landing or clean git-revert gate onto an authorized dev/integration branch")
+    p_land.add_argument("--target-branch", required=True, help="Authorized non-protected target branch on origin")
+    p_land.add_argument("--repo", default=None, help="Local Git worktree/repository root (default: CWD)")
+    p_land.add_argument("--issue", default=None, help="Optional Multica issue ID for redline verification (falls back to MULTICA_ISSUE_ID)")
+    p_land.add_argument("--expected-candidate-sha", default=None, help="Assert HEAD matches the independently reviewed PASS candidate SHA")
+    p_land.add_argument("--verify-cmd", default=None, help="Shell verification command executed after merging origin/<target-branch> and before pushing")
+    p_land.add_argument("--revert", dest="revert_sha", default=None, help="Cleanly git-revert this previously landed commit (auto-handles -m 1 for merge commits)")
+    p_land.add_argument("--cycle", type=int, default=None, help="Optional RSI cycle number for ledger logging")
+    p_land.add_argument("--hypothesis", default=None, help="Concise hypothesis summary for ledger logging")
+    p_land.add_argument("--metric-delta", default=None, help="Before->after metric delta for ledger logging")
+    p_land.add_argument("--ledger", default=None, help="Optional explicit RSI ledger TSV path")
+    p_land.add_argument("--lock-timeout", type=float, default=60.0, help="Seconds to wait for the repository landing mutex (default: 60)")
+    p_land.add_argument("--dry-run", action="store_true", help="Validate branch, cleanliness, candidate SHA, and redlines without modifying Git")
 
     p_dag = subparsers.add_parser("sync-dag", parents=[common], help="Validate and synchronize staged/DAG sub-issues")
     p_dag.add_argument("--parent", required=True, help="Parent issue UUID or identifier")
@@ -2562,6 +3076,10 @@ def main(argv=None):
             result = cmd_pre_push_check(client, args)
         elif args.subcommand == "install-git-hooks":
             result = cmd_install_git_hooks(args)
+        elif args.subcommand == "ledger":
+            result = cmd_ledger(args)
+        elif args.subcommand == "land":
+            result = cmd_land(client, args)
         elif args.subcommand == "sync-dag":
             result = cmd_sync_dag(client, args)
         else:
