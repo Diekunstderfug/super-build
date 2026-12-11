@@ -127,7 +127,7 @@ Lead selects from the current squad's roster. The question, required output, and
 | [Software Engineer](agents/software-engineer.md) | A specified change, prototype, or repair is authorized. | A candidate implementation, checks, and verified branch landing when authorized. |
 | [Test & Code Review Engineer](agents/test-code-review-engineer.md) | Code and test effectiveness need independent assessment. | Findings, a scoped verdict, and closure checks. |
 | [Verifier](agents/verifier.md) | A scientific, measured-benefit, or consequential design claim needs independent assessment. | Evidence assessment, uncertainty, and applicability limits. |
-| [Advisor](agents/advisor.md) | A hypothesis, plan, pivot, or Key-Node card needs an independent pre-commitment second opinion. | Brief `nit`/`concern`/`blocker` advisory (`PROCEED` / `PIVOT` / `STOP & HARVEST`) or silence. |
+| [Advisor](agents/advisor.md) | A committed hypothesis or Key-Node card needs an independent second opinion (one asynchronous Advisor per parent task, never awaited). | Silent `nit`/`concern` notes in parent `advisor_*` metadata; a comment only for a `blocker`. |
 
 [Lead](agents/lead.md) owns top-level planning, routing, dependencies, the remaining budget, human decisions, and the integrated answer. Product Manager's explanation is optional and can be requested at any stage. A direct specialist request returns to you without requiring a squad. Independent assignments can run in parallel when ownership, interfaces, and write boundaries are distinct.
 

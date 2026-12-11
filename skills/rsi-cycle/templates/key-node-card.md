@@ -24,7 +24,7 @@
 - **Verification & redlines**: required checks preserving all redlines.
 - **Budget & stop rule**: cycle ceiling and halt trigger.
 - **ROI recommendation**: `Continue Cycle N+1` or `Stop & Harvest`, with the reason (remaining dominant cost vs marginal gain and budget).
-- **Advisor review**: severity + recommendation + Lead's accepted/rejected reason (or `not consulted`).
+- **Advisor review**: accepted/rejected reasons for this cycle's Advisor notes (from `advisor_*` metadata), or `none` / `not consulted`.
 
 ## Decision requested (reply with 1 line)
 
