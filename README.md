@@ -1,6 +1,6 @@
 # Super Build
 
-A deeply customized **Multica multi-agent workflow and autonomous RSI architecture** built with **9 agent roles, 6 squad presets, 15 skills, and native Multica `0.13.0+` collaboration and project-ops tooling** for open research, data analysis, system design, software delivery, and Key-Node autonomous recursive self-improvement (RSI).
+A deeply customized **Multica multi-agent workflow and autonomous RSI architecture** built with **10 agent roles, 6 squad presets, 15 skills, and native Multica `0.13.0+` collaboration and project-ops tooling** for open research, data analysis, system design, software delivery, and Key-Node autonomous recursive self-improvement (RSI).
 
 Give a clear task directly to a specialist, or assign a squad when work needs coordination: **Lead plans backward from outcomes, dispatches focused briefs, triages delta returns concurrently, and synthesizes decisions once.** Specialists remain squad-agnostic and contribute to a defined slice of the task.
 
@@ -14,7 +14,7 @@ This repository ships reusable agent profiles, skills, squad policies, determini
 | --- | --- |
 | What is it? | A Multica `0.13.0+` multi-agent engineering and autonomous RSI architecture supporting direct specialist runs and Leader-coordinated squads. |
 | What work does it cover? | Open research and paper review, data analysis, engineering design, software delivery, and Key-Node autonomous RSI iteration. |
-| What is included? | 9 agent roles, 6 squad presets, 15 skills (14 domain/method skills plus `multica-collab`), a fail-closed plain-text bundle compiler, fleet & project configurators, and worked examples. |
+| What is included? | 10 agent roles, 6 squad presets, 15 skills (14 domain/method skills plus `multica-collab`), a fail-closed plain-text bundle compiler, fleet & project configurators, and worked examples. |
 | What is new in this architecture? | Planning-first Lead (`plan-work`), lossless 4-part delta returns with concurrent `preflight --triage`, Key-Node RSI loops (`rsi-loop` + `rsi-cycle`) with verified direct dev-branch landing, native `0.13.0+` collaboration helpers (`multica-collab`), direct UTF-8 packaging without `.zip`, and project-ops automation (`configure_project.py`). |
 | What do I need to run it? | Python 3.12+, an authenticated Multica CLI (`0.7.1+`, `0.13.0+` recommended), a target workspace, and a configured runtime. See [fresh-workspace setup](docs/new-workspace-pilot.md). |
 | How do I verify it? | Offline tests and `setup.py --doctor` validate packaging, scripts, and host readiness; a live workspace pilot is required to verify agent routing and behavior. See [validation limits](VALIDATION.md). |
@@ -26,7 +26,7 @@ Super Build separates agent capability, reusable methods, squad orchestration, a
 ```mermaid
 flowchart TD
     subgraph L1["1. Authoring & Plain-Text Packaging"]
-        SRC["agents/ (9) · squads/ (6) · skills/ (15)"]
+        SRC["agents/ (10) · squads/ (6) · skills/ (15)"]
         PREP["scripts/prepare.py · UTF-8 fail-closed validator"]
         BUNDLE["build/multica/*.md + bundle.json · SHA-256, no .zip"]
         SRC --> PREP --> BUNDLE
@@ -76,7 +76,7 @@ flowchart TD
    - Anti-drift guardrails forbid weakening evaluation redlines, halt automatically after **2 consecutive no-gain or regressing cycles**, preserve dead-end memory, and authorize **verified direct dev/integration branch landing** (`git push origin HEAD:<target_branch>` + `git ls-remote` readback) after independent `PASS`—while keeping `main`, `master`, and production/release branches behind explicit human release authority. Optional runtime watchdog integration is documented in [OMP Advisor notes](docs/omp-advisor.md).
 
 4. **Native Multica `0.13.0+` collaboration & direct plain-text packaging**
-   - [`multica-collab`](skills/multica-collab/SKILL.md) (bound across all 9 roles alongside built-in `multica-platform`) provides a zero-dependency stdlib CLI helper ([`multica_collab.py`](skills/multica-collab/scripts/multica_collab.py)) for concurrent `preflight --triage`, typed (`--type string|number|bool`) `issue metadata` coordination/RSI state transitions (`state-get`/`state-set`), acyclic `--stage` / `--blocked-by` sub-issue DAG sync (`sync-dag`), `multica doc` persistence across ephemeral worktrees, `runs --siblings` / `issue usage` lower-bound telemetry, and managed-worktree Git safety.
+   - [`multica-collab`](skills/multica-collab/SKILL.md) (bound across all 10 roles alongside built-in `multica-platform`) provides a zero-dependency stdlib CLI helper ([`multica_collab.py`](skills/multica-collab/scripts/multica_collab.py)) for concurrent `preflight --triage`, typed (`--type string|number|bool`) `issue metadata` coordination/RSI state transitions (`state-get`/`state-set`), acyclic `--stage` / `--blocked-by` sub-issue DAG sync (`sync-dag`), `multica doc` persistence across ephemeral worktrees, `runs --siblings` / `issue usage` lower-bound telemetry, and managed-worktree Git safety.
    - [`scripts/prepare.py`](scripts/prepare.py) compiles plain-text prompts (`build/multica/{agents,squads}/*.md`) and a deterministic SHA-256 `bundle.json` skill inventory directly from `skills/<name>/` (no intermediate `.zip` archives), failing closed on invalid UTF-8, secrets, binaries, symlinks, or Open Agent Skills size/file bounds, paired with `--base-revision`-guarded skill sync and project-ops provisioning ([`scripts/configure_project.py`](scripts/configure_project.py)).
 
 ## Who gets triggered?
@@ -127,6 +127,7 @@ Lead selects from the current squad's roster. The question, required output, and
 | [Software Engineer](agents/software-engineer.md) | A specified change, prototype, or repair is authorized. | A candidate implementation, checks, and verified branch landing when authorized. |
 | [Test & Code Review Engineer](agents/test-code-review-engineer.md) | Code and test effectiveness need independent assessment. | Findings, a scoped verdict, and closure checks. |
 | [Verifier](agents/verifier.md) | A scientific, measured-benefit, or consequential design claim needs independent assessment. | Evidence assessment, uncertainty, and applicability limits. |
+| [Advisor](agents/advisor.md) | A hypothesis, plan, pivot, or Key-Node card needs an independent pre-commitment second opinion. | Brief `nit`/`concern`/`blocker` advisory (`PROCEED` / `PIVOT` / `STOP & HARVEST`) or silence. |
 
 [Lead](agents/lead.md) owns top-level planning, routing, dependencies, the remaining budget, human decisions, and the integrated answer. Product Manager's explanation is optional and can be requested at any stage. A direct specialist request returns to you without requiring a squad. Independent assignments can run in parallel when ownership, interfaces, and write boundaries are distinct.
 
@@ -137,11 +138,11 @@ A preset chooses the available team and its coordination policy. Start with the 
 | Squad / preset | Team available alongside Lead |
 | --- | --- |
 | [Open Research Squad](squads/open-research.md) · `open-research` | Scout, Paper Reviewer, Analyst, and Verifier for questions, literature, and research evidence. Inquiry can finish with understanding or a valid negative result. |
-| [Engineering Design Squad](squads/engineering-design.md) · `engineering-design` | Systems Engineer and Verifier for behavior and design decisions; Product Manager and software specialists contribute when needed. |
+| [Engineering Design Squad](squads/engineering-design.md) · `engineering-design` | Systems Engineer and Verifier for behavior and design decisions; Product Manager, software specialists, and optional Advisor contribute when needed. |
 | [Analytics Engineering Squad](squads/analytics-engineering.md) · `analytics-engineering` | Analyst, Software Engineer, Test & Code Review Engineer, and Verifier for analysis and justified changes; Systems Engineer joins for consequential system choices. |
 | [Software Delivery Squad](squads/software-delivery.md) · `software-delivery` | Software Engineer and Test & Code Review Engineer for implementation and repairs; Systems Engineer, Product Manager, and Verifier join for distinct questions. |
-| [RSI Iteration Squad](squads/rsi-loop.md) · `rsi-loop` | Software Engineer and Test & Code Review Engineer for Key-Node autonomous iteration under an Immutable Mandate (`off`/`observe`/`auto`), with Analyst, Systems Engineer, Verifier, and Product Manager on demand. |
-| [Engineering Practice Squad](squads/research-engineering.md) · `research-engineering` (default) | All eight specialists available for work that crosses research, analysis, design, and delivery. |
+| [RSI Iteration Squad](squads/rsi-loop.md) · `rsi-loop` | Software Engineer and Test & Code Review Engineer for Key-Node autonomous iteration under an Immutable Mandate (`off`/`observe`/`auto`), with Scout, Paper Reviewer, Analyst, Systems Engineer, Verifier, Product Manager, and Advisor on demand. |
+| [Engineering Practice Squad](squads/research-engineering.md) · `research-engineering` (default) | All nine specialists available for work that crosses research, analysis, design, and delivery. |
 
 The same agent identities can serve several squads; runtime access and permissions still apply. Open Research uses its own [coordination policy](squads/research-common.md); engineering squads use [shared engineering coordination](squads/common.md). See [Research → Design → Delivery](docs/research-design-delivery.md) for handoffs.
 

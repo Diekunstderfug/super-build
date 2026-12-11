@@ -1,6 +1,6 @@
 # Workflow and roles version 2
 
-Accepted specification for the nine-role, six-squad, fifteen-skill workflow (fourteen domain/method skills plus [multica-collab](../skills/multica-collab/SKILL.md)) paired with [catalog.py](../scripts/catalog.py), `scripts/configure_project.py` (`project.example.toml`), and [the fresh-workspace pilot guide](new-workspace-pilot.md). Human checkpoints and budgets are prompt policies; while `Multica 0.13.0+` enforces `--stage`/`--blocked-by` sub-issue barriers and managed-worktree `HEAD` ancestry, reviewer `PASS` gates and human approvals remain explicit workflow checks.
+Accepted specification for the ten-role, six-squad, fifteen-skill workflow (fourteen domain/method skills plus [multica-collab](../skills/multica-collab/SKILL.md)) paired with [catalog.py](../scripts/catalog.py), `scripts/configure_project.py` (`project.example.toml`), and [the fresh-workspace pilot guide](new-workspace-pilot.md). Human checkpoints and budgets are prompt policies; while `Multica 0.13.0+` enforces `--stage`/`--blocked-by` sub-issue barriers and managed-worktree `HEAD` ancestry, reviewer `PASS` gates and human approvals remain explicit workflow checks.
 
 | Role | Owns | Boundary |
 | --- | --- | --- |
@@ -13,17 +13,18 @@ Accepted specification for the nine-role, six-squad, fifteen-skill workflow (fou
 | Software Engineer | Authorized implementation, developer tests, integration, repairs | Bound to accepted slice, write paths, and budget; never self-approves. |
 | Test & Code Review Engineer | Independent code inspection, meaningful assertions, adversarial/regression checks, test effectiveness | May write diagnostic tests; production fixes return to author (reviewer edits need another reviewer). |
 | Verifier | Scientific claims, measurement validity, qualified design evidence, distinct readiness evidence | Never adds a second generic code review; expertise/access must match the claim. |
+| Advisor | Independent pre-commitment second opinion on hypotheses, plans, architecture tradeoffs, and stop-or-continue ROI | Read-only, default silent, `"weigh, don't blindly obey"`; never edits, dispatches peers, or issues `PASS`. |
 
 Software correctness and scientific validity are distinct: a benchmark harness can pass code review while its comparison remains invalid, so routine software uses Software Engineer + Test & Code Review Engineer while Verifier joins only for separate evidence claims. Keep one accountable owner per writable output.
 
 | Squad | Normal route | Conditional contributors |
 | --- | --- | --- |
-| Research and Engineering (`Engineering Practice Squad`) | Lead selects inquiry, design, experiment, or delivery loop | All eight specialists optional; only needed roles run. |
+| Research and Engineering (`Engineering Practice Squad`) | Lead selects inquiry, design, experiment, or delivery loop | All nine specialists optional; only needed roles run. |
 | Open Research (`Open Research Squad`) | Lead → Scout / Paper Reviewer / Analyst → consequential evidence review → research synthesis | `"benchmark"` wording never auto-activates Analyst or code runs; substantial harnesses use explicit software handoff. |
 | Analytics to Engineering (`Analytics Engineering Squad`) | Analyst → intervention decision → authorized code → independent code review + claim verification | Systems Engineer for consequential interface/model shifts; valid negative analysis can finish the task. |
 | Software Delivery (`Software Delivery Squad`) | Accepted slice → Software Engineer → Test & Code Review Engineer → verified direct dev/integration landing (MR only on protection/request) → outcome + checkpoint | Systems Engineer, PM, and Verifier for distinct architecture, product, or evidence questions. |
-| Engineering Design (`Engineering Design Squad`) | Scope proposal → human direction → Systems Engineer design → qualified review → numbered roadmap proposal | PM for requirements/walkthroughs; Software Engineer + Test & Code Review Engineer for feasibility/testability or authorized prototypes. |
-| RSI Iteration (`RSI Iteration Squad`) | Immutable Mandate (`off`/`observe`/`auto`) → silent inner loop (`rsi-cycle` + direct landing + wakeup chaining) → Key-Node card + next-cycle proposal | Analyst, Systems Engineer, Verifier, and PM on demand. |
+| Engineering Design (`Engineering Design Squad`) | Scope proposal → human direction → Systems Engineer design → qualified review → numbered roadmap proposal | PM for requirements/walkthroughs; Software Engineer + Test & Code Review Engineer for feasibility/testability or authorized prototypes; Advisor for pre-commitment second opinion. |
+| RSI Iteration (`RSI Iteration Squad`) | Immutable Mandate (`off`/`observe`/`auto`) → silent inner loop (`rsi-cycle`, native same-issue `@mention` first + direct landing) → Key-Node card + next-cycle proposal | Scout, Paper Reviewer, Analyst, Systems Engineer, Verifier, PM, and Advisor on demand. |
 
 Lead checks requested outputs and existing authority first: offer roadmap planning versus a bounded quick MVP once on ambiguous general tasks, follow explicit quick-MVP build requests directly without redundant ceremony, and keep direct routes for clear reviews, explanations, and tiny corrections. Substantial roadmaps require three human checkpoints:
 
@@ -42,8 +43,8 @@ Track authoring, review, and repairs against one budget (defaulting small softwa
 | `ub-coding` | Software Engineer; Analyst for maintained code | Meaningful behavior tests, small checked changes, root-cause repair, scoped refactoring. |
 | `ub-review` | Test & Code Review Engineer | Independent inspection, counterexamples, quality-evidence interpretation, actionable closure checks. |
 | `ub-design` | Systems Engineer | Domain boundaries, explicit state ownership, required idempotency, verifiable slices. |
-| `rsi-cycle` | Lead; Analyst; Systems Engineer | Key-Node RSI iteration under an Immutable Mandate (`off`/`observe`/`auto`), verified direct landing, anti-drift guardrails. |
-| [multica-collab](../skills/multica-collab/SKILL.md) | All nine roles | `Multica 0.13.0+` collaboration primitives (`references/cli-primitives.md`) and deterministic helper (`scripts/multica_collab.py`: `preflight`, `state-get`/`state-set`, `sync-dag`) for `multica doc` persistence, `--stage`/`--blocked-by` DAGs, `issue metadata`/`usage`/`runs --siblings`, and managed-worktree Git safety. |
+| `rsi-cycle` | Lead; Analyst; Systems Engineer; Advisor | Key-Node RSI iteration under an Immutable Mandate (`off`/`observe`/`auto`), verified direct landing, anti-drift guardrails. |
+| [multica-collab](../skills/multica-collab/SKILL.md) | All ten roles | `Multica 0.13.0+` collaboration primitives (`references/cli-primitives.md`) and deterministic helper (`scripts/multica_collab.py`: `preflight`, `state-get`/`state-set`, `sync-dag`) for `multica doc` persistence, `--stage`/`--blocked-by` DAGs, `issue metadata`/`usage`/`runs --siblings`, and managed-worktree Git safety. |
 
 Adapted with attribution to pinned upstream `ub-mode`, `ub-coding` and `ub-review` (with `deliver-slice` and `rsi-cycle`) permit delegated post-`PASS` Git landing onto explicitly authorized dev/integration branches (`git push origin HEAD:<target_branch>` + `git ls-remote` readback without switching `HEAD` off the daemon's task branch or running `git stash` in `execution_mode = "worktree"`, `git revert <sha>` or `git revert -m 1 <merge-sha>` rollback, AGit v2/MR fallback only on branch protection or user request) while keeping `main`/`master`/production branches, cleanup, and scope expansion behind explicit authority. Quality profiles scale from `quick-MVP` (demo + correctness) to `standard` (+ coverage/complexity & duplication) and `rigorous` (+ targeted mutation & failure/integration checks), reporting unavailable required tools as gaps while keeping optional hardening optional.
 

@@ -10,6 +10,7 @@ SPECS = {
     'test-code-review-engineer': ('Test & Code Review Engineer', ['deliver-slice', 'ub-review', 'multica-collab'], 'Independently reviews software and test effectiveness'),
     'verifier': ('Verifier', ['run-experiment', 'design-solution', 'multica-collab'], 'Independently assesses scientific, measurement and design evidence'),
     'product-manager': ('Product Manager', ['frame-problem', 'explain-work', 'multica-collab'], 'Clarifies stakeholder needs, requirements and success measures'),
+    'advisor': ('Advisor', ['frame-problem', 'plan-work', 'rsi-cycle', 'multica-collab'], 'Independent second opinion on hypotheses, plans and stop-or-continue ROI'),
 }
 ROLES = tuple(SPECS)
 SQUADS = {
@@ -34,13 +35,13 @@ SQUADS = {
     },
     'engineering-design': {
         'name': 'Engineering Design Squad',
-        'members': ('systems-engineer', 'product-manager', 'verifier', 'software-engineer', 'test-code-review-engineer'),
-        'optional_members': ('product-manager', 'software-engineer', 'test-code-review-engineer'),
+        'members': ('systems-engineer', 'product-manager', 'verifier', 'software-engineer', 'test-code-review-engineer', 'advisor'),
+        'optional_members': ('product-manager', 'software-engineer', 'test-code-review-engineer', 'advisor'),
     },
     'rsi-loop': {
         'name': 'RSI Iteration Squad',
-        'members': ('analyst', 'systems-engineer', 'software-engineer', 'test-code-review-engineer', 'verifier', 'product-manager'),
-        'optional_members': ('analyst', 'systems-engineer', 'verifier', 'product-manager'),
+        'members': ('scout', 'paper-reviewer', 'analyst', 'systems-engineer', 'software-engineer', 'test-code-review-engineer', 'verifier', 'product-manager', 'advisor'),
+        'optional_members': ('scout', 'paper-reviewer', 'analyst', 'systems-engineer', 'verifier', 'product-manager', 'advisor'),
     },
 }
 SKILLS = ('frame-problem', 'plan-work', 'investigate-question', 'review-paper', 'extract-paper-pdf', 'analyze-data',

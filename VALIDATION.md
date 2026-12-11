@@ -1,6 +1,6 @@
 # Validation
 
-The public package contains nine agent profiles, six squad presets and fifteen skills. The generated bundle is a plain-text prompt package (`build/multica/{agents,squads}/*.md` plus `squad.md`) and a `bundle.json` SHA-256 inventory validated directly against `skills/<name>/` without intermediate `.zip` archives. It does not implement a separate agent runtime. Historical results below retain the counts of the package checked on their stated date.
+The public package contains ten agent profiles, six squad presets and fifteen skills. The generated bundle is a plain-text prompt package (`build/multica/{agents,squads}/*.md` plus `squad.md`) and a `bundle.json` SHA-256 inventory validated directly against `skills/<name>/` without intermediate `.zip` archives. It does not implement a separate agent runtime. Historical results below retain the counts of the package checked on their stated date.
 
 ## Reproduce local checks
 

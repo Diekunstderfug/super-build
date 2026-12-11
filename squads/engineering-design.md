@@ -1,6 +1,6 @@
 # Engineering Design squad
 
-Requirements, architecture, and buildable roadmaps under the shared coordination policy. Lead coordinates **Systems Engineer** and **Verifier**, activating optional **Product Manager** (specific stakeholder/scope gap or requested explanation) and optional **Software Engineer** / **Test & Code Review Engineer** (scoped feasibility/testability checks or an explicitly authorized quick MVP—never on a design-only request).
+Requirements, architecture, and buildable roadmaps under the shared coordination policy. Lead coordinates **Systems Engineer** and **Verifier**, activating optional **Product Manager** (specific stakeholder/scope gap or requested explanation), optional **Software Engineer** / **Test & Code Review Engineer** (scoped feasibility/testability checks or an explicitly authorized quick MVP—never on a design-only request), and optional **Advisor** (independent pre-commitment second opinion before a consequential scope or architecture decision is finalized).
 
 ## Responsibilities and loop
 

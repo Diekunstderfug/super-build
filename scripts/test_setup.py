@@ -49,7 +49,7 @@ class SetupTests(unittest.TestCase):
         with patch.object(setup.bootstrap_tools, 'install', return_value={'state': 'host-checked'}):
             self.invoke('--apply')
             before = json.loads(self.db.read_text())
-            self.assertEqual((len(before['agents']), len(before['skills']), len(before['squads'])), (9, len(SKILLS), 2))
+            self.assertEqual((len(before['agents']), len(before['skills']), len(before['squads'])), (10, len(SKILLS), 2))
             self.invoke('--apply')
             self.assertEqual(json.loads(self.db.read_text()), before)
         with patch.object(setup.bootstrap_tools, 'doctor', return_value={'state': 'host-checked'}):

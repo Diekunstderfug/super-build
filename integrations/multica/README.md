@@ -4,7 +4,7 @@ For automated host provisioning and pilot tickets, use [the setup guide](../../d
 
 For a CLI-assisted installation with separate preview and apply steps, see the [installation guide](../../docs/multica-installation.md). The instructions below describe the manual alternative and the pilot workflow.
 
-Configure the profiles and methods useful for your work. Single-owner work can go directly to a specialist; cross-specialty discovery, design, or delivery can go to the squad. Having nine available profiles does not require nine runs per task. Product Manager's explanation can be requested independently at any stage.
+Configure the profiles and methods useful for your work. Single-owner work can go directly to a specialist; cross-specialty discovery, design, or delivery can go to the squad. Having ten available profiles does not require ten runs per task. Product Manager's explanation can be requested independently at any stage.
 
 **Validation:** commands checked against Multica CLI **0.13.0** (`0.13.0+` recommended for `--base-revision`-guarded direct skill-file sync, Squad Member Briefs, `--handoff-mode leader`, `issue wakeup` subcommands, and workspace-shared agent flags) and official documentation on **2026-11-29**. Validate the configured prompts and callbacks with a fresh runtime pilot in your own workspace. This is configuration guidance, not an executable harness.
 
@@ -38,6 +38,7 @@ On **Agents → New agent**, choose an online runtime, then paste the appropriat
 | Software Engineer | `software-engineer.md` | Authorized code, developer tests and repairs |
 | Test & Code Review Engineer | `test-code-review-engineer.md` | Independent software and test-quality review |
 | Verifier | `verifier.md` | Independently assess scientific, measurement and design evidence |
+| Advisor | `advisor.md` | Independent second opinion on hypotheses, plans and stop-or-continue ROI |
 
 Generated files combine common evidence/ownership principles and role instructions. They contain no squad terminology dictionary, workflow sequence, or fixed repair counter. The same agent can answer direct requests and serve multiple squads. Set a supported model (`--model`), optional runtime reasoning effort (`--thinking-level`, e.g. Claude `low|medium|high|xhigh|max` or Codex catalog values), appropriate Access, and concurrency suited to independent work (`--max-concurrent-tasks` `1`–`50`, default `6`) and shared host capacity (`multica runtime concurrency <runtime-id> <limit|none> --output json`). In `Multica 0.13.0+`, these can be automated via `--model-map ROLE=MODEL`, `--thinking-map ROLE=LEVEL`, `--max-concurrent-tasks N`, and `--runtime-concurrency RUNTIME_ID=LIMIT` in `scripts/install_multica.py`, or `[model_map]`, `[thinking_map]`, `max_concurrent_tasks` under `[multica]`, and `[runtime_concurrency]` in `setup.local.toml`. `multica agent create` defaults to owner-private (`private`) access so only the creator can invoke the agent; in a shared team workspace, pass `--permission-mode public_to --public-to-workspace` on `multica agent create` or `multica agent update <agent-id>` (automated via `--public-to-workspace` in `scripts/install_multica.py` or `public_to_workspace = true` under `[multica]` in `setup.local.toml`). Description is display text; behavior belongs in Instructions. See [agent configuration](https://multica.ai/docs/agents-create).
 
@@ -45,7 +46,7 @@ The CLI accepts `--instructions`, without an instruction-file flag; UI paste avo
 
 ## Add methods selectively
 
-Import the relevant **whole** `skills/<name>/` folder through **Skills → New skill → Import from local**, or sync the fifteen UTF-8 skill directories directly from `skills/<name>/` via the CLI (fourteen domain/method skills plus `multica-collab`, which complements Multica's built-in `multica-platform` skill without slug collision; `scripts/prepare.py` validates `skills/<name>/` into `build/multica/bundle.json` without generating `.zip` archives). Attach the synced skills in the agent's Skills tab. Suggested bindings (`scripts/catalog.py` binds `multica-collab` across all nine profiles):
+Import the relevant **whole** `skills/<name>/` folder through **Skills → New skill → Import from local**, or sync the fifteen UTF-8 skill directories directly from `skills/<name>/` via the CLI (fourteen domain/method skills plus `multica-collab`, which complements Multica's built-in `multica-platform` skill without slug collision; `scripts/prepare.py` validates `skills/<name>/` into `build/multica/bundle.json` without generating `.zip` archives). Attach the synced skills in the agent's Skills tab. Suggested bindings (`scripts/catalog.py` binds `multica-collab` across all ten profiles):
 
 | Profile | Methods |
 | --- | --- |
@@ -58,6 +59,7 @@ Import the relevant **whole** `skills/<name>/` folder through **Skills → New s
 | Software Engineer | `deliver-slice`, `run-experiment`, `ub-coding`, `multica-collab`. |
 | Test & Code Review Engineer | `deliver-slice`, `ub-review`, `multica-collab`. |
 | Verifier | `design-solution`, `run-experiment`, `multica-collab`; add `analyze-data` or `review-paper` for the domain being reviewed. Bind methods appropriate to actual review competence. |
+| Advisor | `frame-problem`, `plan-work`, `rsi-cycle`, `multica-collab`; independent low-frequency second opinion (`"weigh, don't blindly obey"`). |
 
 Agents select methods from descriptions. Syncing a skill stores a workspace snapshot; repository edits do not automatically update it. Read back the synced `SKILL.md` body and supporting files with `multica skill get <skill-id> --with-content --output json`. See [skills](https://multica.ai/docs/skills) and the [method design guide](../../docs/skill-design.md).
 

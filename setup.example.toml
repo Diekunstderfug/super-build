@@ -22,16 +22,19 @@ research = true
 # this host. Bootstrap remote hosts separately; do not claim local checks there.
 [runtime_map]
 # software-engineer = "ANOTHER-LOCAL-RUNTIME-UUID"
+# advisor = "CLAUDE-RUNTIME-UUID"
 
 # Optional per-role model overrides (--model on agent create/update; requires Multica 0.13.0+).
 [model_map]
 # lead = "claude-opus-4-7"
 # software-engineer = "gpt-5.4"
+# advisor = "claude-opus-4-7"
 
 # Optional per-role reasoning/thinking overrides (--thinking-level on agent create/update, e.g. Claude low|medium|high|xhigh|max or runtime model catalog identifier; requires Multica 0.13.0+).
 [thinking_map]
 # lead = "high"
 # verifier = "xhigh"
+# advisor = "high"
 
 # Optional runtime-wide concurrent run caps across all agents bound to each runtime (`1`..`50` or `"none"` via `multica runtime concurrency <runtime-id> <limit|none>`; requires Multica 0.13.0+).
 [runtime_concurrency]

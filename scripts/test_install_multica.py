@@ -285,7 +285,7 @@ class InstallerTests(unittest.TestCase):
         result = self.run_installer()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('Preview only', result.stdout)
-        self.assertIn('Agents: Lead, Scout, Paper Reviewer, Analyst, Systems Engineer, Software Engineer, Test & Code Review Engineer, Verifier, Product Manager', result.stdout)
+        self.assertIn('Agents: Lead, Scout, Paper Reviewer, Analyst, Systems Engineer, Software Engineer, Test & Code Review Engineer, Verifier, Product Manager, Advisor', result.stdout)
         self.assertIn('Product Manager (optional dispatch)', result.stdout)
         self.assertEqual(self.state()['writes'], 0)
 
@@ -294,11 +294,11 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('read-back passed', result.stdout)
         db = self.state()
-        self.assertEqual((len(db['skills']), len(db['agents']), len(db['squads'])), (len(SKILLS), 9, 1))
-        self.assertEqual([agent['name'] for agent in db['agents']], ['Lead', 'Scout', 'Paper Reviewer', 'Analyst', 'Systems Engineer', 'Software Engineer', 'Test & Code Review Engineer', 'Verifier', 'Product Manager'])
-        self.assertEqual(len(db['squads'][0]['members']), 8)
+        self.assertEqual((len(db['skills']), len(db['agents']), len(db['squads'])), (len(SKILLS), 10, 1))
+        self.assertEqual([agent['name'] for agent in db['agents']], ['Lead', 'Scout', 'Paper Reviewer', 'Analyst', 'Systems Engineer', 'Software Engineer', 'Test & Code Review Engineer', 'Verifier', 'Product Manager', 'Advisor'])
+        self.assertEqual(len(db['squads'][0]['members']), 9)
         planner_id = next(s['id'] for s in db['skills'] if s['name'] == 'plan-work')
-        self.assertEqual([a['name'] for a in db['agents'] if planner_id in a['skills']], ['Lead'])
+        self.assertEqual([a['name'] for a in db['agents'] if planner_id in a['skills']], ['Lead', 'Advisor'])
         self.assertTrue(all(s['content'] for s in db['skills']))
 
     def test_second_squad_reuses_pool_and_preserves_additional_bindings(self):
@@ -328,8 +328,8 @@ class InstallerTests(unittest.TestCase):
         expected = {
             'open-research': {'Scout', 'Paper Reviewer', 'Analyst', 'Verifier'},
             'analytics-engineering': {'Analyst', 'Software Engineer', 'Test & Code Review Engineer', 'Verifier', 'Systems Engineer'},
-            'engineering-design': {'Product Manager', 'Systems Engineer', 'Verifier', 'Software Engineer', 'Test & Code Review Engineer'},
-            'rsi-loop': {'Analyst', 'Systems Engineer', 'Software Engineer', 'Test & Code Review Engineer', 'Verifier', 'Product Manager'},
+            'engineering-design': {'Product Manager', 'Systems Engineer', 'Verifier', 'Software Engineer', 'Test & Code Review Engineer', 'Advisor'},
+            'rsi-loop': {'Scout', 'Paper Reviewer', 'Analyst', 'Systems Engineer', 'Software Engineer', 'Test & Code Review Engineer', 'Verifier', 'Product Manager', 'Advisor'},
         }
         first = self.run_installer('--apply')
         self.assertEqual(first.returncode, 0, first.stderr)
@@ -342,10 +342,16 @@ class InstallerTests(unittest.TestCase):
                 squad = db['squads'][-1]
                 self.assertEqual({m['member_id'] for m in squad['members']}, {ids[n] for n in names})
                 self.assertEqual(squad['instructions'], (ROOT / f'build/multica/squads/{profile}.md').read_text())
-                self.assertEqual((len(db['agents']), len(db['skills'])), (9, len(SKILLS)))
+                self.assertEqual((len(db['agents']), len(db['skills'])), (10, len(SKILLS)))
                 if profile == 'engineering-design':
                     self.assertEqual(squad['name'], 'Engineering Design Squad')
                     self.assertIn('Product Manager (optional dispatch)', result.stdout)
+                    self.assertIn('Advisor (optional dispatch)', result.stdout)
+                elif profile == 'rsi-loop':
+                    self.assertEqual(squad['name'], 'RSI Iteration Squad')
+                    self.assertIn('Scout (optional dispatch)', result.stdout)
+                    self.assertIn('Paper Reviewer (optional dispatch)', result.stdout)
+                    self.assertIn('Advisor (optional dispatch)', result.stdout)
 
     def test_incompatible_reused_objects_stop_before_writes(self):
         first = self.run_installer('--apply')
@@ -433,7 +439,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(squad['instructions'], (ROOT / 'build/multica/squads/research-engineering.md').read_text())
         members = squad['members']
         self.assertEqual({m['member_id'] for m in members if m['member_type'] == 'agent'},
-                         {ids[name] for name in ('Scout', 'Paper Reviewer', 'Analyst', 'Systems Engineer', 'Software Engineer', 'Test & Code Review Engineer', 'Verifier', 'Product Manager')})
+                         {ids[name] for name in ('Scout', 'Paper Reviewer', 'Analyst', 'Systems Engineer', 'Software Engineer', 'Test & Code Review Engineer', 'Verifier', 'Product Manager', 'Advisor')})
         self.assertNotEqual(next(m['role'] for m in members if m['member_id'] == ids['Scout']), 'old role')
         self.assertIn({'member_id': 'human-1', 'member_type': 'member', 'role': 'observer'}, members)
 
@@ -446,7 +452,7 @@ class InstallerTests(unittest.TestCase):
         result = self.run_installer('--update-existing', '--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
         first = self.state()
-        self.assertEqual((len(first['skills']), len(first['agents']), len(first['squads'])), (len(SKILLS), 9, 1))
+        self.assertEqual((len(first['skills']), len(first['agents']), len(first['squads'])), (len(SKILLS), 10, 1))
         self.assertEqual(first['skills'][0]['id'], before['skills'][0]['id'])
         self.assertEqual(first['agents'][0]['id'], before['agents'][0]['id'])
         result = self.run_installer('--update-existing', '--apply')
@@ -467,7 +473,7 @@ class InstallerTests(unittest.TestCase):
         for agent in legacy['agents']:
             agent['skills'] = [skill_id for skill_id in agent['skills'] if skill_id not in new_skill_ids]
         legacy['squads'][0]['members'] = [m for m in legacy['squads'][0]['members'] if m['member_id'] != pm_id]
-        self.assertEqual((len(legacy['agents']), len(legacy['skills'])), (8, len(SKILLS) - 2))
+        self.assertEqual((len(legacy['agents']), len(legacy['skills'])), (9, len(SKILLS) - 2))
 
         # Reuse cannot silently change an older prompt or add its new bindings.
         for defect in ('old-prompt', 'missing-new-bindings'):
@@ -487,7 +493,7 @@ class InstallerTests(unittest.TestCase):
         result = self.run_installer('--update-existing', '--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
         after = self.state()
-        self.assertEqual((len(after['agents']), len(after['skills']), len(after['squads'])), (9, len(SKILLS), 1))
+        self.assertEqual((len(after['agents']), len(after['skills']), len(after['squads'])), (10, len(SKILLS), 1))
         for kind in ('agents', 'skills', 'squads'):
             old_ids = {item['name']: item['id'] for item in legacy[kind]}
             new_ids = {item['name']: item['id'] for item in after[kind]}
@@ -576,7 +582,7 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('read-back passed', result.stdout)
         db = self.state()
-        self.assertEqual((len(db['skills']), len(db['agents']), len(db['squads'])), (len(SKILLS), 9, 1))
+        self.assertEqual((len(db['skills']), len(db['agents']), len(db['squads'])), (len(SKILLS), 10, 1))
         skill = next(x for x in db['skills'] if x['name'] == 'review-paper')
         self.assertEqual(skill['id'], 'existing')
         self.assertNotEqual(skill['content'], 'old')
@@ -626,7 +632,7 @@ class InstallerTests(unittest.TestCase):
         first = self.run_installer('--squad-profile', 'all', '--apply')
         self.assertEqual(first.returncode, 0, first.stderr)
         before = self.state()
-        self.assertEqual((len(before['agents']), len(before['skills']), len(before['squads'])), (9, len(SKILLS), 6))
+        self.assertEqual((len(before['agents']), len(before['skills']), len(before['squads'])), (10, len(SKILLS), 6))
         again = self.run_installer('--squad-profile', 'all', '--update-existing', '--apply')
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(self.state(), before)
@@ -638,7 +644,7 @@ class InstallerTests(unittest.TestCase):
         result = self.run_installer('--update-existing', '--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(next(a for a in self.state()['agents'] if a['id'] == 'legacy-engineer'), legacy)
-        self.assertEqual(len(self.state()['agents']), 10)
+        self.assertEqual(len(self.state()['agents']), 11)
 
     def test_runtime_must_exist(self):
         self.db.write_text(json.dumps({'skills':[], 'agents':[], 'squads':[], 'runtimes':[], 'writes':0}))
@@ -752,12 +758,12 @@ class InstallerTests(unittest.TestCase):
         result = self.run_installer('--squad-profile', 'all', '--apply', FAKE_READ_LOG=str(read_log))
         self.assertEqual(result.returncode, 0, result.stderr)
         db = self.state()
-        self.assertEqual((len(db['agents']), len(db['skills']), len(db['squads'])), (9, len(SKILLS), 6))
+        self.assertEqual((len(db['agents']), len(db['skills']), len(db['squads'])), (10, len(SKILLS), 6))
         calls = json.loads(read_log.read_text())['read_calls']
         self.assertEqual(calls.get('skill list', 0), 1)
         self.assertEqual(calls.get('agent list', 0), 1)
         self.assertEqual(calls.get('skill get', 0), len(SKILLS))
-        self.assertEqual(calls.get('agent get', 0), 9)
+        self.assertEqual(calls.get('agent get', 0), 10)
 
     def test_handoff_mode_pinned_on_create_reconciled_on_update_and_enforced_on_reuse_and_readback(self):
         preview = self.run_installer()

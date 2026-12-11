@@ -110,3 +110,31 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+## Oh My Pi (omp) — advisor
+
+The `Advisor` role (`agents/advisor.md`) and the deterministic Advisor review gate (`agents/lead.md`, `squads/rsi-loop.md`, `skills/rsi-cycle/SKILL.md`) adapt concepts and prompt principles from [can1357/oh-my-pi](https://github.com/can1357/oh-my-pi) ([MIT license](https://github.com/can1357/oh-my-pi/blob/main/LICENSE), checked 2026-12-11; specifically `packages/coding-agent/src/prompts/advisor/system.md`, `packages/coding-agent/src/prompts/advisor/advise-tool.md`, and the `session-advisors` review loop): the three-level `nit`/`concern`/`blocker` severity scale, `"weigh, don't blindly obey"` framing, silence-by-default preference, read-only 2–3 step inspection budget, per-review note cap, no re-raising of already-delivered notes (unless new evidence escalates to `blocker`), no policing of user intent/ceremony or unsolicited backwards-compatibility objections, and post-rejection cooldown.
+
+MIT License
+
+Copyright (c) 2025 Mario Zechner
+Copyright (c) 2025-2026 Can Bölük
+Copyright (c) 2026 Stencil Labs, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
