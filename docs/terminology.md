@@ -21,7 +21,7 @@ Coordinated engineering squads use these canonical prefixes across artifacts and
 
 - **FR versus BR versus AC:** `FR-` states required capability; `BR-` constrains valid behavior; `AC-` defines observable acceptance evidence (many-to-many across rules and criteria).
 - **KPI versus AC:** `KPI-` specifies unit, population, window, baseline, and conditions; it gates acceptance only when an `AC-` cites it with a threshold and evaluation method (never silently turn monitored metrics into blockers).
-- **OP versus RISK versus FINDING:** `OP-` tracks unresolved questions/choices (marking which action it blocks; unrelated `OP-`s stay open, an authorized experiment may resolve one, and `"inconclusive within budget"` is a valid answer); `RISK-` tracks plausible adverse outcomes; `FINDING-` records an observed review defect.
+- **OP versus RISK versus FINDING:** `OP-` tracks unresolved questions/choices (marking which action it blocks; unrelated `OP-`s stay open, an authorized experiment may resolve one, and `"inconclusive on available evidence"` is a valid answer); `RISK-` tracks plausible adverse outcomes; `FINDING-` records an observed review defect.
 - **ADR versus plan:** Reserve `ADR-` for consequential tradeoffs or hard-to-reverse choices rather than routine local code edits.
 
 ## Use the convention when it helps

@@ -1,6 +1,6 @@
 # Architecture and MVP design brief
 
-Use for substantial designs and build handoffs—extending one canonical repo-tracked file or shared workspace doc (e.g., surgical `multica doc get/edit` cited by doc ID + revision, or `multica issue edit-description`) rather than recreating docs or stranding untracked files in ephemeral worktrees (tiny fixes record only local decision + checks; caller owns workflow progression and approvals).
+Use for substantial designs and build handoffs—extending one canonical repo-tracked file or shared workspace doc rather than recreating docs or stranding untracked files in ephemeral worktrees (tiny fixes record only local decision + checks; caller owns workflow progression and approvals).
 
 ## Decision summary & basis
 
@@ -40,5 +40,5 @@ Show system boundary and end-to-end flow (diagram or prose) including failure/re
 
 ## Ready-for-implementation & communication
 
-- Named slice, authorized build boundary, ready contracts/assumptions, required design/claim review scope, blockers (+ owner) vs unaffected work, budget/stop rule, handoff owner, and return route:
-- Canonical/superseded links (inline repo paths or workspace `multica doc` ID + revision), phase/gate status, open decisions/findings, next accountable action, and chat summary (behavior, architecture, key tradeoff, next demo, compact table/visual):
+- Named slice, authorized build boundary, ready contracts/assumptions, required design/claim review scope, blockers (+ owner) vs unaffected work, stop condition, handoff owner, and return route:
+- Canonical/superseded links (inline repo paths or shared document ID + revision), phase/gate status, open decisions/findings, next accountable action, and chat summary (behavior, architecture, key tradeoff, next demo, compact table/visual):

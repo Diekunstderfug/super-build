@@ -2,13 +2,13 @@
 """Deterministic Multica 0.13.0+ collaboration helper for agent runs.
 
 Provides:
-- preflight: issue + sibling overlap + token usage + metadata + language + worktree Git + redline + ledger summary
+- preflight: issue + sibling overlap + metadata + language + worktree Git + redline + ledger summary
 - state-get / state-set: explicit-type issue metadata KV + RSI guardrail state machine + redline locking
 - check-redlines: deterministic SHA-256 verification of locked Mandate redline paths
 - guard-hook: PreToolUse safety guardrail (headless deny + exit 2) for dangerous shell/Git ops & locked redlines
 - pre-push-check / install-git-hooks: runtime-agnostic Git pre-push guardrail across all worktrees
-- ledger: append-only cross-worktree RSI dead-end & experiment ledger (multica-rsi-ledger.tsv)
-- land: serialized Refinery landing & clean git-revert gate (flock + merge + verify + redlines + push + ledger)
+- ledger: append-only cross-worktree RSI experiment history (multica-rsi-ledger.tsv)
+- land: serialized landing and rollback to a recorded target tree (flock + merge + verify + redlines + push + ledger)
 - sync-dag: offline validation + idempotent staged/DAG child synchronization
 """
 
@@ -40,7 +40,8 @@ UUID_RE = re.compile(
 STRICT_NUMBER_RE = re.compile(r"^-?(?:0|[1-9]\d*)(?:\.\d+)?$")
 
 AUTONOMY_MODES = ("off", "observe", "auto")
-RSI_TRANSITIONS = ("init", "cycle-pass", "chain-auto", "key-node", "human-steer", "no-gain")
+RSI_OUTCOMES = ("cycle-pass", "chain-auto", "no-gain", "pivot")
+RSI_TRANSITIONS = ("init", "key-node", "human-steer", "finish", *RSI_OUTCOMES)
 VALID_PRIORITIES = {"urgent", "high", "medium", "low", "none"}
 VALID_SPEC_STATUSES = {"backlog", "todo"}
 DAG_PACKAGE_FIELDS = {
@@ -70,6 +71,7 @@ STRING_METADATA_KEYS = {
 STRING_KEY_SUFFIXES = ("_sha", "_id", "_branch", "_mode", "_ref", "_path", "_url")
 INT_METADATA_KEYS = {
     "cycle",
+    "auto_cycle_limit",
     "consecutive_autonomy_cycles",
     "consecutive_no_gain",
     "repair_cycles_used",
@@ -77,11 +79,15 @@ INT_METADATA_KEYS = {
 }
 BOOL_METADATA_KEYS = {"key_node_required"}
 RSI_GUARDED_KEYS = {
+    "last_steer_via",
+    "last_settled_cycle",
+    "last_gain_sha",
     "consecutive_autonomy_cycles",
     "consecutive_no_gain",
     "key_node_required",
     "last_transition",
     "last_human_steer_comment_id",
+    "key_node_after_comment_id",
     "redline_paths",
     "redline_digest",
     "output_language",
@@ -96,9 +102,10 @@ RSI_STATE_KEYS = {
 }
 
 READ_ONLY_PREFIXES = (
+    ("workspace", "member", "list"),
+    ("project", "get"),
     ("issue", "get"),
     ("issue", "runs"),
-    ("issue", "usage"),
     ("issue", "metadata", "list"),
     ("issue", "metadata", "get"),
     ("issue", "children"),
@@ -672,20 +679,13 @@ def summarize_redlines_for_preflight(meta, repo_path, skip_git=False):
     }
 
 
-def resolve_effective_redlines_metadata(client, issue_ref, meta_raw=None, issue_obj=None):
-    """Return (effective_meta, source_issue_id, inherited_from_parent).
-
-    Child issues inherit locked redline_paths/redline_digest from their parent
-    issue when they do not define their own redline lock.
-    """
+def _issue_and_parent_state(client, issue_ref, meta_raw=None, issue_obj=None):
     if meta_raw is None:
         meta_raw, _ = client.run_json(["issue", "metadata", "list", issue_ref])
         if not isinstance(meta_raw, dict):
             raise CollabError("Expected flat JSON object from issue metadata list")
 
-    paths, _ = parse_locked_redlines(meta_raw)
-    if paths is not None:
-        return meta_raw, issue_ref, False
+    yield meta_raw, issue_ref, False
 
     if issue_obj is None:
         issue_raw, _ = client.run_json(["issue", "get", issue_ref])
@@ -697,11 +697,28 @@ def resolve_effective_redlines_metadata(client, issue_ref, meta_raw=None, issue_
         parent_meta, _ = client.run_json(["issue", "metadata", "list", parent_ref])
         if not isinstance(parent_meta, dict):
             raise CollabError("Expected flat JSON object from parent issue metadata list")
-        parent_paths, _ = parse_locked_redlines(parent_meta)
-        if parent_paths is not None:
-            return parent_meta, parent_ref, True
+        yield parent_meta, parent_ref, True
 
-    return meta_raw, issue_ref, False
+
+def _redline_source(records):
+    # A child lock takes precedence. Without a lock, keep the child's own record.
+    child = next(records)
+    if parse_locked_redlines(child[0])[0] is not None:
+        return child
+    parent = next(records, None)
+    return parent if parent and parse_locked_redlines(parent[0])[0] is not None else child
+
+
+def resolve_effective_redlines_metadata(client, issue_ref, meta_raw=None, issue_obj=None):
+    return _redline_source(_issue_and_parent_state(client, issue_ref, meta_raw, issue_obj))
+
+
+def _landing_state(client, issue_ref, *, inspect_replies=True):
+    # A parent can receive corrections or Advisor feedback independent of its file locks.
+    records = list(_issue_and_parent_state(client, issue_ref))
+    for metadata, ref, _ in records:
+        _check_progress(client, ref, metadata, inspect_replies=inspect_replies)
+    return _redline_source(iter(records))
 
 
 def cmd_check_redlines(client, args):
@@ -1225,9 +1242,10 @@ LEDGER_COLUMNS = (
     "metric_delta",
     "hypothesis",
     "note",
+    "target_branch",
+    "previous_target_sha",
 )
-LEDGER_STATUSES = ("keep", "no-gain", "reverted", "conflict", "failed")
-DEAD_END_STATUSES = {"no-gain", "reverted", "conflict", "failed"}
+LEDGER_STATUSES = ("keep", "no-gain", "invalid", "blocked", "failed", "conflict", "reverted")
 DEFAULT_LEDGER_FILENAME = "multica-rsi-ledger.tsv"
 DEFAULT_LAND_LOCK_FILENAME = "multica-land.lock"
 
@@ -1308,8 +1326,11 @@ def append_ledger_entry(
     landed_sha="",
     metric_delta="",
     note="",
+    target_branch="",
+    previous_target_sha="",
     ts=None,
     lock_timeout=30.0,
+    settle_once=False,
 ):
     if status not in LEDGER_STATUSES:
         raise CollabError(f"Invalid ledger status {status!r}; expected one of {LEDGER_STATUSES}")
@@ -1326,11 +1347,20 @@ def append_ledger_entry(
         "metric_delta": _sanitize_tsv_field(metric_delta),
         "hypothesis": _sanitize_tsv_field(hypothesis),
         "note": _sanitize_tsv_field(note),
+        "target_branch": _sanitize_tsv_field(target_branch),
+        "previous_target_sha": _sanitize_tsv_field(previous_target_sha),
     }
     lock_file = path.with_name(path.name + ".lock")
     with _repo_file_lock(lock_file, timeout=lock_timeout):
         path.parent.mkdir(parents=True, exist_ok=True)
         needs_header = (not path.exists()) or (path.stat().st_size == 0)
+        if settle_once and not needs_header:
+            history = read_ledger_entries(path, limit=None, status_filter=status, issue_refs={entry["issue"]})
+            matches = [row for row in history["recent_entries"] if row["cycle"] == entry["cycle"]]
+            if matches:
+                if len(matches) == 1 and all(matches[0][k] == entry[k] for k in LEDGER_COLUMNS if k != "ts"):
+                    return matches[0]
+                raise CollabError("A different measurement already exists for this cycle. Reconcile the evidence.")
         with path.open("a", encoding="utf-8") as fh:
             if needs_header:
                 fh.write("\t".join(LEDGER_COLUMNS) + "\n")
@@ -1339,7 +1369,7 @@ def append_ledger_entry(
     return entry
 
 
-def read_ledger_entries(ledger_path, limit=10, status_filter=None):
+def read_ledger_entries(ledger_path, limit=10, status_filter=None, issue_refs=None):
     path = Path(ledger_path)
     if not path.exists():
         return {
@@ -1354,18 +1384,28 @@ def read_ledger_entries(ledger_path, limit=10, status_filter=None):
         raise CollabError(f"Refusing symlink ledger path: {path}")
     lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
     entries = []
+    active = {}
     for idx, line in enumerate(lines):
         if not line.strip():
             continue
         parts = line.split("\t")
-        if idx == 0 and parts[: len(LEDGER_COLUMNS)] == list(LEDGER_COLUMNS):
+        if idx == 0 and parts == list(LEDGER_COLUMNS[:len(parts)]):
             continue
         while len(parts) < len(LEDGER_COLUMNS):
             parts.append("")
         row = dict(zip(LEDGER_COLUMNS, parts[: len(LEDGER_COLUMNS)]))
+        if issue_refs is not None and row["issue"] not in issue_refs:
+            continue
         entries.append(row)
+        # Preflight resolves the issue key and UUID to one scope. Keep the audit trail intact.
+        key = (row["issue"] if issue_refs is None else None, row["hypothesis"])
+        if row["status"] == "keep":
+            active.pop(key, None)
+        elif row["status"] == "no-gain" and row["hypothesis"].strip() and row["metric_delta"].strip():
+            active.pop(key, None)
+            active[key] = row
 
-    dead_ends = [row for row in entries if row.get("status") in DEAD_END_STATUSES]
+    dead_ends = list(active.values())
     filtered = [row for row in entries if row.get("status") == status_filter] if status_filter else entries
     cap = max(0, int(limit)) if limit is not None else len(filtered)
     recent_entries = filtered[-cap:] if cap > 0 else []
@@ -1380,7 +1420,7 @@ def read_ledger_entries(ledger_path, limit=10, status_filter=None):
     }
 
 
-def summarize_ledger_for_preflight(repo_path, skip_git=False):
+def summarize_ledger_for_preflight(repo_path, issue_refs, skip_git=False):
     empty = {
         "path": None,
         "exists": False,
@@ -1393,7 +1433,7 @@ def summarize_ledger_for_preflight(repo_path, skip_git=False):
         return empty
     try:
         ledger_path = resolve_ledger_path(repo_path)
-        return read_ledger_entries(ledger_path, limit=5)
+        return read_ledger_entries(ledger_path, limit=5, issue_refs=issue_refs)
     except CollabError:
         return empty
 
@@ -1435,13 +1475,28 @@ def _git_run(repo, *git_args, timeout=60):
         raise CollabError(f"Cannot run git {' '.join(git_args[:2])}: {type(error).__name__}") from error
 
 
-def _rollback_cmd_for_commit(repo, sha):
-    proc = _git_run(repo, "rev-list", "--parents", "-n", "1", sha)
-    if proc.returncode == 0:
-        parts = proc.stdout.strip().split()
-        if len(parts) >= 3:
-            return f"git revert -m 1 {sha}"
-    return f"git revert {sha}"
+def _remote_tip(repo, remote_ref):
+    check = _git_run(repo, "ls-remote", "--heads", "origin", remote_ref)
+    if check.returncode:
+        raise CollabError(f"Failed to query origin for {remote_ref}: {check.stderr.strip()}")
+    return check.stdout.split()[0] if check.stdout.strip() else None
+
+
+def _rollback_base(repo, ledger_path, branch, landed_sha):
+    entries = read_ledger_entries(ledger_path, limit=None)["recent_entries"]
+    bases = {
+        row["previous_target_sha"] for row in entries
+        if row["landed_sha"] == landed_sha and row["target_branch"] == branch
+        and row["status"] in ("keep", "reverted") and row["previous_target_sha"] != landed_sha
+    }
+    if len(bases) != 1:
+        raise CollabError("Cannot identify a unique prior target in the landing ledger. Review manually.")
+    base = bases.pop()
+    if not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", base) or _git_run(
+        repo, "merge-base", "--is-ancestor", base, landed_sha
+    ).returncode:
+        raise CollabError("Invalid or missing prior target. Review the landing manually.")
+    return base
 
 
 def _restore_local_head(repo, pre_land_head):
@@ -1477,19 +1532,24 @@ def cmd_land(client, args):
     head_sha = git_state["head_sha"]
     revert_sha = getattr(args, "revert_sha", None)
     expected_sha = getattr(args, "expected_candidate_sha", None)
-    if expected_sha and not revert_sha:
-        exp = expected_sha.strip().lower()
-        if not head_sha or not head_sha.lower().startswith(exp):
-            raise CollabError(
-                f"HEAD ({head_sha}) does not match --expected-candidate-sha ({expected_sha})"
-            )
+    for option, value in (("--expected-candidate-sha", expected_sha), ("--revert", revert_sha)):
+        if value is None:
+            continue
+        if not re.fullmatch(r"[0-9a-fA-F]{7,64}", value):
+            raise CollabError(f"{option} requires a commit ID from the review or landing record")
+        matches = _git_run(repo, "rev-parse", f"--disambiguate={value.lower()}")
+        if matches.returncode or matches.stdout.splitlines() != [head_sha]:
+            raise CollabError(f"{option} must uniquely identify the current HEAD")
 
     issue_ref = getattr(args, "issue", None) or os.environ.get("MULTICA_ISSUE_ID") or None
     effective_meta = None
     redline_source = None
     redline_inherited = False
     if issue_ref:
-        effective_meta, redline_source, redline_inherited = resolve_effective_redlines_metadata(client, issue_ref)
+        if revert_sha:
+            effective_meta, redline_source, redline_inherited = resolve_effective_redlines_metadata(client, issue_ref)
+        else:
+            effective_meta, redline_source, redline_inherited = _landing_state(client, issue_ref, inspect_replies=args.dry_run)
         verify_redlines_against_metadata(effective_meta, repo, require_configured=False)
 
     common_dir = resolve_git_common_dir(repo)
@@ -1498,10 +1558,18 @@ def cmd_land(client, args):
     verify_cmd = getattr(args, "verify_cmd", None)
     mode = "revert" if revert_sha else "land"
 
+    remote_ref = f"refs/heads/{clean_branch}"
+    rollback_base = None
+    if revert_sha is not None:
+        rollback_base = _rollback_base(repo, ledger_path, clean_branch, head_sha)
+
     if getattr(args, "dry_run", False):
+        if rollback_base and _remote_tip(repo, remote_ref) != head_sha:
+            raise CollabError("Target is no longer at the requested landing. Review subsequent changes manually.")
         return {
             "dry_run": True,
             "mode": mode,
+            "rollback_base_sha": rollback_base,
             "repo": str(repo),
             "branch": git_state["branch"],
             "head_sha": head_sha,
@@ -1522,21 +1590,23 @@ def cmd_land(client, args):
 
     with _repo_file_lock(lock_path, timeout=lock_timeout):
         pre_land_head = _git_run(repo, "rev-parse", "HEAD").stdout.strip()
-        candidate_sha = revert_sha.strip() if revert_sha else pre_land_head
+        if not pre_land_head or pre_land_head != head_sha:
+            raise CollabError("Task HEAD changed while waiting for the landing lock")
+        candidate_sha = pre_land_head
 
         # 1. Fetch latest target_branch from origin (if it already exists remotely).
-        remote_check = _git_run(repo, "ls-remote", "--heads", "origin", clean_branch)
-        if remote_check.returncode != 0:
-            raise CollabError(f"Failed to query origin for branch {clean_branch!r}: {remote_check.stderr.strip()}")
-        remote_exists = bool(remote_check.stdout.strip())
-        if remote_exists:
-            fetch = _git_run(repo, "fetch", "origin", clean_branch)
+        remote_tip = _remote_tip(repo, remote_ref)
+        if rollback_base and remote_tip != head_sha:
+            raise CollabError("Target is no longer at the requested landing. Review subsequent changes manually.")
+        if remote_tip and not rollback_base:
+            fetch = _git_run(repo, "fetch", "origin", remote_ref)
             if fetch.returncode != 0:
                 raise CollabError(f"git fetch origin {clean_branch} failed: {fetch.stderr.strip()}")
-            remote_tip = _git_run(repo, "rev-parse", f"refs/remotes/origin/{clean_branch}").stdout.strip()
+            if _git_run(repo, "rev-parse", "FETCH_HEAD").stdout.strip() != remote_tip:
+                raise CollabError("Target changed during fetch. Retry after reviewing the new target.")
             anc = _git_run(repo, "merge-base", "--is-ancestor", remote_tip, "HEAD")
             if anc.returncode != 0:
-                merge = _git_run(repo, "merge", "--no-edit", f"refs/remotes/origin/{clean_branch}")
+                merge = _git_run(repo, "merge", "--no-edit", remote_tip)
                 if merge.returncode != 0:
                     _git_run(repo, "merge", "--abort")
                     _restore_local_head(repo, pre_land_head)
@@ -1554,24 +1624,20 @@ def cmd_land(client, args):
                         f"Merge conflict integrating origin/{clean_branch}; aborted cleanly without pushing"
                     )
 
-        # 2. If --revert was requested, create a clean non-destructive revert commit on top.
-        if revert_sha:
-            rev_resolved = _git_run(repo, "rev-parse", "--verify", f"{revert_sha}^{{commit}}")
-            if rev_resolved.returncode != 0:
-                _restore_local_head(repo, pre_land_head)
-                raise CollabError(f"Cannot resolve --revert commit {revert_sha!r}")
-            full_revert_sha = rev_resolved.stdout.strip()
-            candidate_sha = full_revert_sha
-            parents_proc = _git_run(repo, "rev-list", "--parents", "-n", "1", full_revert_sha)
-            is_merge_commit = parents_proc.returncode == 0 and len(parents_proc.stdout.strip().split()) >= 3
-            rev_args = ["revert", "--no-edit", "-m", "1", full_revert_sha] if is_merge_commit else ["revert", "--no-edit", full_revert_sha]
-            rev_proc = _git_run(repo, *rev_args)
-            if rev_proc.returncode != 0:
-                _git_run(repo, "revert", "--abort")
-                _restore_local_head(repo, pre_land_head)
-                raise CollabError(
-                    f"git revert of {full_revert_sha} conflicted and was aborted cleanly: {rev_proc.stderr.strip()}"
-                )
+        # A landing may span several commits or have the old target as its second parent.
+        if rollback_base:
+            status = _git_run(repo, "status", "--porcelain")
+            if status.returncode or status.stdout:
+                raise CollabError("Cannot confirm a clean worktree under the rollback lock")
+            restore = _git_run(repo, "read-tree", "-m", "-u", head_sha, rollback_base)
+            if restore.returncode:
+                raise CollabError(f"Cannot restore the prior target tree: {restore.stderr.strip()}")
+            commit = _git_run(repo, "commit", "-m", f"Revert landing {head_sha} to {rollback_base}")
+            if commit.returncode:
+                undo = _git_run(repo, "read-tree", "-m", "-u", rollback_base, head_sha)
+                if undo.returncode:
+                    raise CollabError(f"Rollback commit failed. Inspect the local index: {undo.stderr.strip()}")
+                raise CollabError(f"Cannot commit the rollback: {commit.stderr.strip()}")
 
         # 3. Post-integration verification command (runs on the combined integrated tree BEFORE push!).
         if verify_cmd:
@@ -1580,11 +1646,10 @@ def cmd_land(client, args):
                     verify_cmd,
                     shell=True,
                     cwd=str(repo),
-                    capture_output=True,
-                    text=True,
-                    timeout=300,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
                 )
-            except (OSError, subprocess.TimeoutExpired) as error:
+            except OSError as error:
                 _restore_local_head(repo, pre_land_head)
                 raise CollabError(f"Post-merge verification command error: {type(error).__name__}") from error
             if vproc.returncode != 0:
@@ -1607,6 +1672,11 @@ def cmd_land(client, args):
         redline_report = None
         if effective_meta is not None:
             try:
+                if not revert_sha:
+                    # A pause or a corrected review may arrive while waiting for the lock or running checks.
+                    fresh, source, _ = _landing_state(client, issue_ref)
+                    if source != redline_source or parse_locked_redlines(fresh) != parse_locked_redlines(effective_meta):
+                        raise CollabError("The redline lock changed during landing. Recheck the approved candidate.")
                 redline_report = verify_redlines_against_metadata(effective_meta, repo, require_configured=False)
             except CollabError:
                 _restore_local_head(repo, pre_land_head)
@@ -1614,6 +1684,12 @@ def cmd_land(client, args):
 
         # 5. Non-force push onto target_branch (passes through .git/hooks/pre-push) + remote readback.
         landed_sha = _git_run(repo, "rev-parse", "HEAD").stdout.strip()
+        if rollback_base:
+            trees = _git_run(repo, "rev-parse", f"{rollback_base}^{{tree}}", f"{landed_sha}^{{tree}}")
+            ids = trees.stdout.splitlines()
+            if trees.returncode or len(ids) != 2 or ids[0] != ids[1]:
+                _restore_local_head(repo, pre_land_head)
+                raise CollabError("Rollback did not restore the complete previous target tree")
         push = _git_run(repo, "push", "origin", f"HEAD:refs/heads/{clean_branch}", timeout=120)
         if push.returncode != 0:
             _restore_local_head(repo, pre_land_head)
@@ -1630,7 +1706,17 @@ def cmd_land(client, args):
                 f"Remote readback mismatch for {clean_branch}: expected {landed_sha}, observed {remote_sha}"
             )
 
-        rollback_cmd = _rollback_cmd_for_commit(repo, landed_sha)
+        rollback_cmd = None
+        if remote_tip and remote_tip != landed_sha:
+            rollback_args = [
+                "python3", "-B", str(Path(__file__).resolve()), "land",
+                "--target-branch", clean_branch, "--revert", landed_sha,
+            ]
+            if issue_ref:
+                rollback_args.extend(["--issue", issue_ref])
+            if args.ledger:
+                rollback_args.extend(["--ledger", str(ledger_path)])
+            rollback_cmd = shlex.join(rollback_args)
         ledger_status = "reverted" if revert_sha else "keep"
         ledger_entry = append_ledger_entry(
             ledger_path,
@@ -1639,6 +1725,8 @@ def cmd_land(client, args):
             cycle=cycle_val if cycle_val is not None else "",
             candidate_sha=candidate_sha,
             landed_sha=landed_sha,
+            target_branch=clean_branch,
+            previous_target_sha=remote_tip,
             metric_delta=metric_delta,
             hypothesis=hypothesis,
             note=rollback_cmd,
@@ -1652,6 +1740,7 @@ def cmd_land(client, args):
         "target_branch": clean_branch,
         "candidate_sha": candidate_sha,
         "landed_sha": landed_sha,
+        "previous_target_sha": remote_tip,
         "remote_verified": True,
         "rollback_cmd": rollback_cmd,
         "issue": issue_ref,
@@ -1663,17 +1752,21 @@ def cmd_land(client, args):
     }
 
 
-def _has_stop_signal(content):
-    if not isinstance(content, str) or not content:
-        return False
-    for line in content.splitlines():
+def _return_signal(content):
+    """Only an explicit final BLOCKER line distinguishes a return from progress."""
+    if not isinstance(content, str):
+        return None
+    lines = content.rstrip().splitlines()
+    for i, line in enumerate(lines):
         match = BLOCKER_LINE_RE.match(line)
         if not match:
             continue
         cleaned = re.sub(r"[`*_~]+", "", match.group(1)).strip().lower()
         if cleaned not in EMPTY_BLOCKER_VALUES:
-            return True
-    return False
+            return "stop"
+        if cleaned and i == len(lines) - 1:
+            return "complete"
+    return None
 
 
 def _summarize_children(children_raw):
@@ -1741,8 +1834,11 @@ def _compute_triage(comments_raw, runs_raw, meta_raw, issue_obj, dispatch_overri
         if isinstance(c, dict) and c.get("id"):
             comments_by_id[c["id"]] = c
 
+    worker_ids = set()
     if dispatch_id and dispatch_id in comments_by_id:
         disp = comments_by_id[dispatch_id]
+        mentions = re.findall(r"\[@([^\]]+)\]\(mention://agent/([^\s)]+)\)", disp.get("content") or "")
+        worker_ids = {aid for name, aid in mentions if name.strip().casefold() != "advisor"}
         disp_run = run_by_id.get(disp.get("source_task_id"), {})
         disp_agent = disp_run.get("agent_id") or disp.get("author_id")
         if disp_agent:
@@ -1751,22 +1847,30 @@ def _compute_triage(comments_raw, runs_raw, meta_raw, issue_obj, dispatch_overri
     if not lead_agent_ids and issue_obj.get("assignee_type") == "agent" and issue_obj.get("assignee_id"):
         lead_agent_ids.add(issue_obj["assignee_id"])
 
-    sorted_comments = sorted(
-        (c for c in comments if isinstance(c, dict) and c.get("id")),
-        key=lambda c: (c.get("created_at") or "", c.get("id") or ""),
-    )
-
+    # Preserve thread order on equal timestamps. Comment IDs are opaque.
+    sorted_comments = sorted(comments_by_id.values(), key=lambda c: c.get("created_at") or "")
+    positions = {c["id"]: i for i, c in enumerate(sorted_comments)}
+    last_processed = meta_raw.get("last_processed_comment_id")
+    cutoff = positions.get(last_processed, -1)
+    dispatch_start = positions.get(dispatch_id, -1)
     worker_returns = []
-    for c in sorted_comments:
+    completed = set()
+    review_ids = []
+    changed_returns = {}
+    for index, c in enumerate(sorted_comments):
         cid = c["id"]
+        if c.get("author_type") == "member":
+            if index > max(cutoff, dispatch_start):
+                review_ids.append(cid)
+            continue
         if dispatch_id:
             if cid == dispatch_id or c.get("parent_id") != dispatch_id:
+                if index > max(cutoff, dispatch_start) and _return_signal(c.get("content")) == "stop":
+                    review_ids.append(cid)
                 continue
         else:
             if not c.get("parent_id"):
                 continue
-        if c.get("author_type") == "member":
-            continue
         run = run_by_id.get(c.get("source_task_id"), {})
         if run.get("is_leader_task") is True:
             continue
@@ -1774,6 +1878,20 @@ def _compute_triage(comments_raw, runs_raw, meta_raw, issue_obj, dispatch_overri
         if agent_id and agent_id in lead_agent_ids:
             continue
         content = c.get("content") or ""
+        signal = _return_signal(content)
+        if not signal:
+            # Only Lead can decide whether the follow-up changes an earlier verdict.
+            if agent_id in completed or agent_id in changed_returns:
+                completed.discard(agent_id)
+                changed_returns[agent_id] = cid
+            continue
+        changed_returns.pop(agent_id, None)
+        if signal == "complete":
+            if not agent_id or (worker_ids and agent_id not in worker_ids):
+                continue
+            completed.add(agent_id)
+        else:
+            completed.discard(agent_id)
         worker_returns.append(
             {
                 "comment_id": cid,
@@ -1781,27 +1899,16 @@ def _compute_triage(comments_raw, runs_raw, meta_raw, issue_obj, dispatch_overri
                 "source_task_id": c.get("source_task_id"),
                 "created_at": c.get("created_at"),
                 "char_len": len(content),
-                "has_blocker": _has_stop_signal(content),
+                "has_blocker": signal == "stop",
             }
         )
 
-    last_processed = meta_raw.get("last_processed_comment_id")
-    if isinstance(last_processed, str):
-        last_processed = last_processed.strip() or None
-    else:
-        last_processed = None
-
-    if last_processed:
-        idx = next((i for i, r in enumerate(worker_returns) if r["comment_id"] == last_processed), None)
-        if idx is not None:
-            unprocessed = worker_returns[idx + 1:]
-        elif last_processed in comments_by_id:
-            cutoff_ts = comments_by_id[last_processed].get("created_at") or ""
-            unprocessed = [r for r in worker_returns if (r["created_at"] or "") > cutoff_ts]
-        else:
-            unprocessed = list(worker_returns)
-    else:
-        unprocessed = list(worker_returns)
+    review_ids.extend(cid for cid in changed_returns.values() if positions[cid] > cutoff)
+    unprocessed = [r for r in worker_returns if positions[r["comment_id"]] > cutoff]
+    advisor_cursor = meta_raw.get("advisor_last_comment_id")
+    advice_pending = bool(dispatch_id and meta_raw.get("advisor_severity") in ("nit", "concern") and (
+        advisor_cursor == dispatch_id or comments_by_id.get(advisor_cursor, {}).get("parent_id") == dispatch_id
+    ))
 
     if expected_override is not None:
         if expected_override < 0:
@@ -1810,19 +1917,20 @@ def _compute_triage(comments_raw, runs_raw, meta_raw, issue_obj, dispatch_overri
     else:
         expected_returns = _read_int_field(meta_raw, "expected_returns", 0)
 
-    received_returns = len(worker_returns)
-    has_stop_signal = any(r["has_blocker"] for r in unprocessed)
+    expected_returns = max(expected_returns, len(worker_ids))
+    received_returns = len(completed)
+    has_stop_signal = meta_raw.get("advisor_severity") == "blocker" or any(r["has_blocker"] for r in unprocessed)
 
-    if last_processed and not unprocessed:
-        recommended_action = "already_processed"
-    elif has_stop_signal:
+    if has_stop_signal:
         recommended_action = "stop_loss_now"
-    elif expected_returns > 0 and received_returns < expected_returns:
+    elif review_ids or advice_pending:
+        recommended_action = "reassess_now"
+    elif last_processed and not unprocessed:
+        recommended_action = "already_processed"
+    elif not dispatch_id or not expected_returns or received_returns < expected_returns:
         recommended_action = "no_action_wait"
-    elif received_returns > 0:
-        recommended_action = "adjudicate_now"
     else:
-        recommended_action = "no_action_wait"
+        recommended_action = "adjudicate_now"
 
     return {
         "dispatch_comment_id": dispatch_id,
@@ -1830,12 +1938,31 @@ def _compute_triage(comments_raw, runs_raw, meta_raw, issue_obj, dispatch_overri
         "last_verdict_comment_id": meta_raw.get("last_verdict_comment_id"),
         "expected_returns": expected_returns,
         "received_returns": received_returns,
-        "distinct_worker_agents": len({r["agent_id"] for r in worker_returns if r["agent_id"]}),
+        "distinct_worker_agents": len(completed),
         "missing_returns": max(0, expected_returns - received_returns) if expected_returns > 0 else 0,
         "has_stop_signal": has_stop_signal,
+        "review_comment_ids": review_ids,
+        "advice_pending": advice_pending,
         "unprocessed_returns": unprocessed,
         "recommended_action": recommended_action,
     }
+
+
+def _check_progress(client, issue_ref, metadata, *, inspect_replies=True):
+    """Pause a dependent action for unresolved input. Lead interprets the underlying evidence."""
+    if metadata.get("advisor_severity") == "blocker":
+        raise CollabError("Resolve the Advisor blocker before proceeding")
+    if metadata.get("last_transition") == "finish":
+        raise CollabError("This RSI series has finished")
+    paused, reasons = evaluate_rsi_flags(metadata)
+    if paused:
+        raise CollabError(f"RSI checkpoint pending: {', '.join(reasons)}")
+    if inspect_replies and metadata.get("dispatch_comment_id"):
+        runs, _ = client.run_json(["issue", "runs", issue_ref])
+        comments, _ = client.run_json(["issue", "comment", "list", issue_ref, "--full"])
+        triage = _compute_triage(comments, runs, metadata, {})
+        if triage["has_stop_signal"] or triage["review_comment_ids"]:
+            raise CollabError("Reconcile new feedback with preflight --triage before proceeding")
 
 
 def cmd_preflight(client, args):
@@ -1844,10 +1971,9 @@ def cmd_preflight(client, args):
     dispatch_override = getattr(args, "dispatch_comment", None)
     expected_override = getattr(args, "expected_returns", None)
 
-    with ThreadPoolExecutor(max_workers=7) as pool:
+    with ThreadPoolExecutor(max_workers=6) as pool:
         f_issue = pool.submit(client.run_json, ["issue", "get", args.issue])
         f_siblings = pool.submit(client.run_json, ["issue", "runs", args.issue, "--siblings"])
-        f_usage = pool.submit(client.run_json, ["issue", "usage", args.issue])
         f_meta = pool.submit(client.run_json, ["issue", "metadata", "list", args.issue])
         f_children = pool.submit(client.run_json, ["issue", "children", args.issue])
         f_git = None if skip_git else pool.submit(inspect_git_repo, args.repo or os.getcwd())
@@ -1855,7 +1981,6 @@ def cmd_preflight(client, args):
 
         issue_raw, _ = f_issue.result()
         siblings_raw, siblings_stderr = f_siblings.result()
-        usage_raw, _ = f_usage.result()
         meta_raw, _ = f_meta.result()
         children_raw, _ = f_children.result()
         git_state = None if f_git is None else f_git.result()
@@ -1895,18 +2020,6 @@ def cmd_preflight(client, args):
 
     stderr_note = siblings_stderr.strip()
     truncated = ("truncat" in stderr_note.lower()) or (len(runs) >= 20 and bool(stderr_note))
-
-    if not isinstance(usage_raw, dict):
-        raise CollabError("Expected JSON object from issue usage")
-
-    task_count = int(usage_raw.get("task_count", 0))
-    terminal_count = int(usage_raw.get("terminal_task_count", 0))
-    metered_count = int(usage_raw.get("metered_task_count", 0))
-    unreported_count = int(usage_raw.get("unreported_task_count", 0))
-    in_tok = int(usage_raw.get("total_input_tokens", 0))
-    out_tok = int(usage_raw.get("total_output_tokens", 0))
-    cache_read_tok = int(usage_raw.get("total_cache_read_tokens", 0))
-    cache_write_tok = int(usage_raw.get("total_cache_write_tokens", 0))
 
     if not isinstance(meta_raw, dict):
         raise CollabError("Expected flat JSON object from issue metadata list")
@@ -1962,30 +2075,27 @@ def cmd_preflight(client, args):
             "warning": stderr_note if truncated else None,
             "runs": runs,
         },
-        "usage": {
-            "task_count": task_count,
-            "terminal_task_count": terminal_count,
-            "in_flight_task_count": max(0, task_count - terminal_count),
-            "metered_task_count": metered_count,
-            "unreported_task_count": unreported_count,
-            "is_lower_bound": unreported_count > 0,
-            "total_input_tokens": in_tok,
-            "total_output_tokens": out_tok,
-            "total_cache_read_tokens": cache_read_tok,
-            "total_cache_write_tokens": cache_write_tok,
-            "total_tokens": in_tok + out_tok + cache_read_tok + cache_write_tok,
-        },
         "git": git_state,
         "redlines": redlines_summary,
-        "ledger": summarize_ledger_for_preflight(args.repo or os.getcwd(), skip_git=skip_git),
+        "ledger": summarize_ledger_for_preflight(
+            args.repo or os.getcwd(), {args.issue, issue_uuid, issue_ident} - {None, ""}, skip_git=skip_git
+        ),
     }
 
+    # Pins are mutable navigation aids. Keep their bodies out of triage and approvals.
+    pins = issue.get("pinned_comments")
+    if isinstance(pins, list):
+        items = [
+            {"id": pin["id"], "revision": pin.get("revision")}
+            for pin in pins[:3] if isinstance(pin, dict) and pin.get("id")
+        ]
+        result["issue"]["pinned_comments"] = {
+            "total": len(pins), "items": items, "truncated": len(items) < len(pins),
+        }
+
     if include_triage:
-        dispatch_id = dispatch_override or meta_raw.get("dispatch_comment_id")
-        comment_cmd = ["issue", "comment", "list", args.issue]
-        if isinstance(dispatch_id, str) and dispatch_id.strip():
-            comment_cmd += ["--thread", dispatch_id.strip()]
-        comments_raw, _ = client.run_json(comment_cmd)
+        # Human corrections can arrive outside the current dispatch, including in folded threads.
+        comments_raw, _ = client.run_json(["issue", "comment", "list", args.issue, "--full"])
         result["triage"] = _compute_triage(
             comments_raw,
             runs_raw,
@@ -1998,6 +2108,13 @@ def cmd_preflight(client, args):
     return result
 
 
+def _auto_cycle_limit(state):
+    limit = _read_int_field(state, "auto_cycle_limit", 2)
+    if limit < 1:
+        raise CollabError("auto_cycle_limit must be a positive integer")
+    return limit
+
+
 def evaluate_rsi_flags(state):
     mode = state.get("autonomy_mode")
     if mode is not None and mode not in AUTONOMY_MODES:
@@ -2006,25 +2123,19 @@ def evaluate_rsi_flags(state):
     if "target_branch" in state and state["target_branch"] is not None:
         normalize_branch_for_policy(state["target_branch"])
 
-    auto_cycles = int(state.get("consecutive_autonomy_cycles", 0))
-    no_gain = int(state.get("consecutive_no_gain", 0))
+    auto_cycles = _read_int_field(state, "consecutive_autonomy_cycles")
+    no_gain = _read_int_field(state, "consecutive_no_gain")
     if auto_cycles < 0 or no_gain < 0:
         raise CollabError("RSI cycle counters cannot be negative")
-    if mode == "auto" and auto_cycles > 2:
-        raise CollabError(
-            f"consecutive_autonomy_cycles ({auto_cycles}) exceeds cap of 2 in 'auto' mode; human Key-Node steer required"
-        )
-
     reasons = []
-    if mode == "observe":
-        reasons.append("autonomy_mode=observe")
-    if mode == "auto" and auto_cycles >= 2:
-        reasons.append("consecutive_autonomy_cycles==2")
-    if no_gain >= 2:
-        reasons.append("consecutive_no_gain>=2")
-    elif no_gain == 1 and state.get("last_transition") != "human-steer":
-        reasons.append("no gain pending human decision")
-    if state.get("last_transition") == "key-node":
+    transition = state.get("last_transition")
+    if transition == "finish":
+        return False, []
+    if transition in ("cycle-pass", "no-gain"):
+        reasons.append(f"completed cycle at checkpoint: {transition}")
+    if mode == "auto" and auto_cycles >= _auto_cycle_limit(state):
+        reasons.append("authorized automatic cycles complete")
+    if transition == "key-node":
         reasons.append("transition=key-node")
     return bool(reasons), reasons
 
@@ -2050,6 +2161,7 @@ def cmd_state_get(client, args):
     return {
         "issue_id": args.issue,
         "metadata": meta_raw,
+        "finished": meta_raw.get("last_transition") == "finish",
         "key_node_required": key_node or bool(meta_raw.get("key_node_required")),
         "key_node_reasons": reasons,
     }
@@ -2067,8 +2179,8 @@ def _read_int_field(mapping, key, default=0):
     return val
 
 
-def _verify_human_steer_comment(client, issue_ref, current_raw, human_comment_id=None):
-    comments_raw, _ = client.run_json(["issue", "comment", "list", issue_ref])
+def _human_comments(client, issue_ref):
+    comments_raw, _ = client.run_json(["issue", "comment", "list", issue_ref, "--full"])
     if isinstance(comments_raw, dict) and isinstance(comments_raw.get("comments"), list):
         comments = comments_raw["comments"]
     elif isinstance(comments_raw, list):
@@ -2076,62 +2188,111 @@ def _verify_human_steer_comment(client, issue_ref, current_raw, human_comment_id
     else:
         raise CollabError("Expected JSON array from issue comment list")
 
-    sorted_comments = sorted(
-        (c for c in comments if isinstance(c, dict) and c.get("id")),
-        key=lambda c: (c.get("created_at") or "", c.get("id") or ""),
+    members = [c for c in comments if isinstance(c, dict) and c.get("author_type") == "member"]
+    if any(not c.get("id") or not c.get("created_at") for c in members):
+        raise CollabError("Cannot verify human comment identity or order")
+    try:
+        return sorted(members, key=lambda c: datetime.fromisoformat(c["created_at"]))
+    except (ValueError, TypeError) as error:
+        raise CollabError("Cannot order human decision comments") from error
+
+
+def _approves_continuation(decision):
+    # Match the whole instruction so a later pause cannot be hidden by an affirmative prefix.
+    english = (
+        r"(?:yes,? )?(?:please )?(?:(?:approve|steer) (?:&|and) )?(?:continue|proceed|go ahead)"
+        r"(?: with (?:the (?:plan|next cycle)|cycle \d+))?"
     )
-    by_id = {c["id"]: c for c in sorted_comments}
-    prev_steer = current_raw.get("last_human_steer_comment_id")
-    if isinstance(prev_steer, str):
-        prev_steer = prev_steer.strip() or None
-    else:
-        prev_steer = None
+    cycle = r"(?:下一轮|第[一二三四五六七八九十\d]+轮|cycle *\d+)"
+    chinese = (
+        r"(?:(?:好[的啊]?|可以|没问题|同意|那就|请|按计划|按原方案)[，, ]*)*"
+        rf"(?:批准|调整方向)?(?:继续|接着)(?:执行|跑|做|推进)? *{cycle}?吧?"
+    )
+    # Older cards sometimes include a numeric resource limit. It never changes state here.
+    detail = r"(?:[，,] *(?:非缓存)?预算(?:扩展|调整|提高)至 *[\d,]+(?:[（(]\+[\d.]+[mk万]?[）)])?)?"
+    return bool(re.fullmatch(english, decision) or re.fullmatch(
+        rf"{chinese}{detail}(?:[，,] *启动 *{cycle})?", decision
+    ))
 
-    if human_comment_id is not None:
-        cid = human_comment_id.strip()
-        if not cid or any(ch.isspace() for ch in cid):
-            raise CollabError(f"Invalid --human-comment-id: {human_comment_id!r}")
-        comment = by_id.get(cid)
-        if comment is None:
-            raise CollabError(f"Human steer comment {cid!r} not found on issue {issue_ref}")
-        if comment.get("author_type") != "member":
-            raise CollabError(
-                f"Comment {cid!r} is not authored by a human workspace member "
-                f"(author_type={comment.get('author_type')!r})"
-            )
-        if prev_steer:
-            if cid == prev_steer:
-                raise CollabError(f"Human steer comment {cid!r} was already consumed")
-            prev_idx = next((i for i, c in enumerate(sorted_comments) if c["id"] == prev_steer), None)
-            cid_idx = next((i for i, c in enumerate(sorted_comments) if c["id"] == cid), None)
-            if prev_idx is not None and cid_idx is not None and cid_idx <= prev_idx:
-                raise CollabError(
-                    f"Human steer comment {cid!r} is not newer than already-consumed steer {prev_steer!r}"
-                )
-        return cid
 
-    if prev_steer:
-        idx = next((i for i, c in enumerate(sorted_comments) if c["id"] == prev_steer), None)
-        if idx is not None:
-            candidates = sorted_comments[idx + 1 :]
-        else:
-            candidates = [c for c in sorted_comments if c["id"] != prev_steer]
-    else:
-        candidates = sorted_comments
+def _personal_project_owner(client, issue_ref, project_id):
+    """Check the actual issue and membership. Visibility alone does not identify a personal project."""
+    raw, _ = client.run_json(["issue", "get", issue_ref])
+    issue = unwrap_issue(raw)
+    workspace = issue.get("workspace_id")
+    if not workspace or not project_id.strip() or issue.get("project_id") != project_id:
+        raise CollabError("The issue must belong to the designated personal project")
+    project, _ = client.run_json(["project", "get", project_id])
+    if (not isinstance(project, dict) or project.get("id") != project_id
+            or project.get("workspace_id") != workspace or project.get("archived_at")):
+        raise CollabError("Cannot verify an active personal project in this workspace")
+    members, _ = client.run_json(["workspace", "member", "list", workspace])
+    if not isinstance(members, list) or len(members) != 1 or not isinstance(members[0], dict):
+        raise CollabError("Personal steering requires a single-owner workspace")
+    owner = members[0]
+    if owner.get("workspace_id") != workspace or owner.get("role") != "owner" or not owner.get("user_id"):
+        raise CollabError("Cannot verify the personal workspace owner")
+    return owner["user_id"]
 
-    member_comments = [c for c in candidates if c.get("author_type") == "member"]
-    if not member_comments:
-        raise CollabError(
-            f"No new human member comment found on issue {issue_ref} to authorize human-steer"
-        )
-    return member_comments[-1]["id"]
+
+def _verify_human_steer_comment(client, issue_ref, current_raw, human_comment_id, relock, personal_project):
+    owner_id = _personal_project_owner(client, issue_ref, personal_project) if personal_project is not None else None
+    members = _human_comments(client, issue_ref)
+    if not members:
+        raise CollabError("No new human member comment for this decision")
+    latest = members[-1]
+    # MCP writes carry the member's identity. Filtering them earlier could revive an old approval.
+    if owner_id:
+        if (latest.get("author_id") != owner_id or latest.get("source_task_id")
+                or latest.get("actor_source") not in (None, "", "mcp")):
+            raise CollabError("The latest instruction is not from the verified personal project owner")
+    elif latest.get("actor_source"):
+        raise CollabError("External instructions require a designated personal project")
+    if len(members) > 1 and datetime.fromisoformat(latest["created_at"]) == datetime.fromisoformat(members[-2]["created_at"]):
+        raise CollabError("Cannot distinguish the latest human decision from another simultaneous reply")
+    if human_comment_id is not None and latest["id"] != human_comment_id.strip():
+        raise CollabError("Only the latest human comment can authorize continuation")
+    for key in ("key_node_after_comment_id", "last_human_steer_comment_id"):
+        previous = current_raw.get(key)
+        if previous and not any(c["id"] == previous for c in members[:-1]):
+            raise CollabError("Cannot verify a new human decision after the checkpoint and previous approval")
+
+    decision = (latest.get("content") or "").strip().casefold().rstrip(".!。！")
+    if relock:
+        if decision not in {"approve redline update & continue", "批准更新红线并继续"}:
+            raise CollabError("Changing redlines requires explicit approval of the redline update")
+    elif not _approves_continuation(decision):
+        raise CollabError("No clear instruction to resume the pending proposal. Keep it paused.")
+    return latest["id"]
 
 
 def cmd_state_set(client, args):
+    if args.rsi_transition not in RSI_OUTCOMES or not (args.ledger or args.repo):
+        return _set_issue_state(client, args)
+    # A positive result can use a standalone redline directory without a Git ledger.
+    if not args.ledger and args.rsi_transition in ("cycle-pass", "chain-auto") and not (Path(args.repo) / ".git").exists():
+        return _set_issue_state(client, args)
+    # Serialize read/decide/write across workers sharing the experiment history.
+    try:
+        path = resolve_ledger_path(args.repo, args.ledger)
+        if path.exists() and not path.is_file():
+            raise CollabError("The RSI ledger must be a file")
+        if args.dry_run:
+            return _set_issue_state(client, args)
+        with _repo_file_lock(path.with_name(path.name + ".settle.lock")):
+            return _set_issue_state(client, args, path)
+    except OSError as error:
+        raise CollabError(f"Cannot record the RSI result: {error}") from error
+
+
+def _set_issue_state(client, args, ledger_path=None):
     explicit_updates = {}
 
     for entry in args.set_items or []:
         key, val, vtype = parse_set_entry(entry)
+        if key == "auto_cycle_limit":
+            if args.rsi_transition not in ("init", "human-steer") or vtype != "number" or val < 1:
+                raise CollabError("Set a positive auto_cycle_limit at init or verified human-steer")
         if key in RSI_GUARDED_KEYS:
             raise CollabError(
                 f"Metadata key {key!r} is managed by --rsi-transition and cannot be set directly via --set"
@@ -2164,18 +2325,19 @@ def cmd_state_set(client, args):
     if (verify_human or human_comment_id is not None) and args.rsi_transition != "human-steer":
         raise CollabError("--verify-human and --human-comment-id require --rsi-transition human-steer")
 
+    if args.rsi_transition == "human-steer" and not (verify_human or human_comment_id is not None):
+        raise CollabError("human-steer requires --verify-human or --human-comment-id")
+
     redline_paths_arg = list(getattr(args, "redline_paths", None) or [])
     repo_arg = getattr(args, "repo", None)
-    if redline_paths_arg:
-        allowed_lock = (
-            args.rsi_transition == "init"
-            or (args.rsi_transition == "human-steer" and (verify_human or human_comment_id is not None))
-        )
-        if not allowed_lock:
-            raise CollabError(
-                "--redline-path requires --rsi-transition init, or --rsi-transition human-steer "
-                "with --verify-human / --human-comment-id"
-            )
+    if args.personal_project is not None:
+        if args.rsi_transition != "human-steer":
+            raise CollabError("--personal-project applies only to a pending continuation")
+        # Legacy checkpoints may need the already confirmed cycle number. No other edits travel with a relay.
+        if redline_paths_arg or explicit_updates.keys() - {"cycle"}:
+            raise CollabError("Personal steering resumes the existing Mandate without changing its terms")
+    if redline_paths_arg and args.rsi_transition not in ("init", "human-steer"):
+        raise CollabError("--redline-path requires init or verified human-steer")
 
     if not explicit_updates and not args.rsi_transition:
         raise CollabError("state-set requires at least one --set/field option or --rsi-transition")
@@ -2190,6 +2352,29 @@ def cmd_state_set(client, args):
     if not isinstance(current_raw, dict):
         raise CollabError("Expected flat JSON object from issue metadata list")
 
+    transition = args.rsi_transition
+    if transition and current_raw.get("last_transition") == "finish":
+        raise CollabError("This RSI series has finished. Do not resume it as a checkpoint.")
+    if current_raw.get("last_transition") and transition not in ("init", "human-steer") and (
+        "autonomy_mode" in explicit_updates or "target_branch" in explicit_updates
+    ):
+        raise CollabError("A Mandate change requires verified human steering")
+    legacy_pause = (transition == "human-steer" and current_raw.get("last_transition") == "key-node"
+                    and "last_settled_cycle" not in current_raw)
+    if "cycle" in explicit_updates and transition != "init" and not legacy_pause:
+        raise CollabError("Use --cycle to identify a result, not --set cycle to change the active round")
+    if args.cycle is not None and transition not in RSI_OUTCOMES:
+        raise CollabError("--cycle identifies the original cycle of a measured result")
+    if transition in RSI_OUTCOMES:
+        cycle = _read_int_field(current_raw, "cycle")
+        if not cycle or args.cycle != cycle or cycle <= _read_int_field(current_raw, "last_settled_cycle"):
+            raise CollabError("Expected --cycle from the active, unsettled result. Reconcile stale or duplicate feedback.")
+    paused = current_raw.get("key_node_required") and current_raw.get("last_transition") in (
+        *RSI_OUTCOMES, "key-node"
+    )
+    if paused and transition not in (None, "human-steer", "finish"):
+        raise CollabError("Pending Key-Node decision requires verified human-steer")
+
     merged = dict(current_raw)
     ordered_writes = {}
 
@@ -2201,13 +2386,9 @@ def cmd_state_set(client, args):
     # Apply explicit mode/branch/doc/sha/custom updates first, then compute transition rules,
     # while allowing explicit --set overrides on non-guarded fields.
     for key, (val, vtype) in explicit_updates.items():
+        if key == "cycle" and legacy_pause:
+            continue
         stage_write(key, val, vtype)
-
-    transition = args.rsi_transition
-    rsi_active = bool(transition) or any(
-        k in explicit_updates or k in current_raw
-        for k in ("autonomy_mode", "cycle", "consecutive_autonomy_cycles", "consecutive_no_gain")
-    )
 
     if transition:
         mode = merged.get("autonomy_mode", "observe")
@@ -2222,7 +2403,7 @@ def cmd_state_set(client, args):
         prev_transition = current_raw.get("last_transition")
 
         if transition == "init":
-            if prev_no_gain > 0 or prev_auto > 0:
+            if prev_no_gain > 0 or prev_auto > 0 or current_raw.get("last_settled_cycle"):
                 raise CollabError(
                     f"Cannot re-initialize RSI state via init while consecutive_no_gain={prev_no_gain} "
                     f"or consecutive_autonomy_cycles={prev_auto} is non-zero; use human-steer or start a new issue"
@@ -2238,71 +2419,43 @@ def cmd_state_set(client, args):
                 stage_write("redline_paths", fp["paths_json"], "string")
                 stage_write("redline_digest", fp["digest"], "string")
             cycle_val = explicit_updates["cycle"][0] if "cycle" in explicit_updates else 1
+            if type(cycle_val) is not int or cycle_val < 1:
+                raise CollabError("The first cycle must be a positive integer")
             stage_write("cycle", cycle_val, "number")
+            stage_write("last_settled_cycle", 0, "number")
             stage_write("consecutive_autonomy_cycles", 0, "number")
             stage_write("consecutive_no_gain", 0, "number")
-        elif transition == "cycle-pass":
-            if prev_no_gain >= 2:
-                raise CollabError("Cannot record cycle-pass: series halted at consecutive_no_gain>=2")
-            if prev_no_gain == 1 and prev_transition != "human-steer":
-                raise CollabError("Cannot record cycle-pass: no gain pending human decision")
-            if prev_transition == "key-node":
-                raise CollabError("Cannot record cycle-pass: Key-Node pause pending human-steer")
-            if mode == "observe" and prev_transition == "cycle-pass":
-                raise CollabError(
-                    "Cannot record consecutive cycle-pass in 'observe' mode without human-steer"
-                )
-            if mode == "auto" and prev_auto >= 2:
-                raise CollabError(
-                    "Cannot record cycle-pass: consecutive_autonomy_cycles reached cap of 2 in 'auto' mode; "
-                    "human Key-Node steer required"
-                )
+        elif transition in RSI_OUTCOMES:
+            advance = transition in ("chain-auto", "pivot")
+            if advance and mode != "auto":
+                raise CollabError(f"{transition} requires automatic mode")
+            _check_progress(client, args.issue, current_raw)
             locked_paths, _ = parse_locked_redlines(current_raw)
             if locked_paths is not None:
                 if not repo_arg:
-                    raise CollabError(
-                        "Cannot record cycle-pass: issue has locked redlines; pass --repo <dir> to verify redline integrity"
-                    )
+                    raise CollabError(f"Cannot record {transition}: pass --repo to verify locked redlines")
                 verify_redlines_against_metadata(current_raw, repo_arg, require_configured=True)
-            cycle_val = explicit_updates["cycle"][0] if "cycle" in explicit_updates else max(1, prev_cycle)
-            stage_write("cycle", cycle_val, "number")
-            next_auto = (prev_auto + 1) if mode == "auto" else prev_auto
-            stage_write("consecutive_autonomy_cycles", next_auto, "number")
-            stage_write("consecutive_no_gain", 0, "number")
-        elif transition == "chain-auto":
-            if mode != "auto":
-                raise CollabError(
-                    f"Cannot run --rsi-transition chain-auto when autonomy_mode is {mode!r} (requires 'auto')"
-                )
-            blocked, reasons = evaluate_rsi_flags(current_raw)
-            if blocked:
-                raise CollabError(f"Cannot chain autonomous cycle: {', '.join(reasons)}")
-            locked_paths, _ = parse_locked_redlines(current_raw)
-            if locked_paths is not None:
-                if not repo_arg:
-                    raise CollabError(
-                        "Cannot record chain-auto: issue has locked redlines; pass --repo <dir> to verify redline integrity"
-                    )
-                verify_redlines_against_metadata(current_raw, repo_arg, require_configured=True)
-            next_auto = prev_auto + 1
-            if "cycle" in explicit_updates:
-                next_cycle = explicit_updates["cycle"][0]
-            elif next_auto < 2:
-                next_cycle = (max(1, prev_cycle) + 1) if prev_cycle >= 1 else 1
+
+            # Write the identity before counters. An interrupted write must be reconciled, never counted twice.
+            stage_write("last_settled_cycle", prev_cycle, "number")
+            if transition in ("no-gain", "pivot"):
+                if not (args.hypothesis or "").strip() or not (args.metric_delta or "").strip():
+                    raise CollabError("A measured negative result requires --hypothesis and --metric-delta")
+                stage_write("consecutive_no_gain", prev_no_gain + 1, "number")
             else:
-                # Reaching the 2-cycle cap requires human Key-Node approval before advancing cycle.
-                next_cycle = max(1, prev_cycle)
-            stage_write("cycle", next_cycle, "number")
-            stage_write("consecutive_autonomy_cycles", next_auto, "number")
-            stage_write("consecutive_no_gain", 0, "number")
-        elif transition == "no-gain":
-            next_no_gain = prev_no_gain + 1
-            if prev_cycle == 0 and "cycle" not in explicit_updates:
-                stage_write("cycle", 1, "number")
-            stage_write("consecutive_no_gain", next_no_gain, "number")
-            if "consecutive_autonomy_cycles" not in merged:
-                stage_write("consecutive_autonomy_cycles", prev_auto, "number")
+                landed = merged.get("landed_sha") or ""
+                if not re.fullmatch(r"[0-9a-fA-F]{7,64}", landed) or landed.lower() == current_raw.get("last_gain_sha"):
+                    raise CollabError("A gain requires a new verified landing. Check landed_sha and the landing record.")
+                stage_write("last_gain_sha", landed.lower(), "string")
+                stage_write("consecutive_no_gain", 0, "number")
+            if mode == "auto":
+                next_auto = prev_auto + 1
+                stage_write("consecutive_autonomy_cycles", next_auto, "number")
+                if advance and next_auto < _auto_cycle_limit(merged):
+                    stage_write("cycle", prev_cycle + 1, "number")
         elif transition == "key-node":
+            if "last_settled_cycle" not in merged:
+                stage_write("last_settled_cycle", max(0, prev_cycle - 1), "number")
             if prev_cycle == 0 and "cycle" not in explicit_updates:
                 stage_write("cycle", 1, "number")
             if "consecutive_autonomy_cycles" not in merged:
@@ -2310,32 +2463,41 @@ def cmd_state_set(client, args):
             if "consecutive_no_gain" not in merged:
                 stage_write("consecutive_no_gain", prev_no_gain, "number")
         elif transition == "human-steer":
-            if verify_human or human_comment_id is not None:
-                verified_cid = _verify_human_steer_comment(
-                    client, args.issue, current_raw, human_comment_id=human_comment_id
-                )
-                stage_write("last_human_steer_comment_id", verified_cid, "string")
+            if not paused:
+                raise CollabError("No pending Key-Node decision to resume")
+            verified_cid = _verify_human_steer_comment(
+                client, args.issue, current_raw, human_comment_id, bool(redline_paths_arg), args.personal_project
+            )
+            stage_write("last_human_steer_comment_id", verified_cid, "string")
+            stage_write("last_steer_via", "personal-project" if args.personal_project else "member", "string")
             if redline_paths_arg:
                 fp = compute_redline_fingerprint(repo_arg or os.getcwd(), redline_paths_arg)
                 stage_write("redline_paths", fp["paths_json"], "string")
                 stage_write("redline_digest", fp["digest"], "string")
-            # Reset ONLY consecutive_autonomy_cycles = 0 while preserving consecutive_no_gain!
-            stage_write("consecutive_autonomy_cycles", 0, "number")
-            stage_write("consecutive_no_gain", prev_no_gain, "number")
-            if "cycle" not in explicit_updates and prev_cycle > 0:
-                should_advance = (
-                    prev_no_gain < 2
-                    and (prev_transition in ("cycle-pass", "key-node", "no-gain") or prev_auto >= 2)
-                )
-                stage_write("cycle", prev_cycle + 1 if should_advance else prev_cycle, "number")
+            completed = prev_transition in RSI_OUTCOMES
+            if legacy_pause:
+                # Older key-node records conflated an interruption with a completed checkpoint.
+                resume_cycle = explicit_updates["cycle"][0] if "cycle" in explicit_updates else None
+                if type(resume_cycle) is not int or resume_cycle not in (prev_cycle, prev_cycle + 1):
+                    raise CollabError("Legacy pause: check the card and ledger, then set --set cycle=N to resume this or the next cycle")
+                completed = resume_cycle == prev_cycle + 1
+            if "last_settled_cycle" not in current_raw:
+                stage_write("last_settled_cycle", prev_cycle if completed else max(0, prev_cycle - 1), "number")
+                if completed and current_raw.get("landed_sha"):
+                    stage_write("last_gain_sha", current_raw["landed_sha"].lower(), "string")
+            # An interruption opens neither a new cycle nor a fresh automatic window.
+            if completed:
+                stage_write("consecutive_autonomy_cycles", 0, "number")
+                stage_write("cycle", prev_cycle + 1, "number")
         stage_write("last_transition", transition, "string")
 
-    key_node_required = None
-    key_node_reasons = []
-    if rsi_active or "target_branch" in merged:
-        key_node_required, key_node_reasons = evaluate_rsi_flags(merged)
-        if rsi_active:
-            stage_write("key_node_required", key_node_required, "bool")
+    key_node_required, key_node_reasons = evaluate_rsi_flags(merged)
+    if transition:
+        if key_node_required and transition in (*RSI_OUTCOMES, "key-node"):
+            members = _human_comments(client, args.issue)
+            if members:
+                stage_write("key_node_after_comment_id", members[-1]["id"], "string")
+        stage_write("key_node_required", key_node_required, "bool")
 
     updates_summary = [
         {"key": key, "value": val, "type": vtype}
@@ -2348,9 +2510,25 @@ def cmd_state_set(client, args):
             "dry_run": True,
             "updates": updates_summary,
             "metadata": merged,
+            "finished": merged.get("last_transition") == "finish",
             "key_node_required": merged.get("key_node_required", key_node_required),
             "key_node_reasons": key_node_reasons,
         }
+
+    # Keep the observation even if a later Multica write fails. Reconciliation can reuse this row.
+    ledger_entry = None
+    if ledger_path and transition in ("no-gain", "pivot"):
+        ledger_entry = append_ledger_entry(
+            ledger_path,
+            status="no-gain",
+            issue=args.issue,
+            cycle=args.cycle,
+            candidate_sha=merged.get("candidate_sha", ""),
+            metric_delta=args.metric_delta,
+            hypothesis=args.hypothesis,
+            note=args.note or "",
+            settle_once=True,
+        )
 
     latest_map = merged
     for key, (val, vtype) in ordered_writes.items():
@@ -2372,27 +2550,12 @@ def cmd_state_set(client, args):
         if isinstance(resp, dict):
             latest_map = resp
 
-    ledger_entry = None
-    if transition == "no-gain" and (getattr(args, "hypothesis", None) or getattr(args, "note", None)):
-        ledger_target = getattr(args, "ledger", None)
-        if ledger_target or repo_arg:
-            lpath = resolve_ledger_path(repo_arg, ledger_target)
-            ledger_entry = append_ledger_entry(
-                lpath,
-                status="no-gain",
-                issue=args.issue,
-                cycle=latest_map.get("cycle", merged.get("cycle", "")),
-                candidate_sha=latest_map.get("candidate_sha", merged.get("candidate_sha", "")),
-                metric_delta=getattr(args, "metric_delta", None) or "",
-                hypothesis=getattr(args, "hypothesis", None) or "",
-                note=getattr(args, "note", None) or "",
-            )
-
     out_payload = {
         "issue_id": args.issue,
         "dry_run": False,
         "updates": updates_summary,
         "metadata": latest_map,
+        "finished": latest_map.get("last_transition") == "finish",
         "key_node_required": latest_map.get("key_node_required", key_node_required),
         "key_node_reasons": key_node_reasons,
     }
@@ -2952,7 +3115,7 @@ def build_parser():
     )
     subparsers = parser.add_subparsers(dest="subcommand", required=True)
 
-    p_pre = subparsers.add_parser("preflight", parents=[common], help="Read issue, children, sibling runs, usage, metadata, Git state, and optional callback triage")
+    p_pre = subparsers.add_parser("preflight", parents=[common], help="Read issue, children, sibling runs, metadata, Git state, and optional callback triage")
     p_pre.add_argument("--issue", required=True, help="Issue UUID or identifier (e.g. MUL-42)")
     p_pre.add_argument("--repo", default=None, help="Local Git worktree/repository directory (default: CWD)")
     p_pre.add_argument("--no-git", action="store_true", help="Skip local Git inspection for non-code/research issues")
@@ -2968,19 +3131,21 @@ def build_parser():
     p_set.add_argument("--issue", required=True, help="Issue UUID or identifier")
     p_set.add_argument("--set", dest="set_items", action="append", default=[], metavar="KEY=VAL", help="Typed key=val (or key:type=val) assignment")
     p_set.add_argument("--rsi-transition", choices=RSI_TRANSITIONS, default=None, help="Apply RSI counter/checkpoint state transition")
+    p_set.add_argument("--cycle", type=int, help="Original cycle number on a measured result, required to prevent replays")
     p_set.add_argument("--autonomy-mode", choices=AUTONOMY_MODES, default=None, help="Set RSI autonomy_mode")
     p_set.add_argument("--target-branch", default=None, help="Set authorized dev/integration target_branch")
     p_set.add_argument("--landed-sha", default=None, help="Set landed commit SHA (--type string)")
     p_set.add_argument("--canonical-doc-id", default=None, help="Set shared multica doc UUID (--type string)")
     p_set.add_argument("--output-language", default=None, help="Set preferred reply language tag (e.g. zh-CN, en, ja) inherited by child issues")
-    p_set.add_argument("--verify-human", action="store_true", help="With human-steer, verify a new human member comment exists on the issue")
-    p_set.add_argument("--human-comment-id", default=None, help="With human-steer, verify this exact comment ID belongs to a human member and is unconsumed")
+    p_set.add_argument("--verify-human", action="store_true", help="With human-steer, require the latest member reply to explicitly approve continuation")
+    p_set.add_argument("--human-comment-id", default=None, help="With human-steer, verify this latest, unconsumed member decision")
+    p_set.add_argument("--personal-project", metavar="PROJECT_ID", help="Check owner steering for this designated personal project")
     p_set.add_argument("--redline-path", dest="redline_paths", action="append", default=[], metavar="RELPATH", help="Repository-relative redline file or directory to fingerprint-lock (requires init or verified human-steer)")
     p_set.add_argument("--repo", default=None, help="Local Git worktree/repository directory for redline locking, cycle-pass/chain-auto verification, or no-gain ledger logging")
     p_set.add_argument("--ledger", default=None, help="Optional explicit RSI ledger TSV path when logging a no-gain entry")
-    p_set.add_argument("--hypothesis", default=None, help="Optional hypothesis summary recorded into the RSI ledger on --rsi-transition no-gain")
-    p_set.add_argument("--metric-delta", default=None, help="Optional before->after metric delta recorded into the RSI ledger on --rsi-transition no-gain")
-    p_set.add_argument("--note", default=None, help="Optional reason/note recorded into the RSI ledger on --rsi-transition no-gain")
+    p_set.add_argument("--hypothesis", default=None, help="Tested hypothesis, required for no-gain and pivot")
+    p_set.add_argument("--metric-delta", default=None, help="Measured change, required for no-gain and pivot")
+    p_set.add_argument("--note", default=None, help="Conditions for the measured result in the RSI ledger")
     p_set.add_argument("--dry-run", action="store_true", help="Validate and compute updates without writing to Multica")
 
     p_red = subparsers.add_parser("check-redlines", parents=[common], help="Verify locked Mandate redline paths against their stored SHA-256 digest")
@@ -3010,16 +3175,16 @@ def build_parser():
     p_hooks.add_argument("--force", action="store_true", help="Overwrite an existing unmanaged pre-push hook")
     p_hooks.add_argument("--dry-run", action="store_true", help="Preview hook installation without writing files or git config")
 
-    p_ledger = subparsers.add_parser("ledger", parents=[common], help="Read or append entries in the cross-worktree RSI experiment/dead-end ledger (TSV)")
+    p_ledger = subparsers.add_parser("ledger", parents=[common], help="Read or append cross-worktree RSI experiment history (TSV)")
     ledger_sub = p_ledger.add_subparsers(dest="ledger_action", required=True)
-    p_ledger_list = ledger_sub.add_parser("list", parents=[common], help="Read recent RSI ledger entries and dead-ends")
+    p_ledger_list = ledger_sub.add_parser("list", parents=[common], help="Read repository history and outstanding measured no-gain results")
     p_ledger_list.add_argument("--repo", default=None, help="Local Git repository/worktree root (default: CWD)")
     p_ledger_list.add_argument("--ledger", default=None, help="Optional explicit ledger TSV path (default: <git-common-dir>/multica-rsi-ledger.tsv)")
     p_ledger_list.add_argument("--limit", type=int, default=10, help="Maximum recent entries to return (default: 10)")
     p_ledger_list.add_argument("--status", choices=LEDGER_STATUSES, default=None, help="Filter entries by status")
 
     p_ledger_add = ledger_sub.add_parser("add", parents=[common], help="Append one entry to the RSI ledger")
-    p_ledger_add.add_argument("--status", choices=LEDGER_STATUSES, required=True, help="Outcome status (keep, no-gain, reverted, conflict, failed)")
+    p_ledger_add.add_argument("--status", choices=LEDGER_STATUSES, required=True, help="Use no-gain only for a valid, comparable measurement")
     p_ledger_add.add_argument("--hypothesis", required=True, help="Concise description of the tested hypothesis")
     p_ledger_add.add_argument("--issue", default=None, help="Optional Multica issue ID")
     p_ledger_add.add_argument("--cycle", type=int, default=None, help="Optional RSI cycle number")
@@ -3030,13 +3195,13 @@ def build_parser():
     p_ledger_add.add_argument("--repo", default=None, help="Local Git repository/worktree root (default: CWD)")
     p_ledger_add.add_argument("--ledger", default=None, help="Optional explicit ledger TSV path")
 
-    p_land = subparsers.add_parser("land", parents=[common], help="Serialized Refinery landing or clean git-revert gate onto an authorized dev/integration branch")
+    p_land = subparsers.add_parser("land", parents=[common], help="Land or roll back a recorded change on an authorized dev/integration branch")
     p_land.add_argument("--target-branch", required=True, help="Authorized non-protected target branch on origin")
     p_land.add_argument("--repo", default=None, help="Local Git worktree/repository root (default: CWD)")
     p_land.add_argument("--issue", default=None, help="Optional Multica issue ID for redline verification (falls back to MULTICA_ISSUE_ID)")
     p_land.add_argument("--expected-candidate-sha", default=None, help="Assert HEAD matches the independently reviewed PASS candidate SHA")
     p_land.add_argument("--verify-cmd", default=None, help="Shell verification command executed after merging origin/<target-branch> and before pushing")
-    p_land.add_argument("--revert", dest="revert_sha", default=None, help="Cleanly git-revert this previously landed commit (auto-handles -m 1 for merge commits)")
+    p_land.add_argument("--revert", dest="revert_sha", default=None, help="Undo a recorded landing at the current target tip in one new commit")
     p_land.add_argument("--cycle", type=int, default=None, help="Optional RSI cycle number for ledger logging")
     p_land.add_argument("--hypothesis", default=None, help="Concise hypothesis summary for ledger logging")
     p_land.add_argument("--metric-delta", default=None, help="Before->after metric delta for ledger logging")

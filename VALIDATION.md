@@ -37,7 +37,7 @@ TOOL_BIN="/absolute/path/to/tools/venv/bin"
 "$TOOL_BIN/python" -B scripts/test_toolkit_smoke.py --bin "$TOOL_BIN"
 ```
 
-A successful host check establishes tool behavior under that account and environment. Managed-agent access, instruction delivery, callbacks, independent review, budgets and human decision boundaries require the [behavioral acceptance cases](docs/pilot-acceptance.md). Record the actual environment and observed evidence in your private workspace.
+A successful host check establishes tool behavior under that account and environment. Managed-agent access, instruction delivery, callbacks, independent review, explicit limits and human decision boundaries require the [behavioral acceptance cases](docs/pilot-acceptance.md). Record the actual environment and observed evidence in your private workspace.
 
 For [`plan-work`](skills/plan-work/SKILL.md), compare planning-only issues on the same Lead before and after binding the skill. Keep the wording fixed except for whether the evidence can be joined; never name the skill or prescribe parallelism. In the 2026-11-30 pilot, both post-install runs read the skill and distinguished parallel preparation from dependent conclusions. Neither dispatched workers. Both the baseline and post-install shared-ID plans overstated missing observations as confirmed loss. A passing invocation is not a passing inference: require an independent latency bound or terminal evidence before accepting a loss claim. The two matched pairs do not establish speedup or response to a later callback. Keep per-issue identifiers, timings and trace evidence private under the [publication policy](docs/publication.md).
 

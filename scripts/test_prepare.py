@@ -16,6 +16,7 @@ import tempfile
 import unittest
 from urllib.parse import unquote, urlsplit
 import zlib
+from catalog import SPECS
 
 
 sys.dont_write_bytecode = True
@@ -126,6 +127,88 @@ class PrepareTests(unittest.TestCase):
             (self.root / "build/multica/squad.md").read_text(),
             (self.root / "build/multica/squads/research-engineering.md").read_text(),
         )
+
+    def test_platform_operations_live_in_the_bound_collaboration_skill(self):
+        self.run_prepare()
+        bundle = self.root / "build/multica"
+        self.assertEqual(len(SPECS), 10)
+        self.assertEqual(len(prepare.SQUADS), 6)
+        self.assertEqual(len(prepare.SKILLS), 15)
+        instructions = {}
+        for role, (_, skills, _) in SPECS.items():
+            self.assertEqual(skills.count("multica-collab"), 1, role)
+            prompt = (bundle / "agents" / f"{role}.md").read_text()
+            self.assertEqual(prompt.count("`multica-collab`"), 1, role)
+            instructions[role] = prompt
+        for profile in prepare.SQUADS:
+            instructions[profile] = (bundle / "squads" / f"{profile}.md").read_text()
+        for name in prepare.SKILLS:
+            if name != "multica-collab":
+                for path, body in prepare.skill_files(self.root, name).items():
+                    if path.endswith(".md"):
+                        instructions[f"{name}/{path}"] = body.decode("utf-8")
+        operations = re.compile(
+            r"multica_collab\.py|\bmultica (?:issue|squad|doc|repo|attachment)\b|mention://|"
+            r"--(?:steer|parent|no-start|attachment|siblings|rsi-transition|blocked-by)\b|"
+            r"\b(?:advisor_severity|dispatch_comment_id|handoff_mode|can_supplement)\b"
+        )
+        leaks = {name: match[0] for name, body in instructions.items() if (match := operations.search(body))}
+        self.assertEqual(leaks, {})
+
+    def test_deployed_prompts_keep_decision_rules_without_operator_guides(self):
+        self.run_prepare()
+        bundle = self.root / "build/multica"
+        for role in prepare.ROLES:
+            with self.subTest(role=role):
+                prompt = (bundle / "agents" / f"{role}.md").read_text()
+                self.assertIn("Only the receiving Lead dispatches", prompt)
+                self.assertRegex(prompt, r"recipient lacks access.*sanitized excerpt")
+                self.assertNotIn("issue usage", prompt)
+                self.assertNotIn("remaining budget", prompt)
+
+        lead = (bundle / "agents/lead.md").read_text()
+        self.assertRegex(lead, r"Serialize benchmarks.*worktrees")
+        self.assertRegex(lead, r"`BLOCKED`.*missing input.*owner.*resume condition.*polling")
+        for profile in prepare.SQUADS:
+            if profile == "open-research":
+                continue
+            with self.subTest(profile=profile):
+                policy = (bundle / "squads" / f"{profile}.md").read_text()
+                self.assertRegex(policy, r"clear request.*authorizes that demo")
+                self.assertIn("Do not assign a default budget", policy)
+                self.assertRegex(policy, r"integrated demonstration.*original request")
+                self.assertIn("Apply a total repair limit only if explicitly set", policy)
+                self.assertRegex(policy, r"two unsuccessful rounds.*same problem")
+
+        rsi = (bundle / "squads/rsi-loop.md").read_text()
+        self.assertRegex(rsi, r"no-gain.*comparable conditions")
+        self.assertNotIn("skip dead ends", rsi)
+        method = (self.root / "skills/rsi-cycle/SKILL.md").read_text()
+        self.assertNotIn("Exclude dead-end hypotheses", method)
+        self.assertRegex(method, r"Reassess.*baseline.*workload.*method")
+        self.assertRegex(method, r"Irreversible.*migration.*explicit human release authority")
+        iteration = (self.root / "skills/multica-collab/references/iteration.md").read_text()
+        self.assertRegex(iteration, r"verified RSI gain.*--hypothesis.*--metric-delta.*land")
+        self.assertIn("auto_cycle_limit=N", iteration)
+        card = (self.root / "skills/rsi-cycle/templates/key-node-card.md").read_text()
+        self.assertIn("继续吧", card)
+        self.assertNotIn("Reply exactly", card)
+        self.assertNotRegex(card.lower(), r"\b(?:usage|tokens?)\b")
+
+    def test_internal_updates_stay_quiet_without_losing_verdicts_or_blockers(self):
+        self.run_prepare()
+        agents = self.root / "build/multica/agents"
+        for role in prepare.ROLES:
+            prompt = (agents / f"{role}.md").read_text()
+            self.assertIn("Do not post acknowledgments, progress updates or partial results", prompt, role)
+            self.assertIn("Send a real blocker immediately", prompt, role)
+        self.assertIn("Do not post a comment for routine advice", (agents / "advisor.md").read_text())
+        refs = self.root / "skills/multica-collab/references"
+        self.assertRegex((refs / "coordination.md").read_text(), r"Each required reviewer.*own final verdict")
+        iteration = (refs / "iteration.md").read_text()
+        self.assertRegex(iteration, r"read back.*`done`")
+        self.assertIn("immediately post one reply", iteration)
+        self.assertNotIn("metadata updated", iteration)
 
     def test_missing_squad_source_does_not_refresh_outputs(self):
         self.run_prepare()

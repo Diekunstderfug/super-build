@@ -1,6 +1,6 @@
 # Delivery record
 
-Extend one canonical repo-tracked file, shared workspace doc (e.g., surgical `multica doc get/edit` cited by doc ID + revision), or issue review record (`multica issue edit-description` + scalar `multica issue metadata`), keeping source links and IDs so delivery state survives ephemeral per-run worktrees (tiny fixes need only the issue + regression proof; mark inapplicable sections with a reason).
+Update the authoritative tracked file, shared document or issue review record. Preserve revision links, sources and IDs across working copies. For tiny fixes, keep the issue and regression evidence. Explain any inapplicable sections.
 
 ## Outcome, readiness, and increment
 
@@ -30,9 +30,9 @@ Extend one canonical repo-tracked file, shared workspace doc (e.g., surgical `mu
 | Finding / class | Criterion, evidence & consequence | Owner | Repair / candidate | Closure check & result | Attempt history / state |
 | --- | --- | --- | --- | --- | --- |
 
-- Approach, scope, remaining budget (including `multica issue usage` run/token telemetry when available; `>=` lower bound if unreported runs > 0), and **total repair-cycle allowance** (total vs consumed vs remaining—tracked separately from same-finding attempts and synced to `multica issue metadata` when coordinated):
+- Approach, scope, failed attempts and any explicit stop condition.
 - Completed review scope vs unchecked areas/resumption rule; remaining risks & contract choices:
-- **Landed SHA & target branch** (or MR fallback reason/link) + **rollback** (`git revert <sha>`, or `git revert -m 1 <merge-sha>` for merge commits):
+- **Target branch and landing record** (issue/cycle or MR link), verification outcome and plan to restore the prior target. Keep raw commit IDs and recovery commands in the tool record.
 - Readiness judgment (`candidate + target + reviewer/owner + evidence`), artifact index/revision delta (linking superseded runs), and next action:
 
-*(Classify demonstrated defects, suspicions, evidence gaps, conflicting expectations, and optional improvements separately; return deltas only; keep parent/workflow status with its owner; never treat unset quality targets as accepted; use inline code paths and focused `--attachment` items rather than `file://` links or whole-file dumps.)*
+*(Classify demonstrated defects, suspicions, evidence gaps, conflicting expectations, and optional improvements separately; return deltas only; keep parent/workflow status with its owner; never treat unset quality targets as accepted; use inline code paths and focused attachments rather than `file://` links or whole-file dumps.)*

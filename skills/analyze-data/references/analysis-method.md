@@ -8,7 +8,7 @@ Build a provenance map before interpreting derived numbers:
 
 | Element | Establish | Risk if unclear |
 | --- | --- | --- |
-| Source | Dataset/query identity, revision/hash, extraction time, access bound | Version mismatch; lose exact input provenance. |
+| Source | Dataset/query identity, revision or tool-generated checksum record, extraction time, access bound | Version mismatch; lose exact input provenance. |
 | Observation | Event, interval, run, participant, device, facility, or condition | Wrong aggregation or uncertainty unit. |
 | Population | Sampling/selection rule, window, operating conditions | Selection/survivorship bias; overbroad scope. |
 | Schema | Types, units, keys, null meanings, timestamps/timezones, categories | Silent coercion, duplicate joins, mixed units, bad ordering. |

@@ -7,9 +7,11 @@ Live webhook tokens and URLs returned by `autopilot trigger-add` are redacted
 and never echoed to stdout, stderr, or local state files.
 """
 import argparse
+import csv
 from dataclasses import dataclass
 import fcntl
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -37,6 +39,7 @@ READ_ONLY_COMMANDS = (
 )
 READ_RETRY_DELAYS = (0.25, 0.75)
 MIN_CLI_VERSION = (0, 13, 0)
+SPARSE_CHECKOUT_CLI_VERSION = (0, 15, 0)
 SECRET_KEYS = frozenset({'webhook_token', 'webhook_url', 'webhook_path'})
 CRON_FIELD_RE = re.compile(
     r'^(?:\*(?:/[1-9]\d*)?|[A-Za-z0-9]+(?:-[A-Za-z0-9]+)?(?:/[1-9]\d*)?)'
@@ -60,6 +63,7 @@ class ResourceSpec:
     default_branch_hint: str | None = None
     label: str | None = None
     ref_label: str | None = None
+    sparse_paths: tuple[str, ...] | None = None
 
 
 @dataclass(frozen=True)
@@ -255,6 +259,28 @@ def canonical_event_filters(filters) -> list[dict]:
     return normalized
 
 
+def _parse_sparse_paths(raw, field: str) -> tuple[str, ...]:
+    if not isinstance(raw, list):
+        raise ProjectConfigError(f'{field} must be an array of repository-relative directories')
+    paths = {}
+    for entry in raw:
+        value = _require_nonempty_str(entry, field)
+        normalized = value.replace('\\', '/').rstrip('/')
+        if value.startswith(('/', '\\')) or value[1:2] == ':' or any(
+            part in ('', '.', '..', '.git') for part in normalized.split('/')
+        ):
+            raise ProjectConfigError(f'{field} contains an invalid repository-relative directory: {entry!r}')
+        paths[normalized] = None
+    return tuple(paths)
+
+
+def _sparse_paths_option(paths: tuple[str, ...]) -> list[str]:
+    # Cobra's StringSlice flag parses one CSV record, including quoted commas.
+    value = io.StringIO()
+    csv.writer(value, lineterminator='').writerow(paths)
+    return ['--sparse-paths', value.getvalue()]
+
+
 def _parse_resource(raw, index: int) -> ResourceSpec:
     if not isinstance(raw, dict):
         raise ProjectConfigError(f'resources[{index}] must be a table')
@@ -284,7 +310,7 @@ def _parse_resource(raw, index: int) -> ResourceSpec:
             ref_label=ref_label,
         )
     if rtype == 'github_repo':
-        unknown = set(raw) - {'type', 'url', 'ref', 'default_branch_hint', 'label'}
+        unknown = set(raw) - {'type', 'url', 'ref', 'default_branch_hint', 'label', 'sparse_paths'}
         if unknown:
             raise ProjectConfigError(f'Unknown or unsupported keys on github_repo resource: {", ".join(sorted(unknown))}')
         url = _require_token(raw.get('url'), 'github_repo.url')
@@ -303,6 +329,10 @@ def _parse_resource(raw, index: int) -> ResourceSpec:
             ref=ref,
             default_branch_hint=hint,
             label=label,
+            sparse_paths=(
+                _parse_sparse_paths(raw['sparse_paths'], 'github_repo.sparse_paths')
+                if 'sparse_paths' in raw else None
+            ),
         )
     raise ProjectConfigError(f'resources[{index}].type must be "local_directory" or "github_repo" (got {rtype!r})')
 
@@ -686,7 +716,12 @@ def _write_event_filters_temp(filters: list[dict]) -> tuple[Path, str]:
     return path, str(path.relative_to(ROOT))
 
 
-def _plan_resources(cfg: ProjectConfig, live_resources: list[dict], resolved_daemon_id: str | None) -> list[dict]:
+def _plan_resources(
+    cfg: ProjectConfig,
+    live_resources: list[dict],
+    resolved_daemon_id: str | None,
+    supports_sparse_paths: bool,
+) -> list[dict]:
     effective_local = set()
     plans = []
     for spec in cfg.resources:
@@ -770,6 +805,7 @@ def _plan_resources(cfg: ProjectConfig, live_resources: list[dict], resolved_dae
                                  if update_flags else None),
                 })
         else:
+            sparse_config = {'sparse_paths': list(spec.sparse_paths)} if spec.sparse_paths is not None else {}
             matches = []
             for item in live_resources:
                 if item.get('resource_type') != 'github_repo':
@@ -792,9 +828,12 @@ def _plan_resources(cfg: ProjectConfig, live_resources: list[dict], resolved_dae
                     add_cmd += ['--default-branch-hint', spec.default_branch_hint]
                 if spec.label:
                     add_cmd += ['--label', spec.label]
+                if spec.sparse_paths:
+                    add_cmd += _sparse_paths_option(spec.sparse_paths)
                 plans.append({
                     'type': 'github_repo',
                     'target': spec.url,
+                    **sparse_config,
                     'action': 'create',
                     'resource_id': None,
                     'changes': ['create'],
@@ -812,6 +851,15 @@ def _plan_resources(cfg: ProjectConfig, live_resources: list[dict], resolved_dae
                 if spec.default_branch_hint is not None and str(ref.get('default_branch_hint') or '') != spec.default_branch_hint:
                     update_flags += ['--default-branch-hint', spec.default_branch_hint]
                     changes.append('default_branch_hint')
+                if update_flags and not supports_sparse_paths and ref.get('sparse_paths'):
+                    # Older ref shortcuts rebuild resource_ref without the sparse paths.
+                    raise ProjectConfigError('Multica CLI 0.15.0 or newer is required to preserve existing sparse_paths when changing the repository ref')
+                if spec.sparse_paths is not None:
+                    live_paths = ref.get('sparse_paths')
+                    current = _parse_sparse_paths([] if live_paths is None else live_paths, 'resource_ref.sparse_paths')
+                    if set(current) != set(spec.sparse_paths):
+                        update_flags += _sparse_paths_option(spec.sparse_paths) if spec.sparse_paths else ['--clear-sparse-paths']
+                        changes.append('sparse_paths')
                 if spec.label is not None:
                     live_label = str(existing.get('label') or '')
                     if live_label != spec.label:
@@ -820,6 +868,7 @@ def _plan_resources(cfg: ProjectConfig, live_resources: list[dict], resolved_dae
                 plans.append({
                     'type': 'github_repo',
                     'target': spec.url,
+                    **sparse_config,
                     'action': 'update' if update_flags else 'noop',
                     'resource_id': res_id,
                     'changes': changes,
@@ -1038,7 +1087,9 @@ def _plan_autopilots(
 
 def inspect_state(cfg: ProjectConfig) -> dict:
     validate_no_placeholders(cfg)
-    check_cli_version()
+    supports_sparse_paths = check_cli_version() >= SPARSE_CHECKOUT_CLI_VERSION
+    if not supports_sparse_paths and any(spec.sparse_paths is not None for spec in cfg.resources):
+        raise ProjectConfigError('Multica CLI 0.15.0 or newer is required for github_repo.sparse_paths')
     proj = object_response(cli(cfg, ['project', 'get', cfg.project_id]), 'project')
     if id_value(proj, 'project') != cfg.project_id or (
         proj.get('workspace_id') is not None and str(proj.get('workspace_id')) != cfg.workspace_id
@@ -1061,7 +1112,7 @@ def inspect_state(cfg: ProjectConfig) -> dict:
     resource_plans = []
     if cfg.resources:
         live_resources = collection(cli(cfg, ['project', 'resource', 'list', cfg.project_id]), 'resources')
-        resource_plans = _plan_resources(cfg, live_resources, resolved_daemon_id)
+        resource_plans = _plan_resources(cfg, live_resources, resolved_daemon_id, supports_sparse_paths)
 
     autopilot_plans = []
     if cfg.autopilots:

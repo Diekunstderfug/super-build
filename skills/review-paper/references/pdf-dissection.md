@@ -4,7 +4,7 @@ Use when working from PDFs or derived bundles to preserve layout, math, tables, 
 
 ## Establish source identity and page map
 
-Verify title, authors, DOI/arXiv ID, version/date, origin, and page count from title/landing pages (PDF metadata lags); SHA-256 hash local originals for durable reviews and keep OCR/repaired copies separate. Map **1-based physical PDF pages** to **printed labels** explicitly (offsets shift across covers, proceedings, and appendices; convert 0-based tool indices; cite `"PDF p. 5, printed p. 4, Algorithm 1"` where needed, or note unpaginated HTML):
+Verify title, authors, DOI/arXiv ID, version/date, origin, and page count from title/landing pages (PDF metadata lags); save SHA-256 checksums of local originals to a file for durable reviews and keep OCR/repaired copies separate. Map **1-based physical PDF pages** to **printed labels** explicitly (offsets shift across covers, proceedings, and appendices; convert 0-based tool indices; cite `"PDF p. 5, printed p. 4, Algorithm 1"` where needed, or note unpaginated HTML):
 
 | Physical PDF page (1-based) | Printed label | Content |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ Verify title, authors, DOI/arXiv ID, version/date, origin, and page count from t
 Prefer `extract-paper-pdf` (Docling) when bound and installed, reusing valid bundles and reading bounded sections with provenance. When Docling is absent, use an available extractor + page renderer without duplicating already valid conversions:
 
 ```bash
-pdfinfo "/path/to/paper.pdf" && sha256sum "/path/to/paper.pdf"
+pdfinfo "/path/to/paper.pdf" && sha256sum "/path/to/paper.pdf" > "/path/to/work/paper.sha256"
 pdftotext -layout "/path/to/paper.pdf" "/path/to/work/paper-layout.txt"
 pdftoppm -f 5 -l 5 -r 160 -png "/path/to/paper.pdf" "/path/to/work/paper-page"
 ```

@@ -9,6 +9,7 @@ import tempfile
 import unittest
 
 from catalog import SKILLS
+from prepare import skill_files
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / 'scripts' / 'install_multica.py'
@@ -1098,8 +1099,12 @@ class InstallerTests(unittest.TestCase):
                 self.assertFalse(Path(cf).is_absolute(), cf)
         # On create, skill create sets revision=1 and supporting file upserts chain --base-revision 1, 2, ...
         mc_idx = next(i for i, e in enumerate(ops) if e['op'] == 'create' and 'multica-collab' in e['args'])
-        mc_upserts = [ops[mc_idx + 1], ops[mc_idx + 2]]
-        self.assertEqual([e['base_revision'] for e in mc_upserts], [1, 2])
+        support = set(skill_files(ROOT, 'multica-collab')) - {'SKILL.md'}
+        self.assertTrue(support)
+        mc_upserts = ops[mc_idx + 1:mc_idx + 1 + len(support)]
+        self.assertEqual([e['op'] for e in mc_upserts], ['upsert'] * len(support))
+        self.assertEqual({e['args'][e['args'].index('--path') + 1] for e in mc_upserts}, support)
+        self.assertEqual([e['base_revision'] for e in mc_upserts], list(range(1, len(support) + 1)))
 
         # Unchanged skills perform 0 writes on both --update-existing and --overwrite-skills.
         skill_log.unlink()
@@ -1133,7 +1138,7 @@ class InstallerTests(unittest.TestCase):
         self.assertNotIn('--output', logged[1]['args'])
         after_mc = next(s for s in self.state()['skills'] if s['name'] == 'multica-collab')
         self.assertEqual(after_mc['revision'], start_rev + 2)
-        self.assertEqual({f['path'] for f in after_mc['files']}, {'references/cli-primitives.md', 'scripts/multica_collab.py'})
+        self.assertEqual({f['path'] for f in after_mc['files']}, support)
 
         # Concurrent server revision bump between skill get and write fails closed without overwriting!
         for conflict_case in ('after_get', 'mid_chain'):

@@ -10,7 +10,7 @@ Separate research, design, and delivery squads when distinct loops clarify think
 
 The mixed Research and Engineering (`Engineering Practice`) squad preserves single-task continuity, Analytics to Engineering (`Analytics Engineering`) handles measurement-led changes, and RSI Iteration (`rsi-loop`) runs bounded multi-round improvement under an Immutable Mandate—all sharing the same ten roles and fifteen skills.
 
-Before routing an ambiguous general task, offer roadmap planning versus a quick MVP test once (changing squads is optional). Roadmap execution follows the [phase and human checkpoint rules](workflow.md#required-engineering-phases): approve concrete scope/approach, approve the numbered roadmap before creating live backlog, and authorize each named implementation milestone (reusing explicit prior approvals). Quick MVPs use a compact brief; tiny corrections inherit existing contracts; large roadmaps use approved gated children (keeping requested early drafts as proposed `backlog` records, detailed work in children, and milestones/decisions on the parent).
+Choose the route from the user’s requested outcome. Clarify consequential ambiguity once. Reuse prior approvals and the [engineering decision rules](workflow.md#required-engineering-phases) where relevant.
 
 ## Give explanation its own owner
 
@@ -38,7 +38,7 @@ Before handing a slice to delivery, establish:
 - Observable acceptance and a feasible validation route.
 - Evidence backing consequential assumptions, applicable review, and remaining limits.
 - Blocking unknowns versus accepted assumptions and later-increment items.
-- Receiving owner, exact input refs, budget, authority, and return route.
+- Receiving owner, exact inputs, authority, any explicit limits and return route.
 
 Keep these decisions in the [living engineering brief](../templates/engineering-brief.md) or named project PRD/design/roadmap sections (supported by the [design brief](../skills/design-solution/templates/design-brief.md)). Store canonical docs in the workspace and explain the design substantively in chat using inline workspace code paths (`path/to/doc.md`, never clickable `file://` links), decisive excerpts, fenced `mermaid`/`html` visuals, or focused attachments (`multica issue comment add <issue-id> --attachment <path>` on issues, `multica attachment upload <path> [--task <id>]` in Chat, adding `--allow-external-file` outside task `CWD`)—task lists or attachment inventories never replace the review surface, and `"Ready to implement"` certifies proposal readiness, not verified code or release readiness.
 
@@ -56,7 +56,7 @@ Aim increments at the intended operating environment, reopening affected decisio
 
 Squad switches are explicit handoffs, never automatic runtime chains: the outgoing Lead logs current result/revision, evidence and limits, decisions/criteria, blocking questions, repair history, and next scoped objective; the receiving Lead verifies access and schedules only remaining work.
 
-Dispatch via one destination and one supported route after checking active runs—reusing the current issue when ownership and context fit, or linking a new issue under existing user authority without resetting evidence or repair history (resolve missing callbacks explicitly; setup never auto-chains squads). After creating or assigning a squad issue (`--handoff-mode leader`), stop so the owning Lead checks prior comments and active/queued runs before delegating (on `Multica 0.13.0+`, **squad-assigned issues** receive Squad Member Briefs, whereas `--to-id` child issues and direct runs require concise 2–4 bullet context, and comment-triggered `@Agent` replies require `--parent <trigger-comment-id>`).
+Dispatch via one destination and one supported route after checking active runs—reusing the current issue when ownership and context fit, or linking a new issue under existing user authority without resetting evidence or repair history (resolve missing callbacks explicitly; setup never auto-chains squads). After creating or assigning a squad issue (`--handoff-mode leader`), stop so the owning Lead checks prior comments and active/queued runs before delegating (on `Multica 0.13.0+`, **squad-assigned issues** receive Squad Member Briefs, whereas `--to-id` child issues and direct runs require concise assignment context, and comment-triggered `@Agent` replies require `--parent <trigger-comment-id>`).
 
 ## Example requests
 

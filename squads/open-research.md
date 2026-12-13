@@ -21,6 +21,6 @@ Preserve `review-paper` full-paper/supplement/PDF coverage and reproducibility l
 
 ## Outcomes and engineering handoff
 
-Close with a substantive chat synthesis (question/coverage, source-backed conclusions, mechanism/analytical reasoning, disagreements, uncertainty/limits, relevance, design-relevant evidence/assumptions), inline workspace paths (`path/to/doc.md`, never `file://`), and `--attachment` or fenced `mermaid`/`html` only for focused visuals/extracts; at resource bounds, report scoped partial state and next decision.
+Close with a substantive chat synthesis (question/coverage, source-backed conclusions, mechanism/analytical reasoning, disagreements, uncertainty/limits, relevance, design-relevant evidence/assumptions). At resource bounds, report partial scope and the next decision.
 
 When prototyping or implementation is warranted, return a handoff proposal (question to test, source-backed rationale, assumptions, required data/access, bounded informative experiment, expected learning, engineering risks). Transition to a hybrid/engineering squad only within user authority; for substantial new benchmark/harness code, resolve **Software Engineer** and **Test & Code Review Engineer** via explicit engineering handoff while **Analyst** retains the measurement contract and **Verifier** assesses consequential empirical claims (**this roster never acquires software roles merely by requesting them**).

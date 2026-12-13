@@ -10,6 +10,6 @@
 
 ## Reproduction, execution, and conclusion
 
-- Pinning: code SHA, data/version, config, env, seeds, commands, outputs, and tool versions:
+- Pinning: Git revision record, data/version, config, env, seeds, commands, outputs, and tool versions:
 - Execution: instrumentation sanity checks, valid/failed/excluded runs + reasons, deviations, exploratory follow-ups, scriptable transforms, uncertainty, and sensitivity:
 - Conclusion & next move: tested claim/scope, pro/con evidence, assumptions, code/method/inference verdicts + reviewer, next step (`continue` / `reframe` / `confirm` / `reproduce` / `synthesize` / `stop` / `adopt`), and—if transferring to engineering—invariants, limits, acceptance checks, and remaining ops requirements:

@@ -67,4 +67,4 @@ The roadmap can change as evidence improves. It might prioritize clearer definit
 
 ## Evaluate the agent workflow
 
-Compare the quality of the question, evidence, alternatives, handoffs, and delivered behavior. Record unnecessary repetition, unsupported claims, useful specialist contributions, and user interventions. Measure actual elapsed time and usage when comparing workflows; do not infer efficiency from shorter prompts or fewer agents.
+Compare the quality of the question, evidence, alternatives, handoffs, and delivered behavior. Record unnecessary repetition, unsupported claims, useful specialist contributions, and user interventions. Use Multica’s run history for workflow comparisons. Shorter prompts or fewer agents alone do not establish efficiency.

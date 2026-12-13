@@ -72,7 +72,7 @@ For substantive code work, the engineer returns the exact candidate, criteria, c
 
 For example, a verifier could find that the actual editor supplies rich text, or that empty replacement is an accidental destructive action in its interface. That finding should identify the violated criterion or disputed contract, evidence, and closure check. The engineer repairs the implementation or revisits the design; the verifier checks the result and affected regressions.
 
-Two unsuccessful repair-and-verification rounds on the same problem stop the repeated approach. A materially different approach may proceed within scope and budget; failure history remains visible. Ordinary edit/test work and productive design exploration do not consume that repair counter.
+Two unsuccessful repair-and-verification rounds on the same problem stop the repeated approach. A materially different approach may proceed within scope. Keep earlier failures visible. Ordinary edit/test work and productive design exploration do not consume that repair counter.
 
 This describes the intended agent workflow. The fixture has not been run through a live Multica squad. Passing local tests does not establish independent agent review.
 

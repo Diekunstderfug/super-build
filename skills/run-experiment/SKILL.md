@@ -13,9 +13,10 @@ Label modes and transitions explicitly—exploratory tuning is never independent
 
 Define question, decision, experimental unit, inputs, variables, controls, comparators, invariants, and metrics (units, denominators, windows, failed/incomplete-run rules), pinning code, data, config, env, seeds, and commands. Span representative conditions, confounders, and interactions (one-factor-at-a-time runs miss couplings), choosing repetitions, randomization, blocking, held-out splits, uncertainty, and sensitivity checks proportional to variance without universal run quotas.
 
-Sanity-check instrumentation on a small case first (units, clocks/windows, invariants, baseline parity, edge cases), inspecting raw traces where aggregates hide broken runs—fast invalid runs prove nothing. Bound resources upfront and track spend across retries:
+Isolate competing measurement workloads in time or on separate resources unless testing contention. Sanity-check instrumentation on a small case first (units, clocks/windows, invariants, baseline parity, edge cases), inspecting raw traces where aggregates hide broken runs—fast invalid runs prove nothing. Check that the intervention has taken effect and the observation window covers the outcome the user cares about. Restore a trustworthy comparison before interpreting delayed or noisy feedback. Honor explicit limits across retries.
+
 - **Quick MVP test**: Isolated code under a compact brief runs only its named demo and returns evidence + next decision—never expanding workloads, hardening for prod, or launching a roadmap.
-- **Larger study**: Follow assigned work packages, expose missing cells, retain raw outputs/failures/exclusions/analysis scripts, and keep follow-ups inside budget and checkpoint bounds.
+- **Larger study**: Follow assigned work packages, expose missing cells, retain raw outputs/failures/exclusions/analysis scripts, and keep follow-ups within the approved study scope and any explicit limits.
 
 ## Interpret, review, and transfer
 

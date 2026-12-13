@@ -12,7 +12,7 @@ Use only sections aiding the study; keep one evolving record linking artifacts r
 
 ## Evidence register
 
-| Source / revision / hash | Observation unit & population | Collection conditions | Transformations / repro command | Known limits |
+| Source, revision or checksum record | Observation unit & population | Collection conditions | Transformations / repro command | Known limits |
 | --- | --- | --- | --- | --- |
 
 | Metric | Formula, denominator, time basis | Unit / direction | Eligible observations | Uncertainty / spread meaning |
@@ -48,4 +48,4 @@ Use only sections aiding the study; keep one evolving record linking artifacts r
 
 - Current answer & evidence strength:
 - Next move (`continue` / `reframe` / `confirm` / `implement` / `stop`), owner, resources, and needed user steering:
-- Repeated analysis/code defect only: problem ref, attempted fixes, check evidence, and stop rule / remaining budget:
+- Repeated analysis/code defect only: problem ref, attempted fixes, check evidence, and stop condition:

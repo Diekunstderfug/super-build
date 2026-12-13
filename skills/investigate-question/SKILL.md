@@ -25,7 +25,7 @@ Use [search and synthesis methods](references/inquiry-methods.md) for retrieval,
 4. Compare options on shared axes while keeping incompatible workloads, baselines, metrics, and assumptions unranked.
 5. Pursue informative branches and prune dead ends with logged reasons.
 
-Checkpoint learning and open branches within resource bounds without arbitrary source, length, or turn quotas. Converge in chat with evidence-backed findings, viable alternatives, disagreements, confidence, view-changing evidence, limits, recommendation (continue inquiry, gather data, or take no engineering action), and next decision—distinguishing interim resource-bound stops from finished scope, reconciling all requested deliverables, keeping any persistent study notes in one canonical repo-tracked file or shared workspace doc (via `multica-collab`), and formatting inline tables/visuals/attachments per `agents/common.md` (never status-only closes or uploaded-file substitutes).
+Checkpoint learning and open branches within resource bounds without arbitrary source, length, or turn quotas. Converge in chat with evidence-backed findings, viable alternatives, disagreements, confidence, view-changing evidence, limits, recommendation (continue inquiry, gather data, or take no engineering action), and next decision—distinguishing interim resource-bound stops from finished scope, reconciling all requested deliverables, keeping any persistent study notes in one canonical repo-tracked file or shared workspace doc, and formatting inline tables/visuals/attachments per `agents/common.md` (never status-only closes or uploaded-file substitutes).
 
 ## Recommendations and handoff
 

@@ -24,6 +24,10 @@ url = "https://github.com/REPLACE-ORG/REPLACE-REPO"
 ref = "main"
 default_branch_hint = "main"
 label = "Upstream GitHub repository"
+# Multica 0.15.0+ can use repository-relative directories for new checkouts.
+# Omit this field to leave the project setting unmanaged. Use [] to clear
+# the project override and inherit the workspace repository default, if set.
+# sparse_paths = ["apps/web", "packages/ui"]
 
 [[autopilots]]
 title = "Nightly RSI Mandate Check"
@@ -31,7 +35,7 @@ mode = "create_issue"
 squad = "RSI Iteration Squad"
 # Or assign directly to an agent instead of a squad (mutually exclusive with `squad`):
 # agent = "Lead"
-description = """Run one bounded RSI observation/cycle check within the signed Mandate on the project's non-protected target_branch. Scheduled or webhook autopilot runs obey Mandate caps (auto <= 2, no_gain < 2) and never count as human Key-Node approval."""
+description = """Run one bounded RSI observation/cycle check within the signed Mandate on the project's non-protected target_branch. Scheduled or webhook autopilot runs respect the authorized cycle count and stop conditions and never count as human Key-Node approval."""
 # Or read the prompt locally from a UTF-8 file (mutually exclusive with `description`):
 # description_file = "mandate-check.md"
 issue_title_template = "RSI Mandate Check {{date}}"

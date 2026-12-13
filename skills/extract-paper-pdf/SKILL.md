@@ -11,14 +11,14 @@ Prepare a faithful, reusable reading bundle without altering requested review de
 
 - **Reuse first**: Reuse supplied PDFs and complete existing bundles matching source SHA-256, Docling version, and material pipeline/OCR flags (new scientific questions alone need no reconversion).
 - **Locate tool**: Check `docling` and its version in the worker runtime (skill binding != installed binary); see [Docling commands](references/docling-commands.md) for CLI flags, OCR/formula enrichment, model cache, and navigation.
-- **Pipeline**: Default to local standard pipeline (`--no-ocr` for clean digital text; `--ocr` for scanned/mixed pages; formula enrichment only for demonstrated math gaps within budget; initial model downloads follow environment authority). If Docling/models are unavailable, report the gap and use an available PDF extractor/renderer—never attribute fallback output to Docling.
+- **Pipeline**: Default to local standard pipeline (`--no-ocr` for clean digital text; `--ocr` for scanned/mixed pages; formula enrichment only for demonstrated math gaps within the authorized scope; initial model downloads follow environment authority). If Docling/models are unavailable, report the gap and use an available PDF extractor/renderer—never attribute fallback output to Docling.
 
 ## Convert once and retain bundle
 
-Leave the source PDF untouched; write each conversion to a fresh subdirectory keyed by SHA-256 + settings, verifying completion/outputs before reuse and keeping prior valid bundles on failure. Repair bad pages/objects locally rather than reconverting all papers, logging changed flags and affected pages. Retain:
+Leave the source PDF untouched; save the source checksum and settings by tool inside a fresh conversion directory, verifying completion/outputs before reuse and keeping prior valid bundles on failure. Repair bad pages/objects locally rather than reconverting all papers, logging changed flags and affected pages. Retain:
 - **Markdown**: external image refs or placeholders (never inline base64).
 - **Structured JSON**: page/bbox provenance kept on disk (never dumped into context).
-- **Compact conversion record**: source hash/ID, tool version, flags, output paths, `complete` / `partial` / `failed` status (never mark partial complete), and extraction defects.
+- **Compact conversion record**: checksum file path or source ID, tool version, flags, output paths, `complete` / `partial` / `failed` status (never mark partial complete), and extraction defects.
 - **Section/page index & coverage notes**: stored inside the existing evidence record (no extra report).
 
 ## Read bounded sections and verify visual objects

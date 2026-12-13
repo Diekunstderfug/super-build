@@ -374,7 +374,9 @@ class SetupTests(unittest.TestCase):
         self.invoke('--remote-only', '--apply')
         baseline = json.loads(self.db.read_text())
         mc = next(s for s in baseline['skills'] if s['name'] == 'multica-collab')
-        self.assertEqual(mc['revision'], 3)
+        expected_files = setup.install_multica.prepare.skill_files(setup.ROOT, 'multica-collab')
+        self.assertEqual({f['path'] for f in mc['files']}, set(expected_files) - {'SKILL.md'})
+        self.assertEqual(mc['revision'], len(expected_files))
         self.assertTrue(mc.get('description'))
 
         # Mutate 1 supporting file + add obsolete file; --doctor catches drift, --apply reconciles with .before.json revision snapshot.
@@ -390,7 +392,7 @@ class SetupTests(unittest.TestCase):
         self.assertEqual(len(new_snaps), 1)
         snap = json.loads(next(iter(new_snaps)).read_text())
         snap_mc = next(s for s in snap['skills'] if s['name'] == 'multica-collab')
-        self.assertEqual(snap_mc['revision'], 3)
+        self.assertEqual(snap_mc['revision'], mc['revision'])
         self.assertTrue(snap_mc.get('description'))
         self.invoke('--remote-only', '--doctor')
 

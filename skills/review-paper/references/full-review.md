@@ -4,7 +4,7 @@ Default contract for `"review this paper"` / `"review critically"` (narrower tri
 
 Read the identifiable paper (recording version) plus relevant appendices/supplements, directly inspecting consequential figures, tables, equations, algorithms, and proofs against the source and stating unread/unavailable material + affected claims (when intended use is omitted, evaluate both research and implementation value). Check novelty against primary predecessors beyond author-selected baselines and inspect official code/configs/artifacts when available within scope (distinguishing availability, inspection, executed checks, and reproduction—without running heavy compute, installs, or deployments).
 
-Deliver **all seven numbered sections per paper** directly in chat/issue comments (one comment per paper when long; maintain a synced canonical repo-tracked file or shared workspace doc—e.g., surgical `multica doc get/edit` cited by doc ID + revision—when requested so reviews survive ephemeral worktrees without replacing chat delivery; cite exact section/equation/figure/table/appendix/page + identifiable primary-source refs; attach only focused figures/excerpts, never whole papers/reviews).
+Deliver **all seven numbered sections per paper** directly in chat/issue comments (one comment per paper when long; maintain a synced canonical repo-tracked file or shared workspace doc with a revision link when requested so reviews survive ephemeral worktrees without replacing chat delivery; cite exact section/equation/figure/table/appendix/page + identifiable primary-source refs; attach only focused figures/excerpts, never whole papers/reviews).
 
 ## Depth check
 

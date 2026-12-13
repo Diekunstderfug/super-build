@@ -12,7 +12,7 @@ Inspect request, project instructions, existing code, operating conditions, and 
 
 On squad implementation assignments, verify required requirements/design gates and readiness evidence first—reporting missing gates while progressing independent work. Test observable behavior with targeted regressions and representative integration checks (including sanity checks on temporary experiment code). Record deployment assumptions and deferred operating needs; substantial designs define demonstrable MVP increments and exit evidence rather than coding checklists.
 
-Quick MVP tests use a compact brief (question, scope, assumptions, interfaces, checks, budget) and stop at the demo + next decision. Roadmap execution stays in the assigned child and write bounds, tracking remaining scope and consumed budget across returns (reporting partial state at the bound rather than treating re-activation as fresh budget) and separating required behavior from optional hardening.
+Quick MVP tests use a compact brief (question, scope, assumptions, interfaces, checks, explicit constraints) and stop at the demo + next decision. Roadmap execution stays in the assigned child and write bounds, preserving scope and explicit limits across returns and separating required behavior from optional hardening.
 
 ## Deliver and hand off
 

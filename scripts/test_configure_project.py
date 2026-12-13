@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline tests for configure_project.py against a stateful fake Multica 0.13.0 CLI."""
+"""Offline tests for configure_project.py against a stateful fake Multica CLI."""
 import contextlib
 import io
 import json
@@ -14,7 +14,7 @@ import configure_project
 from configure_project import ProjectConfigError
 
 FAKE_MULTICA = r'''#!/usr/bin/env python3
-import json, os, pathlib, re, sys
+import csv, json, os, pathlib, re, sys
 
 db_path = pathlib.Path(os.environ['FAKE_PROJECT_DB'])
 if db_path.exists():
@@ -38,6 +38,7 @@ ver = os.getenv('FAKE_VERSION', 'multica 0.13.0 (commit: 35b54a374)')
 if args == ['version']:
     print(ver)
     sys.exit(0)
+supports_sparse_paths = tuple(map(int, re.search(r'\d+\.\d+\.\d+', ver)[0].split('.'))) >= (0, 15, 0)
 
 profile = None
 if args[:1] == ['--profile']:
@@ -105,7 +106,7 @@ def parse_flags(tokens):
             k, v = tok.split('=', 1)
             single[k] = v
             i += 1
-        elif tok in ('--clear-label', '--clear-subscribers', '--clear-event-filters', '--include-archived', '--show-secrets'):
+        elif tok in ('--clear-label', '--clear-sparse-paths', '--clear-subscribers', '--clear-event-filters', '--include-archived', '--show-secrets'):
             switches.add(tok)
             i += 1
         elif tok == '--enabled':
@@ -143,6 +144,8 @@ elif args[:3] == ['project', 'resource', 'list']:
         rc = json.loads(json.dumps(r))
         if rc['resource_type'] == 'local_directory' and rc['resource_ref'].get('execution_mode') == 'in_place':
             rc['resource_ref'].pop('execution_mode', None)
+        if os.getenv('OMIT_SPARSE_PATHS_ON_LIST'):
+            rc['resource_ref'].pop('sparse_paths', None)
         items.append(rc)
     out = items
 elif args[:3] == ['project', 'resource', 'add']:
@@ -166,6 +169,10 @@ elif args[:3] == ['project', 'resource', 'add']:
             ref['ref'] = single['--ref']
         if '--default-branch-hint' in single:
             ref['default_branch_hint'] = single['--default-branch-hint']
+        if '--sparse-paths' in single:
+            if not supports_sparse_paths:
+                sys.exit(5)
+            ref['sparse_paths'] = next(csv.reader([single['--sparse-paths']]))
     else:
         sys.exit(5)
     res = {
@@ -200,6 +207,16 @@ elif args[:3] == ['project', 'resource', 'update']:
     ):
         if flag in single:
             ref[key] = single[flag]
+    if not supports_sparse_paths and ('--ref' in single or '--default-branch-hint' in single):
+        ref.pop('sparse_paths', None)
+    if '--sparse-paths' in single:
+        if not supports_sparse_paths or '--clear-sparse-paths' in sw:
+            sys.exit(5)
+        ref['sparse_paths'] = next(csv.reader([single['--sparse-paths']]))
+    if '--clear-sparse-paths' in sw:
+        if not supports_sparse_paths:
+            sys.exit(5)
+        ref.pop('sparse_paths', None)
     out = res
 elif args[:3] == ['project', 'resource', 'remove']:
     proj_id, res_id = args[3], args[4]
@@ -534,6 +551,102 @@ class ConfigureProjectTests(unittest.TestCase):
                 self.write_config(body)
                 with self.assertRaisesRegex(ProjectConfigError, err_pattern):
                     configure_project.load_config(self.config_path)
+
+    def write_repo_config(self, options: str) -> None:
+        self.write_config(
+            '[multica]\nworkspace_id = "workspace-1"\nproject_id = "project-1"\n'
+            '[[resources]]\ntype = "github_repo"\nurl = "https://github.com/org/repo"\n'
+            + options
+        )
+
+    def test_sparse_paths_plan_create_update_clear_and_read_back(self):
+        with patch.dict(os.environ, {'FAKE_VERSION': 'multica 0.15.0'}):
+            self.write_repo_config('sparse_paths = ["apps/web/", "packages/ui, shared"]\n')
+            plan, _ = self.invoke('--plan')
+            resources = json.JSONDecoder().raw_decode(plan)[0]['resources']
+            self.assertEqual(len(resources), 1)
+            self.assertEqual(resources[0]['action'], 'create')
+            self.assertEqual(resources[0]['sparse_paths'], ['apps/web', 'packages/ui, shared'])
+            self.assertEqual(self.read_db()['writes'], 0)
+
+            applied, _ = self.invoke('--apply')
+            self.assertEqual(json.loads(applied)['read_back'], 'verified')
+            self.assertEqual(self.read_db()['resources'][0]['resource_ref']['sparse_paths'],
+                             ['apps/web', 'packages/ui, shared'])
+            self.assertEqual(self.read_db()['writes'], 1)
+
+            self.write_repo_config('sparse_paths = ["packages/ui, shared", "apps/web", "apps/web"]\n')
+            self.invoke('--doctor')
+            self.invoke('--apply')
+            self.assertEqual(self.read_db()['writes'], 1)
+
+            self.write_repo_config('sparse_paths = ["tools/checks"]\n')
+            with self.assertRaisesRegex(ProjectConfigError, 'drift detected.*sparse_paths'):
+                self.invoke('--doctor')
+            self.assertEqual(self.read_db()['writes'], 1)
+            self.invoke('--apply')
+            self.assertEqual(self.read_db()['writes'], 2)
+            self.assertEqual(self.read_db()['resources'][0]['id'], 'resource-1')
+            self.assertEqual(self.read_db()['resources'][0]['resource_ref']['sparse_paths'], ['tools/checks'])
+
+            self.write_repo_config('sparse_paths = []\n')
+            self.invoke('--apply')
+            self.assertEqual(self.read_db()['writes'], 3)
+            self.assertNotIn('sparse_paths', self.read_db()['resources'][0]['resource_ref'])
+            self.invoke('--apply')
+            self.invoke('--doctor')
+            self.assertEqual(self.read_db()['writes'], 3)
+
+    def test_sparse_paths_missing_from_post_apply_read_back_is_drift(self):
+        self.write_repo_config('sparse_paths = ["apps/web"]\n')
+        with patch.dict(os.environ, {'FAKE_VERSION': 'multica 0.15.0', 'OMIT_SPARSE_PATHS_ON_LIST': '1'}):
+            with self.assertRaisesRegex(ProjectConfigError, 'Post-apply read-back.*sparse_paths'):
+                self.invoke('--apply')
+        self.assertEqual(self.read_db()['writes'], 1)
+
+    def test_sparse_paths_are_opt_in_and_require_supported_cli(self):
+        with patch.dict(os.environ, {'FAKE_VERSION': 'multica 0.14.3'}):
+            for paths in ('["apps/web"]', '[]'):
+                self.write_repo_config(f'sparse_paths = {paths}\n')
+                for mode in ('--plan', '--apply', '--doctor'):
+                    with self.subTest(paths=paths, mode=mode):
+                        with self.assertRaisesRegex(ProjectConfigError, r'0\.15\.0.*sparse_paths'):
+                            self.invoke(mode)
+                        self.assertFalse(self.db_path.exists())
+
+        self.write_repo_config('sparse_paths = ["apps/web"]\n')
+        with patch.dict(os.environ, {'FAKE_VERSION': 'multica 0.15.0'}):
+            self.invoke('--apply')
+
+        self.write_repo_config('label = "Repo"\n')
+        with patch.dict(os.environ, {'FAKE_VERSION': 'multica 0.13.0'}):
+            self.invoke('--apply')
+            self.assertEqual(self.read_db()['writes'], 2)
+            asset = self.read_db()['resources'][0]
+            self.assertEqual(asset['label'], 'Repo')
+            self.assertEqual(asset['resource_ref']['sparse_paths'], ['apps/web'])
+
+            self.write_repo_config('ref = "release"\n')
+            with self.assertRaisesRegex(ProjectConfigError, r'0\.15\.0.*sparse_paths'):
+                self.invoke('--apply')
+            self.assertEqual(self.read_db()['writes'], 2)
+            self.assertEqual(self.read_db()['resources'][0], asset)
+
+        with patch.dict(os.environ, {'FAKE_VERSION': 'multica 0.15.0'}):
+            self.invoke('--apply')
+            self.assertEqual(self.read_db()['writes'], 3)
+            ref = self.read_db()['resources'][0]['resource_ref']
+            self.assertEqual(ref['ref'], 'release')
+            self.assertEqual(ref['sparse_paths'], ['apps/web'])
+
+    def test_sparse_paths_reject_invalid_repository_directories(self):
+        for value in ('"apps"', '[false]', '[""]', '["/etc"]', '["C:/repo"]', '["a//b"]',
+                      '["../outside"]', '["a/./b"]', '["a/../b"]', '["a/.git"]'):
+            with self.subTest(value=value):
+                self.write_repo_config(f'sparse_paths = {value}\n')
+                with self.assertRaisesRegex(ProjectConfigError, 'sparse_paths'):
+                    self.invoke('--plan')
+                self.assertFalse(self.db_path.exists())
 
     def test_cli_below_0_13_0_rejected_without_workspace_calls(self):
         self.write_config(

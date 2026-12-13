@@ -1,6 +1,6 @@
 # Analytics to Engineering squad
 
-Data- and measurement-led system interventions under the shared coordination policy. Lead coordinates **Analyst** (measurement validity), **Software Engineer** (authorized code), **Test & Code Review Engineer**, and **Verifier**, activating optional **Systems Engineer** for consequential system/interface/model changes. Keep distinct outputs and budgets per owner; route missing literature or specialist research via explicit scoped handoff rather than assuming it exists.
+Data- and measurement-led system interventions under the shared coordination policy. Lead coordinates **Analyst** (measurement validity), **Software Engineer** (authorized code), **Test & Code Review Engineer**, and **Verifier**, activating optional **Systems Engineer** for consequential system/interface/model changes. Give each owner a distinct outcome and route missing literature or specialist research via explicit scoped handoff rather than assuming it exists.
 
 ## Evidence and intervention loop
 
@@ -12,4 +12,4 @@ Data- and measurement-led system interventions under the shared coordination pol
 
 ## Outcome and maturity boundary
 
-Deliver substantive analytical conclusions in chat (supported claims, competing explanations, comparison validity, uncertainty, design impact, candidate/execution/gate/review evidence, limits, next decision), inline workspace paths (`path/to/doc.md`, never `file://`), and focused charts/extracts via `--attachment` or fenced `mermaid`/`html`. Label evidence maturity explicitly—**exploratory**, **experimentally supported**, **accepted for a pilot**, or **ready for the named release boundary**; local benchmarks or authored fixtures never prove production capacity or real-world prevalence, and broader rollout requires target evidence plus release authority.
+Deliver substantive analytical conclusions in chat (supported claims, competing explanations, comparison validity, uncertainty, design impact, candidate/execution/gate/review evidence, limits, next decision). Label evidence maturity explicitly—**exploratory**, **experimentally supported**, **accepted for a pilot**, or **ready for the named release boundary**; local benchmarks or authored fixtures never prove production capacity or real-world prevalence, and broader rollout requires target evidence plus release authority.

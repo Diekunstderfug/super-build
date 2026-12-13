@@ -92,9 +92,9 @@
   <rect x="676.2949999999998" y="808.3199999999999" width="243.50199999999995" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
   <text x="798.0459999999998" y="826.77" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Report evidence and next decision</text>
 </g>
-<g class="node" data-id="J" data-label="Different approach within scope and budget" data-shape="rectangle">
+<g class="node" data-id="J" data-label="Different approach within scope" data-shape="rectangle">
   <rect x="499.7512499999999" y="885.22" width="291.6669999999999" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />
-  <text x="645.5847499999999" y="903.6700000000001" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Different approach within scope and budget</text>
+  <text x="645.5847499999999" y="903.6700000000001" text-anchor="middle" font-size="13" font-weight="500" fill="var(--_text)" dy="4.55">Different approach within scope</text>
 </g>
 <g class="node" data-id="K" data-label="Same approach requires user steering" data-shape="rectangle">
   <rect x="815.4182499999998" y="885.22" width="270.178" height="36.900000000000006" rx="0" ry="0" fill="var(--_node-fill)" stroke="var(--_node-stroke)" stroke-width="0.75" />

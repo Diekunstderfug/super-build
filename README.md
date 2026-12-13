@@ -21,6 +21,12 @@ This repository ships reusable agent profiles, skills, squad policies, determini
 
 ## Architecture
 
+[ADR-1 · 自主系统的边界、反馈与停止判断](docs/adr/0001-autonomous-work.md) explains how agents decide when to continue and when to stop.
+
+[ADR-2 · 模型判断用场景评审，代码行为用 TDD](docs/adr/0002-model-evaluation.md) separates scenario review of model decisions from tests of deterministic code.
+
+[ADR-3 · 个人项目可以从外层会话指挥 Multica](docs/adr/0003-personal-project-steering.md) describes how an authorized client can steer a personal project while Lead owns execution.
+
 Super Build separates agent capability, reusable methods, squad orchestration, and Multica `0.13.0+` runtime state across four explicit layers so prompts stay lean, workers stay portable, and durable state never vanishes across ephemeral worktrees.
 
 ```mermaid
@@ -62,21 +68,22 @@ flowchart TD
 1. **Four-layer separation of concerns**
    - **Agents** (`agents/*.md`) define squad-agnostic specialty, judgment, and evidence standards—never hardcoding IDs, pipelines, or retry counters.
    - **Skills** (`skills/*/`) package reusable procedures, references, templates, and vetted deterministic helpers (`.py`/`.sh`).
-   - **Squads** (`squads/*.md`) own use-case loops, gates, repair budgets, and dispatch/return policy, compiled from shared policies (`squads/common.md` or `squads/research-common.md`) and pinned to `--handoff-mode leader` during setup and refresh.
-   - **Issues & Docs** hold live task scope, criteria, authorization, and durable artifacts. Because Multica `0.13.0+` injects Squad Member Briefs (`multica squad briefs <squad-id>`) on **squad-assigned issues** but not on individually assigned child issues (`--to-id`) or direct runs, specialists remain squad-agnostic and every dispatched assignment carries a concise 2–4 bullet brief.
+   - **Squads** (`squads/*.md`) own use-case loops, gates, repair decisions, and dispatch/return policy, compiled from shared policies (`squads/common.md` or `squads/research-common.md`) and pinned to `--handoff-mode leader` during setup and refresh.
+   - **Issues & Docs** hold live task scope, criteria, authorization, and durable artifacts. Because Multica `0.13.0+` injects Squad Member Briefs (`multica squad briefs <squad-id>`) on **squad-assigned issues** but not on individually assigned child issues (`--to-id`) or direct runs, specialists remain squad-agnostic and each assignment carries only the missing context.
 
 2. **Planning-first Lead & lossless delta collaboration**
    - [`plan-work`](skills/plan-work/SKILL.md) (distilled from cross-framework planning studies in [leader planning patterns](docs/leader-planning-patterns.md)) drives Lead to work backward from observable outcomes, isolate the smallest discriminating check before choosing owners, and replan only affected branches when counterevidence arrives.
    - Validated in controlled same-model trials ([workflow simplification study](docs/research-workflow-simplification.md)), internal worker-to-Lead handoffs use a concise **4-part delta return** (`claim`, exact locators/key fields, coverage gap vs explicit counterevidence, and `BLOCKER: none|<reason>`) without rigid character caps that trigger wasteful rewrite turns—while keeping full depth on user-facing deliverables.
-   - On re-entry, Lead uses concurrent [`multica_collab.py preflight --triage`](skills/multica-collab/SKILL.md) to fast-exit with `no_action` on non-blocking partial returns, stop-loss immediately on `BLOCKER:` returns, synthesize **once** in the parent when ready, and pass only unresolved scope plus **four incompressible execution boundaries** (cutoff/time point, admissible-evidence redlines, read-only vs writeback authority, and permission to remain unresolved) into follow-up children.
+   - On re-entry, Lead reconciles grouped callbacks and fresh human input with the original deliverables. [Triage](skills/multica-collab/references/coordination.md#handle-grouped-callbacks) flags changed returns and pending advice. Lead keeps unaffected evidence, asks whether the obstacle matters to the goal, then continues, changes approach, waits or finishes.
 
 3. **Key-Node autonomous RSI iteration (`rsi-loop` + `rsi-cycle`)**
-   - Introduces bounded, signal-driven recursive self-improvement under a human-signed **Immutable Mandate** (`objective`, `target_branch`, `autonomy_mode`, `evaluation_redlines`, `budget`, `stop_condition`)—see [`rsi-cycle`](skills/rsi-cycle/SKILL.md) and [`rsi-loop`](squads/rsi-loop.md).
-   - Enforces an **Attention Budget** via three autonomy modes (`off`, default `observe`, and pre-authorized `auto` capped at `<= 2` consecutive cycles): the inner loop runs silently and surfaces a 1-screen [Key-Node decision card](skills/rsi-cycle/templates/key-node-card.md) only when human judgment is required.
-   - Anti-drift guardrails forbid weakening evaluation redlines, halt automatically after **2 consecutive no-gain or regressing cycles**, preserve dead-end memory, and authorize **verified direct dev/integration branch landing** (`git push origin HEAD:<target_branch>` + `git ls-remote` readback) after independent `PASS`—while keeping `main`, `master`, and production/release branches behind explicit human release authority. Optional runtime watchdog integration is documented in [OMP Advisor notes](docs/omp-advisor.md).
+   - The [RSI method](skills/rsi-cycle/SKILL.md) records the objective, target branch, verification redlines, autonomy and stop conditions in one user-authorized **Immutable Mandate**. A clear request can supply all five. Multica records usage automatically. Only explicit resource limits apply.
+   - The [RSI squad](squads/rsi-loop.md) executes explicit tasks in `off`, checks with the user before another cycle in `observe` (default), and treats the requested rounds in `auto` as a ceiling (two if unspecified). Stop when the goal is met. Plain replies such as `继续吧` can resume a pending [decision](skills/rsi-cycle/templates/key-node-card.md). Expansion of scope needs its own authorization.
+   - A valid negative result can answer the question or justify an alternative within the same window. Invalid measurements and blocked runs leave the cycle open. Respect explicit stop rules and locked evaluation redlines. Direct landing on an authorized development or integration branch requires independent `PASS` and green required checks. Production and release targets need explicit human authority. See the [iteration procedure](skills/multica-collab/references/iteration.md) and [OMP Advisor notes](docs/omp-advisor.md).
 
-4. **Native Multica `0.13.0+` collaboration & direct plain-text packaging**
-   - [`multica-collab`](skills/multica-collab/SKILL.md) (bound across all 10 roles alongside built-in `multica-platform`) provides a zero-dependency stdlib CLI helper ([`multica_collab.py`](skills/multica-collab/scripts/multica_collab.py)) for concurrent `preflight --triage`, typed (`--type string|number|bool`) `issue metadata` coordination/RSI state transitions (`state-get`/`state-set`), acyclic `--stage` / `--blocked-by` sub-issue DAG sync (`sync-dag`), `multica doc` persistence across ephemeral worktrees, `runs --siblings` / `issue usage` lower-bound telemetry, and managed-worktree Git safety.
+4. **Native Multica collaboration and plain-text packaging**
+   - Multica supplies the roster, workflow steps, threaded callbacks and event-driven wakeups. Each role loads [`multica-collab`](skills/multica-collab/SKILL.md) on demand alongside the built-in `multica-platform`. The fourteen domain skills and six squad policies stay independent of the CLI.
+   - Read [coordination](skills/multica-collab/references/coordination.md) for dispatch, grouped replies, shared evidence and waits, [iteration state](skills/multica-collab/references/iteration.md) for Advisor and human checkpoints, and [Git and CLI](skills/multica-collab/references/cli-primitives.md) for typed state, verified landing and rollback. The [helper](skills/multica-collab/scripts/multica_collab.py) runs with the Python standard library.
    - [`scripts/prepare.py`](scripts/prepare.py) compiles plain-text prompts (`build/multica/{agents,squads}/*.md`) and a deterministic SHA-256 `bundle.json` skill inventory directly from `skills/<name>/` (no intermediate `.zip` archives), failing closed on invalid UTF-8, secrets, binaries, symlinks, or Open Agent Skills size/file bounds, paired with `--base-revision`-guarded skill sync and project-ops provisioning ([`scripts/configure_project.py`](scripts/configure_project.py)).
 
 ## Who gets triggered?
@@ -92,24 +99,25 @@ sequenceDiagram
     participant Review as Reviewer
 
     You->>Lead: Assign ready task (or signed Mandate)
-    Lead->>Helper: preflight --triage (state · children · siblings · usage)
-    Lead->>Worker: Roster mention + 2-4 bullet brief (or staged child)
+    Lead->>Helper: preflight --triage (state · children · siblings)
+    Lead->>Worker: Roster mention + concise brief (or staged child)
     Worker-->>Lead: Threaded 4-part delta reply (--parent) wakes Lead
-    Lead->>Helper: preflight --triage
-    alt Partial non-blocking return (BLOCKER: none)
-        Lead-->>Lead: Record no_action & fast-exit
-    else Stop-loss BLOCKER or ready join
+    Lead->>Lead: Check every grouped trigger
+    alt Known partial results with no blocker
+        Lead-->>Lead: Record no_action and exit
+    else Reconcile blockers, corrections or completed work
+        Lead->>Helper: preflight --triage
         opt Independent review required
-            Lead->>Review: Candidate SHA + scoped criteria
+            Lead->>Review: Pinned candidate record + scoped criteria
             Review-->>Lead: Verdict (PASS / FAIL / BLOCKED) wakes Lead
         end
         Lead-->>You: Single parent synthesis or Key-Node card
     end
 ```
 
-- **Backlog parks work; `leader` mode protects routing.** Squads pin `--handoff-mode leader` so accidental `direct` peer handoffs cannot bypass Lead. Unapproved or verdict-gated sub-issues stay in `backlog` (`--no-start`), while `todo` is reserved for stages explicitly authorized to auto-advance; stage closure sequences execution and never substitutes for independent reviewer `PASS`.
-- **Focused dispatch, threaded delta returns.** A ready squad assignment wakes Lead, which uses [`plan-work`](skills/plan-work/SKILL.md) to plan from outcomes before picking owners, dispatches each ready specialist with its exact roster mention and a 2–4 bullet brief, records its evaluation, and exits. Workers reply via `--parent <trigger-comment-id>` on comment-triggered runs, returning a 4-part internal delta (or full deliverable depth on user-facing outputs).
-- **Fast-exit triage, bounded repair, and explicit human gates.** On re-entry, Lead fast-exits (`no_action`) on non-blocking partial returns, acts immediately on `BLOCKER:` counterevidence, and synthesizes once when ready. Blocking review findings route only affected work back to its owner for bounded repair and closure checks; human checkpoints and Key Nodes resume only on explicit human approval (scheduled/webhook `autopilots` never count as human approval). See the [leader loop guide](docs/leader-loop.md) and official [Multica squad execution rules](https://multica.ai/docs/squads).
+- **Routing and stage gates.** `--handoff-mode leader` routes plain worker replies to Lead. Explicit agent or squad mentions can skip Lead, so workers return without peer mentions. Keep unapproved or verdict-gated children in `backlog`. Use `todo` only for stages explicitly authorized to advance. Verify independent `PASS` separately.
+- **Focused dispatch, threaded delta returns.** A ready squad assignment wakes Lead, which uses [`plan-work`](skills/plan-work/SKILL.md) to plan from outcomes before picking owners, dispatches each ready specialist with its exact roster mention and a concise brief, records its evaluation, and exits. Workers reply via `--parent <trigger-comment-id>` on comment-triggered runs, returning a 4-part internal delta (or full deliverable depth on user-facing outputs).
+- **Fast-exit triage, bounded repair, and explicit human gates.** On re-entry, Lead checks every grouped callback, fast-exits (`no_action`) on non-blocking partial returns, acts immediately on `BLOCKER:` counterevidence, and synthesizes once when ready. Blocking review findings route only affected work back to its owner for bounded repair and closure checks; human checkpoints and Key Nodes resume only on explicit human approval (scheduled/webhook `autopilots` never count as human approval). See the [leader loop guide](docs/leader-loop.md) and official [Multica squad execution rules](https://multica.ai/docs/squads).
 
 This follows the supervisor/subagent pattern described in [LangChain's Subagents guide](https://docs.langchain.com/oss/python/langchain/multi-agent/subagents): a coordinator selects specialists and integrates their results. Super Build implements that coordination through Multica issues, metadata, wakeups, and callbacks; worker context and session persistence follow the configured runtime.
 
@@ -129,7 +137,7 @@ Lead selects from the current squad's roster. The question, required output, and
 | [Verifier](agents/verifier.md) | A scientific, measured-benefit, or consequential design claim needs independent assessment. | Evidence assessment, uncertainty, and applicability limits. |
 | [Advisor](agents/advisor.md) | A committed hypothesis or Key-Node card needs an independent second opinion (one asynchronous Advisor per parent task, never awaited). | Silent `nit`/`concern` notes in parent `advisor_*` metadata; a comment only for a `blocker`. |
 
-[Lead](agents/lead.md) owns top-level planning, routing, dependencies, the remaining budget, human decisions, and the integrated answer. Product Manager's explanation is optional and can be requested at any stage. A direct specialist request returns to you without requiring a squad. Independent assignments can run in parallel when ownership, interfaces, and write boundaries are distinct.
+[Lead](agents/lead.md) owns top-level planning, routing, dependencies, stop conditions, human decisions, and the integrated answer. Product Manager's explanation is optional and can be requested at any stage. A direct specialist request returns to you without requiring a squad. Independent assignments can run in parallel when ownership, interfaces, and write boundaries are distinct.
 
 ## Squad rosters
 
@@ -184,6 +192,8 @@ python3 -B scripts/configure_project.py --config project.local.toml --doctor
 ```
 
 [`scripts/configure_project.py`](scripts/configure_project.py) ([project.example.toml](project.example.toml)) provisions `local_directory` (`execution_mode = "worktree"`), `github_repo` project resources, and schedule/webhook `autopilots` (e.g., nightly or CI-failure RSI Mandate checks).
+
+Multica 0.15.0+ supports [sparse checkouts](https://github.com/multica-ai/multica/blob/v0.15.0/CLI_AND_DAEMON.md#L675-L680). Set `sparse_paths` on a `github_repo` resource to manage its directory list. Omit the field to preserve existing settings. See [project configuration and version checks](docs/new-workspace-pilot.md#optional-multica-features) before enabling it.
 
 Guides: [complete setup and generic pilot guide](docs/new-workspace-pilot.md) · [refresh and migration guide](docs/multica-installation.md) (`update_existing = true`) · [manual configuration guide](integrations/multica/README.md).
 

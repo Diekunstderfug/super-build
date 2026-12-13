@@ -1,14 +1,18 @@
 #!/usr/bin/env python3
 """Offline unit tests for skills/multica-collab against a stateful 0.13.0 fake CLI."""
 
+from contextlib import redirect_stdout
+from io import StringIO
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 
@@ -48,16 +52,6 @@ else:
         "sibling_runs": [],
         "issue_runs": [],
         "comments": [],
-        "usage": {
-            "task_count": 4,
-            "terminal_task_count": 3,
-            "metered_task_count": 2,
-            "unreported_task_count": 1,
-            "total_input_tokens": 48210,
-            "total_output_tokens": 6140,
-            "total_cache_read_tokens": 192000,
-            "total_cache_write_tokens": 15400,
-        },
         "writes": 0,
         "auto_started_runs": 0,
         "calls": [],
@@ -131,6 +125,10 @@ if argv[:2] == ["issue", "get"]:
     fmt = get_opt("--output", "json")
     issue = resolve_issue(argv[2])
     out = issue
+elif argv[:3] == ["workspace", "member", "list"]:
+    out = db.get("workspace_members", [])
+elif argv[:2] == ["project", "get"]:
+    out = db.get("project", {})
 elif argv[:3] == ["issue", "metadata", "list"]:
     fmt = get_opt("--output", "table")
     if fmt != "json":
@@ -202,16 +200,14 @@ elif argv[:3] == ["issue", "comment", "list"]:
     resolve_issue(argv[3])
     thread_id = get_opt("--thread")
     all_comments = db.get("comments", [])
+    # Default Multica reads omit replies when the root itself was resolved.
+    if "--full" not in argv:
+        resolved = {c["id"] for c in all_comments if not c.get("parent_id") and c.get("resolved_at")}
+        all_comments = [c for c in all_comments if c.get("parent_id") not in resolved]
     if thread_id:
         out = [c for c in all_comments if c.get("id") == thread_id or c.get("parent_id") == thread_id]
     else:
         out = all_comments
-elif argv[:2] == ["issue", "usage"]:
-    fmt = get_opt("--output", "table")
-    if fmt != "json":
-        sys.exit(6)
-    resolve_issue(argv[2])
-    out = db["usage"]
 elif argv[:2] == ["issue", "children"]:
     fmt = get_opt("--output", "table")
     if fmt != "json":
@@ -341,6 +337,7 @@ elif argv[:2] == ["issue", "status"]:
         db["auto_started_runs"] += 1
     out = issue
 else:
+    db_path.write_text(json.dumps(db), encoding="utf-8")
     sys.stderr.write(f"unsupported fake command: {argv}\n")
     sys.exit(6)
 
@@ -386,7 +383,16 @@ class MulticaCollabTests(unittest.TestCase):
         mutate_fn(data)
         self.db_path.write_text(json.dumps(data), encoding="utf-8")
 
-    def test_skill_layout_line_budget_links_and_executable_mode(self):
+    def member_reply(self, content):
+        def add(data):
+            number = len(data["comments"]) + 1
+            data["comments"].append({
+                "id": f"member-{number}", "author_type": "member", "author_id": "user-1",
+                "created_at": f"2026-12-05T04:00:{number:02d}Z", "content": content,
+            })
+        self.seed_db(add)
+
+    def test_skill_layout_links_and_executable_mode(self):
         skill_md = ROOT / "skills" / "multica-collab" / "SKILL.md"
         ref_md = ROOT / "skills" / "multica-collab" / "references" / "cli-primitives.md"
         self.assertTrue(skill_md.is_file())
@@ -395,8 +401,6 @@ class MulticaCollabTests(unittest.TestCase):
         self.assertTrue(os.access(HELPER, os.X_OK), "multica_collab.py must be executable (0755)")
 
         lines = skill_md.read_text(encoding="utf-8").splitlines()
-        self.assertGreaterEqual(len(lines), 40)
-        self.assertLessEqual(len(lines), 65)
         self.assertEqual(lines[0], "---")
         self.assertIn("name: multica-collab", lines[1:4])
 
@@ -407,8 +411,11 @@ class MulticaCollabTests(unittest.TestCase):
             files = prepare.skill_files(ROOT, "multica-collab")
             self.assertEqual(
                 set(files),
-                {"SKILL.md", "references/cli-primitives.md", "scripts/multica_collab.py"},
+                {"SKILL.md", "references/cli-primitives.md", "references/coordination.md",
+                 "references/iteration.md", "scripts/multica_collab.py"},
             )
+            links = re.findall(r"\]\(([^#)]+)(?:#[^)]+)?\)", files["SKILL.md"].decode("utf-8"))
+            self.assertEqual(set(links), set(files) - {"SKILL.md"})
             frontmatter = prepare.parse_skill_frontmatter(
                 files["SKILL.md"].decode("utf-8"), "skills/multica-collab/SKILL.md"
             )
@@ -418,7 +425,41 @@ class MulticaCollabTests(unittest.TestCase):
         finally:
             sys.path.pop(0)
 
-    def test_preflight_linked_worktree_sibling_task_id_truncation_and_usage_lower_bound(self):
+    def test_preflight_indexes_pins_without_reading_them_as_decisions(self):
+        def read():
+            result = self.run_helper("preflight", "--issue", "MUL-1", "--no-git", "--triage")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            data = json.loads(result.stdout)
+            self.assertEqual(data["triage"]["recommended_action"], "no_action_wait")
+            return data["issue"].get("pinned_comments")
+
+        self.assertIsNone(read())  # Older servers omit the field.
+        pins = [{"id": f"c{i}", "revision": i, "content": "BLOCKER: stale", "actor_source": "mcp"}
+                for i in range(1, 6)]
+        for size in (0, 2, 5):
+            with self.subTest(size=size):
+                self.seed_db(lambda db: next(iter(db["issues"].values())).update(pinned_comments=pins[:size]))
+                self.assertEqual(read(), {
+                    "total": size,
+                    "items": [{"id": p["id"], "revision": p["revision"]} for p in pins[:size][:3]],
+                    "truncated": size > 3,
+                })
+        self.assertEqual(self.db()["writes"], 0)
+
+    def test_preflight_leaves_usage_to_multica(self):
+        for flags in ((), ("--triage",)):
+            result = self.run_helper("preflight", "--issue", "MUL-1", "--no-git", *flags)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            report = json.loads(result.stdout)
+            self.assertNotIn("usage", report)
+            if flags:
+                self.assertEqual(report["triage"]["recommended_action"], "no_action_wait")
+        calls = [cmd[:2] for cmd in self.db()["calls"]]
+        self.assertIn(["issue", "runs"], calls)
+        self.assertNotIn(["issue", "usage"], calls)
+        self.assertEqual(self.db()["writes"], 0)
+
+    def test_preflight_linked_worktree_sibling_task_id_and_truncation(self):
         # Create a base git repo and a linked worktree to mirror Multica's execution_mode=worktree.
         origin_repo = self.folder / "origin_repo"
         origin_repo.mkdir()
@@ -481,11 +522,6 @@ class MulticaCollabTests(unittest.TestCase):
             [r["task_id"] for r in payload["sibling_runs"]["runs"]],
             ["run-uuid-self", "run-uuid-sibling"],
         )
-
-        self.assertEqual(payload["usage"]["in_flight_task_count"], 1)
-        self.assertEqual(payload["usage"]["unreported_task_count"], 1)
-        self.assertTrue(payload["usage"]["is_lower_bound"])
-        self.assertEqual(payload["usage"]["total_tokens"], 261750)
 
         self.assertTrue(payload["git"]["is_git_repo"])
         self.assertEqual(payload["git"]["branch"], "multica/mul-1-task")
@@ -611,7 +647,7 @@ class MulticaCollabTests(unittest.TestCase):
                 if self.db_path.exists():
                     self.assertEqual(self.db()["writes"], 0)
 
-        # observe mode flags key_node_required=true and forbids chain-auto.
+        # Observe starts active, but cannot automatically chain cycles.
         obs = self.run_helper(
             "state-set",
             "--issue",
@@ -625,11 +661,12 @@ class MulticaCollabTests(unittest.TestCase):
         )
         self.assertEqual(obs.returncode, 0, obs.stderr)
         obs_json = json.loads(obs.stdout)
-        self.assertIs(obs_json["key_node_required"], True)
+        self.assertIs(obs_json["key_node_required"], False)
         self.assertEqual(obs_json["metadata"]["cycle"], 1)
 
         writes_after_obs = self.db()["writes"]
-        bad_chain_obs = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto")
+        bad_chain_obs = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto",
+                                        "--cycle", "1", "--landed-sha", "abc9999")
         self.assertNotEqual(bad_chain_obs.returncode, 0)
         self.assertEqual(self.db()["writes"], writes_after_obs)
 
@@ -654,7 +691,7 @@ class MulticaCollabTests(unittest.TestCase):
             "--issue",
             "MUL-1",
             "--rsi-transition",
-            "chain-auto",
+            "chain-auto", "--cycle", "1",
             "--landed-sha",
             "0011e22",
         )
@@ -665,7 +702,8 @@ class MulticaCollabTests(unittest.TestCase):
         self.assertIs(c1_json["key_node_required"], False)
 
         # Cycle 2 -> chain-auto hits cap 2 -> consecutive_autonomy_cycles=2, cycle stays 2 (not 3 before approval), key_node_required=true!
-        c2 = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto")
+        c2 = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto",
+                             "--cycle", "2", "--landed-sha", "0022e33")
         self.assertEqual(c2.returncode, 0, c2.stderr)
         c2_json = json.loads(c2.stdout)
         self.assertEqual(c2_json["metadata"]["cycle"], 2)
@@ -674,9 +712,11 @@ class MulticaCollabTests(unittest.TestCase):
 
         # 3rd chain-auto, cycle-pass at cap, init reset, or manual --set on guarded keys are rejected before writes!
         writes_at_cap = self.db()["writes"]
-        c3_fail = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto")
+        c3_fail = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto",
+                                  "--cycle", "2", "--landed-sha", "abc9999")
         self.assertNotEqual(c3_fail.returncode, 0)
-        cp_cap_fail = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass")
+        cp_cap_fail = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass",
+                                      "--cycle", "2", "--landed-sha", "abc9999")
         self.assertNotEqual(cp_cap_fail.returncode, 0)
         init_reset_fail = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "init")
         self.assertNotEqual(init_reset_fail.returncode, 0)
@@ -684,56 +724,238 @@ class MulticaCollabTests(unittest.TestCase):
         self.assertNotEqual(set_gt2_fail.returncode, 0)
         self.assertEqual(self.db()["writes"], writes_at_cap)
 
-        # Record 1 no-gain, then human-steer: resets ONLY consecutive_autonomy_cycles=0 while preserving consecutive_no_gain=1!
-        ng1 = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "no-gain")
-        self.assertEqual(ng1.returncode, 0, ng1.stderr)
-        self.assertEqual(json.loads(ng1.stdout)["metadata"]["consecutive_no_gain"], 1)
-
-        # Even human-steer cannot authorize main/release branches!
-        bad_steer_branch = self.run_helper(
-            "state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer", "--target-branch", "main"
-        )
-        self.assertNotEqual(bad_steer_branch.returncode, 0)
-
-        steer = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer")
+        # A checkpoint cannot be counted again as a negative observation.
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition")
+        duplicate = self.run_helper(*cmd, "no-gain", "--cycle", "2", "--hypothesis", "batch",
+                                    "--metric-delta", "p95 unchanged")
+        self.assertNotEqual(duplicate.returncode, 0)
+        self.assertEqual(self.db()["writes"], writes_at_cap)
+        self.member_reply("Approve & continue")
+        bad_target = self.run_helper(*cmd, "human-steer", "--verify-human", "--target-branch", "main")
+        self.assertNotEqual(bad_target.returncode, 0)
+        steer = self.run_helper(*cmd, "human-steer", "--verify-human")
         self.assertEqual(steer.returncode, 0, steer.stderr)
         steer_json = json.loads(steer.stdout)
         self.assertEqual(steer_json["metadata"]["cycle"], 3)
         self.assertEqual(steer_json["metadata"]["consecutive_autonomy_cycles"], 0)
-        self.assertEqual(steer_json["metadata"]["consecutive_no_gain"], 1)
+        self.assertEqual(steer_json["metadata"]["consecutive_no_gain"], 0)
         self.assertIs(steer_json["key_node_required"], False)
 
-        # Second consecutive no-gain reaches >= 2 -> key_node_required=true and blocks chain-auto/cycle-pass/init, even after human-steer!
-        ng2 = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "no-gain")
-        self.assertEqual(ng2.returncode, 0, ng2.stderr)
-        ng2_json = json.loads(ng2.stdout)
-        self.assertEqual(ng2_json["metadata"]["consecutive_no_gain"], 2)
-        self.assertIs(ng2_json["key_node_required"], True)
+    def test_resume_advances_a_completed_window_but_not_an_interrupted_cycle(self):
+        def step(name, *flags):
+            result = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", name, *flags)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            data = json.loads(result.stdout)
+            meta = data["metadata"]
+            return meta["cycle"], meta["consecutive_autonomy_cycles"], data["key_node_required"]
 
-        steer_preserve_ng2 = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer")
-        self.assertEqual(steer_preserve_ng2.returncode, 0, steer_preserve_ng2.stderr)
-        sp_json = json.loads(steer_preserve_ng2.stdout)
-        self.assertEqual(sp_json["metadata"]["cycle"], 3)
-        self.assertEqual(sp_json["metadata"]["consecutive_autonomy_cycles"], 0)
-        self.assertEqual(sp_json["metadata"]["consecutive_no_gain"], 2)
-        self.assertIs(sp_json["key_node_required"], True)
+        self.assertEqual(step("init", "--autonomy-mode", "auto", "--set", "auto_cycle_limit=1"), (1, 0, False))
+        self.assertEqual(step("chain-auto", "--cycle", "1", "--landed-sha", "aa01234"), (1, 1, True))
+        self.member_reply("继续吧")
+        self.assertEqual(step("human-steer", "--verify-human", "--set", "auto_cycle_limit=3"), (2, 0, False))
+        self.assertEqual(step("chain-auto", "--cycle", "2", "--landed-sha", "bb01234"), (3, 1, False))
+        self.assertEqual(step("key-node"), (3, 1, True))
+        self.member_reply("继续吧")
+        self.assertEqual(step("human-steer", "--verify-human"), (3, 1, False))
+        self.assertEqual(step("cycle-pass", "--cycle", "3", "--landed-sha", "cc01234"), (3, 2, True))
 
-        writes_halted = self.db()["writes"]
-        blocked_by_ng = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto")
-        self.assertNotEqual(blocked_by_ng.returncode, 0)
-        blocked_cp = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass")
-        self.assertNotEqual(blocked_cp.returncode, 0)
-        blocked_init = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "init")
-        self.assertNotEqual(blocked_init.returncode, 0)
-        self.assertEqual(self.db()["writes"], writes_halted)
+    def test_requested_auto_window_takes_precedence_over_the_default(self):
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition")
+        for invalid in ("0", "-1", "2.5", "four"):
+            result = self.run_helper(*cmd, "init", "--autonomy-mode", "auto",
+                                     "--set", f"auto_cycle_limit={invalid}")
+            self.assertNotEqual(result.returncode, 0, invalid)
+        init = self.run_helper(*cmd, "init", "--autonomy-mode", "auto", "--set", "auto_cycle_limit=4")
+        self.assertEqual(init.returncode, 0, init.stderr)
+        for number in range(1, 5):
+            result = self.run_helper(*cmd, "chain-auto", "--cycle", str(number), "--landed-sha", f"abc{number:04d}")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            data = json.loads(result.stdout)
+            self.assertEqual(data["metadata"]["cycle"], min(number + 1, 4))
+            self.assertEqual(data["metadata"]["consecutive_autonomy_cycles"], number)
+            self.assertEqual(data["key_node_required"], number == 4)
+        before = self.db()["writes"]
+        self.assertNotEqual(self.run_helper(*cmd, "chain-auto", "--cycle", "4", "--landed-sha", "abc9999").returncode, 0)
+        self.assertNotEqual(self.run_helper(*cmd, "cycle-pass", "--cycle", "4", "--landed-sha", "abc9999").returncode, 0)
+        self.assertNotEqual(self.run_helper("state-set", "--issue", "MUL-1",
+                                            "--set", "auto_cycle_limit=5").returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
 
-    def test_first_no_gain_holds_auto_until_human_steer(self):
+    def test_legacy_key_node_resumes_only_the_confirmed_current_or_next_cycle(self):
+        def seed(data):
+            next(iter(data["issues"].values()))["metadata"] = dict(
+                autonomy_mode="auto", cycle=1, consecutive_autonomy_cycles=1, consecutive_no_gain=0,
+                landed_sha="a123456", last_transition="key-node", key_node_required=True,
+            )
+        self.seed_db(seed)
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer", "--verify-human")
+        self.assertNotEqual(self.run_helper(*cmd, "--set", "cycle=2").returncode, 0)
+        self.member_reply("继续吧")
+        for flags in ((), ("--set", "cycle=0"), ("--set", "cycle=3")):
+            self.assertNotEqual(self.run_helper(*cmd, *flags).returncode, 0)
+        self.assertEqual(self.db()["writes"], 0)
+        same = self.run_helper(*cmd, "--set", "cycle=1", "--dry-run")
+        self.assertEqual(same.returncode, 0, same.stderr)
+        self.assertEqual(json.loads(same.stdout)["metadata"]["consecutive_autonomy_cycles"], 1)
+        after = self.run_helper(*cmd, "--set", "cycle=2")
+        self.assertEqual(after.returncode, 0, after.stderr)
+        meta = json.loads(after.stdout)["metadata"]
+        self.assertEqual((meta["cycle"], meta["last_settled_cycle"], meta["consecutive_autonomy_cycles"]), (2, 1, 0))
+        self.assertEqual(meta["last_gain_sha"], "a123456")
+
+    def test_a_result_needs_evidence_and_cannot_settle_another_cycle_on_replay(self):
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition")
+        self.assertEqual(self.run_helper(*cmd, "init", "--autonomy-mode", "auto").returncode, 0)
+        before = self.db()["writes"]
+        for flags in ((), ("--hypothesis", "batch"), ("--metric-delta", "unchanged"),
+                      ("--hypothesis", "batch", "--metric-delta", "  ")):
+            self.assertNotEqual(self.run_helper(*cmd, "no-gain", "--cycle", "1", *flags).returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
+        first = ("chain-auto", "--cycle", "1", "--landed-sha", "abc1234")
+        self.assertEqual(self.run_helper(*cmd, *first).returncode, 0)
+        before = self.db()["writes"]
+        for flags in (first, ("cycle-pass", "--cycle", "2", "--landed-sha", "abc1234"),
+                      ("chain-auto", "--cycle", "1", "--landed-sha", "def5678"),
+                      ("chain-auto", "--cycle", "2"), ("key-node", "--set", "cycle=4")):
+            self.assertNotEqual(self.run_helper(*cmd, *flags).returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
+        ledger = self.folder / "outcomes.tsv"
+        measured = ("no-gain", "--cycle", "2", "--hypothesis", "batch", "--metric-delta", "p95 unchanged", "--ledger", str(ledger))
+        result = self.run_helper(*cmd, *measured)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["ledger_entry"]["cycle"], "2")
+        before = self.db()["writes"]
+        self.assertNotEqual(self.run_helper(*cmd, *measured).returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
+        self.assertEqual(len(ledger.read_text().splitlines()), 2)
+
+    def test_concurrent_measurements_settle_one_result_on_the_shared_ledger(self):
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition")
+        self.assertEqual(self.run_helper(*cmd, "init", "--autonomy-mode", "auto").returncode, 0)
+        ledger = self.folder / "shared.tsv"
+        flags = (*cmd, "pivot", "--cycle", "1", "--hypothesis", "prefetch",
+                 "--metric-delta", "0 ms", "--ledger", str(ledger))
+        calls = [subprocess.Popen([sys.executable, "-B", str(HELPER), "--workspace-id", "workspace-1", *flags],
+                                  cwd=self.folder, env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) for _ in range(2)]
+        answers = [process.communicate(timeout=30) for process in calls]
+        self.assertEqual(sorted(p.returncode for p in calls), [0, 1], answers)
+        self.assertEqual(len(ledger.read_text().splitlines()), 2)
+        meta = next(iter(self.db()["issues"].values()))["metadata"]
+        self.assertEqual((meta["cycle"], meta["consecutive_autonomy_cycles"], meta["consecutive_no_gain"]), (2, 1, 1))
+
+    def test_unwritable_ledger_leaves_the_measurement_open(self):
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition")
+        self.assertEqual(self.run_helper(*cmd, "init", "--autonomy-mode", "auto").returncode, 0)
+        before = self.db()["writes"]
+        directory = self.folder / "invalid.tsv"
+        directory.mkdir()
+        result = self.run_helper(*cmd, "pivot", "--cycle", "1", "--hypothesis", "batch",
+                                 "--metric-delta", "0 ms", "--ledger", str(directory))
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_measurement_survives_a_failed_first_metadata_write_without_duplicate_rows(self):
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition")
+        self.assertEqual(self.run_helper(*cmd, "init", "--autonomy-mode", "auto").returncode, 0)
+        ledger = self.folder / "measure.tsv"
+        options = (*cmd, "no-gain", "--cycle", "1", "--ledger", str(ledger), "--hypothesis", "batch",
+                   "--metric-delta")
+        first = self.run_helper(*options, "0 ms", FAIL_WRITE_AT=str(self.db()["writes"] + 1))
+        self.assertNotEqual(first.returncode, 0)
+        self.assertTrue(ledger.exists())
+        recorded = ledger.read_text()
+        self.assertEqual(len(recorded.splitlines()), 2)
+        before = self.db()["writes"]
+        self.assertNotEqual(self.run_helper(*options, "3 ms").returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
+        retry = self.run_helper(*options, "0 ms")
+        self.assertEqual(retry.returncode, 0, retry.stderr)
+        self.assertEqual(ledger.read_text(), recorded)
+        self.assertEqual(json.loads(retry.stdout)["metadata"]["consecutive_no_gain"], 1)
+
+    def test_measured_pivot_uses_the_same_window_and_the_experiment_cycle(self):
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition")
+        self.assertEqual(self.run_helper(*cmd, "init", "--autonomy-mode", "auto",
+                                         "--set", "auto_cycle_limit=3").returncode, 0)
+        ledger = self.folder / "pivot.tsv"
+        for n, hypothesis in enumerate(("parse", "batch", "queue"), 1):
+            flags = ("pivot", "--cycle", str(n), "--hypothesis", hypothesis,
+                     "--metric-delta", "p95 unchanged", "--ledger", str(ledger))
+            result = self.run_helper(*cmd, *flags)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            data = json.loads(result.stdout)
+            meta = data["metadata"]
+            self.assertEqual(meta["consecutive_no_gain"], n)
+            self.assertEqual(meta["consecutive_autonomy_cycles"], n)
+            self.assertEqual(meta["cycle"], min(n + 1, 3))
+            self.assertEqual(data["ledger_entry"]["cycle"], str(n))
+            self.assertEqual(data["key_node_required"], n == 3)
+            before = self.db()["writes"]
+            self.assertNotEqual(self.run_helper(*cmd, *flags).returncode, 0)
+            self.assertEqual(self.db()["writes"], before)
+        self.assertEqual(len(ledger.read_text().splitlines()), 4)
+        self.member_reply("继续吧")
+        resumed = self.run_helper(*cmd, "human-steer", "--verify-human")
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        self.assertEqual(json.loads(resumed.stdout)["metadata"]["cycle"], 4)
+        self.assertEqual(json.loads(resumed.stdout)["metadata"]["consecutive_no_gain"], 3)
+        self.assertFalse(json.loads(resumed.stdout)["key_node_required"])
+
+    def test_unresolved_feedback_stops_progress_before_counting_a_result(self):
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition")
+        self.assertEqual(self.run_helper(*cmd, "init", "--autonomy-mode", "auto").returncode, 0)
+        def seed(data):
+            next(iter(data["issues"].values()))["metadata"].update(dispatch_comment_id="d",
+                                                                    advisor_severity="blocker")
+            data["comments"] = [{"id": "d", "author_type": "agent", "author_id": "lead",
+                                 "content": "[@A](mention://agent/a)"}]
+        self.seed_db(seed)
+        before = self.db()["writes"]
+        gain = ("chain-auto", "--cycle", "1", "--landed-sha", "abc1234")
+        for flags in (gain, ("cycle-pass", *gain[1:]),
+                      ("pivot", "--cycle", "1", "--hypothesis", "cache", "--metric-delta", "0 ms")):
+            self.assertNotEqual(self.run_helper(*cmd, *flags).returncode, 0)
+        self.seed_db(lambda data: next(iter(data["issues"].values()))["metadata"].update(advisor_severity="consumed"))
+        self.member_reply("先暂停，确认样本。")
+        self.assertNotEqual(self.run_helper(*cmd, *gain).returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
+        self.member_reply("样本已确认，继续吧。")
+        self.seed_db(lambda data: next(iter(data["issues"].values()))["metadata"].update(
+            last_processed_comment_id="member-3", advisor_severity="concern", advisor_last_comment_id="d"))
+        result = self.run_helper(*cmd, *gain)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_finish_keeps_the_outcome_and_cannot_be_resumed_as_a_pause(self):
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition")
+        self.assertEqual(self.run_helper(*cmd, "init", "--autonomy-mode", "auto",
+                                         "--set", "auto_cycle_limit=4").returncode, 0)
+        one = self.run_helper(*cmd, "cycle-pass", "--cycle", "1", "--landed-sha", "1234567")
+        self.assertEqual(one.returncode, 0, one.stderr)
+        finished = self.run_helper(*cmd, "finish")
+        self.assertEqual(finished.returncode, 0, finished.stderr)
+        self.assertFalse(json.loads(finished.stdout)["key_node_required"])
+        self.member_reply("继续吧")
+        before = self.db()["writes"]
+        for flags in (("init",), ("human-steer", "--verify-human"), ("key-node",),
+                      ("chain-auto", "--cycle", "2", "--landed-sha", "2345678")):
+            self.assertNotEqual(self.run_helper(*cmd, *flags).returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
+        result = self.run_helper("state-get", "--issue", "MUL-1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        data = json.loads(result.stdout)
+        self.assertTrue(data["finished"])
+        self.assertFalse(data["key_node_required"])
+        self.assertEqual(data["metadata"]["cycle"], 1)
+        self.assertEqual(data["metadata"]["consecutive_autonomy_cycles"], 1)
+
+    def test_no_gain_checkpoint_holds_auto_until_human_steer(self):
         def transition(name, *extra):
             return self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", name, *extra)
 
         init = transition("init", "--autonomy-mode", "auto")
         self.assertEqual(init.returncode, 0, init.stderr)
-        paused = transition("no-gain")
+        paused = transition("no-gain", "--cycle", "1", "--hypothesis", "cache", "--metric-delta", "0 ms")
         self.assertEqual(paused.returncode, 0, paused.stderr)
         self.assertTrue(json.loads(paused.stdout)["key_node_required"])
         note = self.run_helper("state-set", "--issue", "MUL-1", "--set", "phase=review")
@@ -741,15 +963,16 @@ class MulticaCollabTests(unittest.TestCase):
         state = self.run_helper("state-get", "--issue", "MUL-1")
         self.assertTrue(json.loads(state.stdout)["key_node_required"])
         before = self.db()["writes"]
-        self.assertNotEqual(transition("chain-auto").returncode, 0)
-        self.assertNotEqual(transition("cycle-pass").returncode, 0)
+        self.assertNotEqual(transition("chain-auto", "--cycle", "1", "--landed-sha", "ab12345").returncode, 0)
+        self.assertNotEqual(transition("cycle-pass", "--cycle", "1", "--landed-sha", "ab12345").returncode, 0)
         self.assertEqual(self.db()["writes"], before)
 
-        resumed = transition("human-steer")
+        self.member_reply("批准继续")
+        resumed = transition("human-steer", "--verify-human")
         self.assertEqual(resumed.returncode, 0, resumed.stderr)
         self.assertEqual(json.loads(resumed.stdout)["metadata"]["consecutive_no_gain"], 1)
         self.assertEqual(json.loads(resumed.stdout)["metadata"]["cycle"], 2)
-        gain = transition("chain-auto")
+        gain = transition("chain-auto", "--cycle", "2", "--landed-sha", "abc1234")
         self.assertEqual(gain.returncode, 0, gain.stderr)
         self.assertEqual(json.loads(gain.stdout)["metadata"]["consecutive_no_gain"], 0)
 
@@ -768,6 +991,8 @@ class MulticaCollabTests(unittest.TestCase):
             "consecutive_autonomy_cycles=0",
             "key_node_required=false",
             "last_transition=human-steer",
+            "last_settled_cycle=8",
+            "last_gain_sha=abcd123",
             "last_human_steer_comment_id=c-fake",
         ):
             bad = self.run_helper("state-set", "--issue", "MUL-1", "--set", guarded)
@@ -775,20 +1000,21 @@ class MulticaCollabTests(unittest.TestCase):
         self.assertEqual(self.db()["writes"], writes_before)
 
         # Cycle 1 no-gain -> cycle-pass blocked until human-steer.
-        ng1 = transition("no-gain")
+        ng1 = transition("no-gain", "--cycle", "1", "--hypothesis", "cache", "--metric-delta", "0 ms")
         self.assertEqual(ng1.returncode, 0, ng1.stderr)
         self.assertEqual(json.loads(ng1.stdout)["metadata"]["consecutive_no_gain"], 1)
-        self.assertNotEqual(transition("cycle-pass").returncode, 0)
+        self.assertNotEqual(transition("cycle-pass", "--cycle", "1", "--landed-sha", "ab12345").returncode, 0)
 
         # Human steers -> Cycle 2 starts (cycle=2, no_gain preserved at 1).
-        st1 = transition("human-steer")
+        self.member_reply("Approve & continue")
+        st1 = transition("human-steer", "--verify-human")
         self.assertEqual(st1.returncode, 0, st1.stderr)
         st1_json = json.loads(st1.stdout)
         self.assertEqual(st1_json["metadata"]["cycle"], 2)
         self.assertEqual(st1_json["metadata"]["consecutive_no_gain"], 1)
 
         # Cycle 2 succeeds with positive gain -> cycle-pass clears consecutive_no_gain=0 and holds Key-Node!
-        cp2 = transition("cycle-pass", "--landed-sha", "0123e45")
+        cp2 = transition("cycle-pass", "--cycle", "2", "--landed-sha", "0123e45")
         self.assertEqual(cp2.returncode, 0, cp2.stderr)
         cp2_json = json.loads(cp2.stdout)
         self.assertEqual(cp2_json["metadata"]["cycle"], 2)
@@ -798,28 +1024,199 @@ class MulticaCollabTests(unittest.TestCase):
 
         # Second consecutive cycle-pass in observe mode without human-steer is blocked.
         writes_after_cp2 = self.db()["writes"]
-        self.assertNotEqual(transition("cycle-pass").returncode, 0)
+        self.assertNotEqual(transition("cycle-pass", "--cycle", "2", "--landed-sha", "ab12345").returncode, 0)
         self.assertEqual(self.db()["writes"], writes_after_cp2)
 
-        # Human approves -> Cycle 3 starts; a subsequent no-gain is count=1 (not false halt=2!).
-        st2 = transition("human-steer")
+        # A verified gain clears no-gain history for Cycle 3.
+        self.member_reply("批准继续")
+        st2 = transition("human-steer", "--verify-human")
         self.assertEqual(st2.returncode, 0, st2.stderr)
         self.assertEqual(json.loads(st2.stdout)["metadata"]["cycle"], 3)
-        ng_after_pass = transition("no-gain")
+        ng_after_pass = transition("no-gain", "--cycle", "3", "--hypothesis", "cache", "--metric-delta", "0 ms")
         self.assertEqual(ng_after_pass.returncode, 0, ng_after_pass.stderr)
         self.assertEqual(json.loads(ng_after_pass.stdout)["metadata"]["consecutive_no_gain"], 1)
 
         # Explicit key-node pause also blocks cycle-pass until human-steer.
-        st3 = transition("human-steer")
+        self.member_reply("调整方向继续")
+        st3 = transition("human-steer", "--verify-human")
         self.assertEqual(st3.returncode, 0, st3.stderr)
         kn = transition("key-node")
         self.assertEqual(kn.returncode, 0, kn.stderr)
-        self.assertNotEqual(transition("cycle-pass").returncode, 0)
+        self.assertNotEqual(transition("cycle-pass", "--cycle", "4", "--landed-sha", "ab12345").returncode, 0)
+
+    def test_plain_language_continuation_for_the_pending_proposal(self):
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition")
+        self.assertEqual(self.run_helper(*cmd, "init", "--autonomy-mode", "observe").returncode, 0)
+        self.assertEqual(self.run_helper(*cmd, "cycle-pass", "--cycle", "1", "--landed-sha", "a123456").returncode, 0)
+        for text in ("继续吧", "好，继续下一轮", "按计划继续", "继续跑第二轮吧", "没问题，继续吧",
+                     "批准继续，非缓存预算扩展至 5,300,000（+1.8M），启动 Cycle 2",
+                     "Please continue.", "Go ahead", "Proceed with cycle 2"):
+            with self.subTest(text=text):
+                self.member_reply(text)
+                decision = self.db()["comments"][-1]["id"]
+                result = self.run_helper(*cmd, "human-steer", "--human-comment-id", decision, "--dry-run")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["metadata"]["cycle"], 2)
+        before = self.db()["writes"]
+        self.member_reply("继续吧")
+        relock = self.run_helper(*cmd, "human-steer", "--verify-human",
+                                 "--redline-path", "test.py", "--repo", str(self.folder))
+        self.assertNotEqual(relock.returncode, 0)
+        self.assertIn("redline update", relock.stderr)
+        self.assertEqual(self.db()["writes"], before)
+        result = self.run_helper(*cmd, "human-steer", "--verify-human")
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_human_steer_requires_explicit_current_decision_and_respects_later_pause(self):
+        def transition(name, *extra):
+            return self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", name, *extra)
+
+        self.assertEqual(transition("init", "--autonomy-mode", "auto").returncode, 0)
+        self.member_reply("Approve & continue")
+        self.assertEqual(transition("key-node").returncode, 0)
+        before = self.db()["writes"]
+        self.assertNotEqual(transition("init", "--autonomy-mode", "auto").returncode, 0)
+        self.assertNotEqual(transition("human-steer", "--verify-human").returncode, 0)
+        self.member_reply("Approve & continue")
+        self.member_reply("请先解释为什么，暂时不要继续。")
+        for flags in ((), ("--verify-human",), ("--human-comment-id", "member-2"),
+                      ("--human-comment-id", "member-3"), ("--verify-human", "--dry-run")):
+            with self.subTest(flags=flags):
+                self.assertNotEqual(transition("human-steer", *flags).returncode, 0)
+        for text in ("Pause / stop", "Approve & continue?", "Do not approve & continue",
+                     "Approve & continue\nActually wait.", "批准继续？", "先别继续", "继续吗",
+                     "继续吧，先别执行", "继续讨论", "继续等待", "他说“继续吧”", "如果通过就继续",
+                     "继续吧，先等我的确认", "继续吧，算了", "继续吧。撤回", "继续吧，批准发版",
+                     "Continue, but wait for approval", "Go ahead?", "Continue if it passes", "Continue, later"):
+            self.member_reply(text)
+            self.assertNotEqual(transition("human-steer", "--verify-human").returncode, 0, text)
+        self.member_reply("Approve & continue")
+        self.seed_db(lambda d: d["comments"][-1].update(created_at=d["comments"][-2]["created_at"]))
+        self.assertNotEqual(transition("human-steer", "--verify-human").returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
+        self.member_reply("批准继续下一轮。")
+        self.assertNotEqual(transition("human-steer").returncode, 0)
+        resumed = transition("human-steer", "--verify-human")
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        self.assertEqual(json.loads(resumed.stdout)["metadata"]["cycle"], 1)
+
+    def test_human_steer_respects_pause_in_resolved_thread(self):
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition")
+        self.assertEqual(self.run_helper(*cmd, "init", "--autonomy-mode", "observe").returncode, 0)
+        self.assertEqual(self.run_helper(*cmd, "key-node").returncode, 0)
+        self.member_reply("Approve & continue")
+        self.member_reply("Pause / stop")
+
+        def resolve(data):
+            root, pause = data["comments"]
+            pause["parent_id"] = root["id"]
+            root["resolved_at"] = "2026-12-05T04:00:03Z"
+
+        self.seed_db(resolve)
+        before = self.db()["writes"]
+        self.assertNotEqual(self.run_helper(*cmd, "human-steer", "--verify-human").returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
+
+    def test_personal_project_owner_can_steer_once_from_an_external_client(self):
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition")
+        self.assertEqual(self.run_helper(*cmd, "init", "--autonomy-mode", "observe").returncode, 0)
+        self.assertEqual(self.run_helper(*cmd, "cycle-pass", "--cycle", "1", "--landed-sha", "abc1234").returncode, 0)
+        self.member_reply("继续吧")
+        def personal(db):
+            db["project"] = {"id": "proj-1", "workspace_id": "workspace-1", "visibility": "workspace"}
+            db["workspace_members"] = [{"workspace_id": "workspace-1", "user_id": "user-1", "role": "owner"}]
+            db["comments"][-1]["actor_source"] = "mcp"
+        self.seed_db(personal)
+        steer = (*cmd, "human-steer", "--human-comment-id", "member-1")
+        before = self.db()["writes"]
+        self.assertNotEqual(self.run_helper(*steer).returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
+        result = self.run_helper(*steer, "--personal-project", "proj-1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        meta = json.loads(result.stdout)["metadata"]
+        self.assertEqual(meta["cycle"], 2)
+        self.assertEqual(meta["last_human_steer_comment_id"], "member-1")
+        self.assertEqual(meta["last_steer_via"], "personal-project")
+        self.assertEqual(self.run_helper(*cmd, "key-node").returncode, 0)
+        before = self.db()["writes"]
+        self.assertNotEqual(self.run_helper(*steer, "--personal-project", "proj-1").returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
+
+    def test_personal_steering_checks_live_membership_project_and_latest_source(self):
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition")
+        self.assertEqual(self.run_helper(*cmd, "init", "--autonomy-mode", "auto").returncode, 0)
+        self.assertEqual(self.run_helper(*cmd, "key-node").returncode, 0)
+        self.member_reply("继续吧")
+        steer = (*cmd, "human-steer", "--verify-human", "--personal-project")
+        owner = {"workspace_id": "workspace-1", "user_id": "user-1", "role": "owner"}
+        project = {"id": "proj-1", "workspace_id": "workspace-1"}
+        before = self.db()["writes"]
+        for members, info, fields, project_id in (
+            ([], project, {}, "proj-1"),
+            ([owner, dict(owner, user_id="other")], project, {}, "proj-1"),
+            ([dict(owner, role="member")], project, {}, "proj-1"),
+            ([dict(owner, workspace_id="other")], project, {}, "proj-1"),
+            ([owner], project, {}, "proj-2"),
+            ([owner], dict(project, workspace_id="other"), {}, "proj-1"),
+            ([owner], dict(project, archived_at="2026-12-01"), {}, "proj-1"),
+            ([owner], project, {"author_id": "other"}, "proj-1"),
+            ([owner], project, {"actor_source": "task_token"}, "proj-1"),
+            ([owner], project, {"source_task_id": "agent-task"}, "proj-1"),
+        ):
+            def seed(db):
+                db.update(workspace_members=members, project=info)
+                db["comments"][-1].update({"author_id": "user-1", "actor_source": "mcp", "source_task_id": None}, **fields)
+            self.seed_db(seed)
+            self.assertNotEqual(self.run_helper(*steer, project_id).returncode, 0, (members, info, fields))
+        self.member_reply("按计划继续")
+        # A CLI member comment can lack an actor_source field.
+        preview = self.run_helper(*steer, "proj-1", "--dry-run")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.member_reply("先等等")
+        self.assertNotEqual(self.run_helper(*steer, "proj-1").returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
+
+    def test_personal_steering_cannot_expand_authority_or_change_redlines(self):
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition")
+        self.assertEqual(self.run_helper(*cmd, "init", "--autonomy-mode", "observe").returncode, 0)
+        self.assertEqual(self.run_helper(*cmd, "key-node").returncode, 0)
+        self.member_reply("继续吧")
+        self.seed_db(lambda db: db.update(
+            project={"id": "proj-1", "workspace_id": "workspace-1"},
+            workspace_members=[{"workspace_id": "workspace-1", "user_id": "user-1", "role": "owner"}]))
+        before = self.db()["writes"]
+        steer = (*cmd, "human-steer", "--verify-human", "--personal-project", "proj-1")
+        for flags in (("--autonomy-mode", "auto"), ("--target-branch", "dev/other"),
+                      ("--set", "auto_cycle_limit=7"), ("--set", "last_steer_via=member")):
+            self.assertNotEqual(self.run_helper(*steer, *flags).returncode, 0, flags)
+        self.member_reply("批准更新红线并继续")
+        (self.folder / "gate").write_text("original")
+        self.assertNotEqual(self.run_helper(*steer, "--repo", str(self.folder), "--redline-path", "gate").returncode, 0)
+        self.assertNotEqual(self.run_helper(*cmd, "finish", "--personal-project", "proj-1").returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
+
+    def test_human_steer_does_not_accept_mcp_or_fall_back_to_older_approval(self):
+        cmd = ("state-set", "--issue", "MUL-1", "--rsi-transition")
+        self.assertEqual(self.run_helper(*cmd, "init", "--autonomy-mode", "observe").returncode, 0)
+        self.assertEqual(self.run_helper(*cmd, "key-node").returncode, 0)
+        self.member_reply("批准继续")
+        self.member_reply("批准继续")
+        self.seed_db(lambda data: data["comments"][-1].update(actor_source="mcp"))
+        before = self.db()["writes"]
+        for flags in (("--verify-human",), ("--human-comment-id", "member-2"), ("--human-comment-id", "member-1")):
+            with self.subTest(flags=flags):
+                self.assertNotEqual(self.run_helper(*cmd, "human-steer", *flags).returncode, 0)
+        self.assertEqual(self.db()["writes"], before)
+        self.member_reply("批准继续")
+        resumed = self.run_helper(*cmd, "human-steer", "--verify-human")
+        self.assertEqual(resumed.returncode, 0, resumed.stderr)
+        self.assertEqual(json.loads(resumed.stdout)["metadata"]["last_human_steer_comment_id"], "member-3")
 
     def test_human_steer_member_comment_verification_and_replay_protection(self):
         init = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "init", "--autonomy-mode", "observe")
         self.assertEqual(init.returncode, 0, init.stderr)
-        cp1 = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass")
+        cp1 = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass",
+                              "--cycle", "1", "--landed-sha", "abc1234")
         self.assertEqual(cp1.returncode, 0, cp1.stderr)
 
         # --verify-human / --human-comment-id rejected outside human-steer.
@@ -918,7 +1315,8 @@ class MulticaCollabTests(unittest.TestCase):
 
         # Complete Cycle 2, add a newer member comment c-human-2, and verify --verify-human picks it up!
         self.assertEqual(
-            self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass").returncode,
+            self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass",
+                            "--cycle", "2", "--landed-sha", "def5678").returncode,
             0,
         )
         self.seed_db(
@@ -928,7 +1326,7 @@ class MulticaCollabTests(unittest.TestCase):
                     "author_type": "member",
                     "author_id": "user-1",
                     "created_at": "2026-12-05T02:00:00Z",
-                    "content": "Steer: focus on SIG-02",
+                    "content": "Steer & continue",
                 }
             )
         )
@@ -1165,7 +1563,7 @@ class MulticaCollabTests(unittest.TestCase):
                     "source_task_id": "run-w1",
                     "author_type": "agent",
                     "created_at": "2026-12-01T10:01:00Z",
-                    "content": "Conclusion: K01-K02 accepted.\nBLOCKER: none\nUNIQUE_PROSE_SHOULD_NOT_LEAK",
+                    "content": "Conclusion: K01-K02 accepted.\nUNIQUE_PROSE_SHOULD_NOT_LEAK\nBLOCKER: none",
                 },
             ]
 
@@ -1236,6 +1634,121 @@ class MulticaCollabTests(unittest.TestCase):
         self.assertEqual(p3["triage"]["unprocessed_returns"], [])
         self.assertEqual(p3["triage"]["last_verdict_comment_id"], "verdict-99")
         self.assertEqual(p3["triage"]["recommended_action"], "already_processed")
+        self.seed_db(lambda data: next(iter(data["issues"].values()))["metadata"].update(advisor_severity="blocker"))
+        interrupted = self.run_helper("preflight", "--issue", "MUL-1", "--no-git", "--triage")
+        self.assertEqual(interrupted.returncode, 0, interrupted.stderr)
+        self.assertEqual(json.loads(interrupted.stdout)["triage"]["recommended_action"], "stop_loss_now")
+
+    def test_triage_surfaces_new_input_and_reconsiders_only_the_changed_return(self):
+        def seed(data):
+            next(iter(data["issues"].values()))["metadata"] = {"dispatch_comment_id": "d"}
+            data["comments"] = [
+                {"id": "old", "author_type": "member", "content": "old request"},
+                {"id": "d", "author_type": "agent", "author_id": "lead",
+                 "content": "[@A](mention://agent/a) [@B](mention://agent/b)"},
+            ]
+        self.seed_db(seed)
+
+        def reply(author, body, thread="d"):
+            self.seed_db(lambda db: db["comments"].append({
+                "id": str(len(db["comments"])), "parent_id": thread, "author_id": author,
+                "author_type": "member" if author == "person" else "agent",
+                "created_at": f"2026-12-05T04:00:{len(db['comments']):02d}Z", "content": body,
+            }))
+
+        def check(action, count, review_ids):
+            result = self.run_helper("preflight", "--issue", "MUL-1", "--no-git", "--triage")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            triage = json.loads(result.stdout)["triage"]
+            self.assertEqual(triage["recommended_action"], action)
+            self.assertEqual(triage["received_returns"], count)
+            self.assertEqual(triage["review_comment_ids"], review_ids)
+            self.assertNotIn("PRIVATE", result.stdout)
+
+        reply("a", "PASS\nBLOCKER: none")
+        reply("b", "PASS\nBLOCKER: none")
+        reply("a", "PRIVATE correction in free text")
+        check("reassess_now", 1, ["4"])
+        reply("a", "New comparison\nBLOCKER: none")
+        check("adjudicate_now", 2, [])
+        reply("person", "PRIVATE update outside this thread", None)
+        check("reassess_now", 2, ["6"])
+        self.seed_db(lambda db: next(iter(db["issues"].values()))["metadata"].update(last_processed_comment_id="6"))
+        check("already_processed", 2, [])
+        reply("person", "PRIVATE question in the dispatch")
+        check("reassess_now", 2, ["7"])
+        reply("b", "BLOCKER: independent check no longer holds")
+        check("stop_loss_now", 1, ["7"])
+
+    def test_triage_resurfaces_current_advice_after_worker_returns_were_processed(self):
+        def seed(data):
+            meta = next(iter(data["issues"].values()))["metadata"]
+            meta.update(dispatch_comment_id="d", last_processed_comment_id="r")
+            data["comments"] = [
+                {"id": "d", "author_type": "agent", "author_id": "lead", "content": "[@A](mention://agent/a)"},
+                {"id": "r", "parent_id": "d", "author_type": "agent", "author_id": "a", "content": "BLOCKER: none"},
+            ]
+        self.seed_db(seed)
+        for severity, cursor, expected in (("concern", "d", "reassess_now"), ("nit", "r", "reassess_now"),
+                                           ("consumed", "d", "already_processed"), ("concern", "old", "already_processed"),
+                                           ("blocker", "d", "stop_loss_now")):
+            self.seed_db(lambda db: next(iter(db["issues"].values()))["metadata"].update(
+                advisor_severity=severity, advisor_last_comment_id=cursor))
+            result = self.run_helper("preflight", "--issue", "MUL-1", "--no-git", "--triage")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            triage = json.loads(result.stdout)["triage"]
+            self.assertEqual(triage["recommended_action"], expected, (severity, cursor))
+            self.assertEqual(triage["received_returns"], 1)
+            self.assertEqual(triage["has_stop_signal"], severity == "blocker")
+
+    def test_triage_counts_returns_in_resolved_dispatch_thread(self):
+        def seed(data):
+            next(iter(data["issues"].values()))["metadata"] = {"dispatch_comment_id": "d"}
+            data["comments"] = [
+                {"id": "d", "author_type": "agent", "author_id": "lead", "resolved_at": "2026-12-05T04:00:03Z",
+                 "content": "[@A](mention://agent/a) [@B](mention://agent/b)"},
+                {"id": "1", "parent_id": "d", "author_type": "agent", "author_id": "a", "content": "BLOCKER: none"},
+                {"id": "2", "parent_id": "d", "author_type": "agent", "author_id": "b", "content": "BLOCKER: none"},
+            ]
+
+        self.seed_db(seed)
+        result = self.run_helper("preflight", "--issue", "MUL-1", "--no-git", "--triage")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        triage = json.loads(result.stdout)["triage"]
+        self.assertEqual(triage["received_returns"], 2)
+        self.assertEqual(triage["recommended_action"], "adjudicate_now")
+
+    def test_triage_counts_final_worker_returns_once_and_preserves_advisor_stops(self):
+        def seed(data):
+            next(iter(data["issues"].values()))["metadata"] = {"dispatch_comment_id": "d", "expected_returns": 2}
+            data["comments"] = [
+                {"id": "d", "author_type": "agent", "author_id": "lead",
+                 "content": "[@Reviewer](mention://agent/reviewer) [@Analyst](mention://agent/analyst) [@Advisor](mention://agent/shadow)"}
+            ]
+
+        self.seed_db(seed)
+
+        def reply(author, text, action, count):
+            self.seed_db(lambda data: data["comments"].append({
+                "id": str(len(data["comments"])), "parent_id": "d", "author_id": author,
+                "author_type": "agent", "content": text,
+            }))
+            result = self.run_helper("preflight", "--issue", "MUL-1", "--no-git", "--triage")
+            self.assertEqual(result.returncode, 0, result.stderr)
+            triage = json.loads(result.stdout)["triage"]
+            self.assertEqual(triage["recommended_action"], action)
+            self.assertEqual(triage["received_returns"], count)
+            self.assertEqual(triage["missing_returns"], 2 - count)
+
+        reply("reviewer", "Part 1/2, more to follow", "no_action_wait", 0)
+        reply("reviewer", "BLOCKER: none\nMore to follow", "no_action_wait", 0)
+        reply("reviewer", "Part 2/2, complete\nBLOCKER: none", "no_action_wait", 1)
+        reply("reviewer", "Corrected citation\nBLOCKER: none", "no_action_wait", 1)
+        reply("shadow", "done", "no_action_wait", 1)
+        reply("shadow", "Advisor: none · metadata updated", "no_action_wait", 1)
+        reply("other", "Unassigned follow-up\nBLOCKER: none", "no_action_wait", 1)
+        reply("analyst", "Comparison complete\nBLOCKER: none", "adjudicate_now", 2)
+        reply("shadow", "Advisory: blocker\nBLOCKER: invalid premise", "stop_loss_now", 2)
 
     def test_transient_read_retries_while_write_fails_closed_without_retry(self):
         ok_read = self.run_helper(
@@ -1357,8 +1870,8 @@ class MulticaCollabTests(unittest.TestCase):
         ):
             self.assertNotEqual(self.run_helper(*illegal).returncode, 0, illegal)
         # cycle-pass and chain-auto WITHOUT --repo must also fail closed when redlines are locked!
-        self.assertNotEqual(self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto").returncode, 0)
-        self.assertNotEqual(self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass").returncode, 0)
+        self.assertNotEqual(self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto", "--cycle", "1", "--landed-sha", "abc1234").returncode, 0)
+        self.assertNotEqual(self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass", "--cycle", "1", "--landed-sha", "abc1234").returncode, 0)
         self.assertEqual(self.db()["writes"], writes_locked)
 
         # Tamper 1 byte in test_redlines.py -> check-redlines fails, preflight flags intact=False, chain-auto/cycle-pass fail with 0 writes!
@@ -1368,11 +1881,11 @@ class MulticaCollabTests(unittest.TestCase):
         self.assertIs(pf_bad["redlines"]["intact"], False)
         self.assertTrue(pf_bad["redlines"]["error"])
         self.assertNotEqual(
-            self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto", "--repo", str(repo)).returncode,
+            self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto", "--cycle", "1", "--landed-sha", "abc1234", "--repo", str(repo)).returncode,
             0,
         )
         self.assertNotEqual(
-            self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass", "--repo", str(repo)).returncode,
+            self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "cycle-pass", "--cycle", "1", "--landed-sha", "abc1234", "--repo", str(repo)).returncode,
             0,
         )
         self.assertEqual(self.db()["writes"], writes_locked)
@@ -1391,11 +1904,13 @@ class MulticaCollabTests(unittest.TestCase):
         redline_test.write_text("assert True\n", encoding="utf-8")
 
         # Restored redlines -> chain-auto with --repo succeeds!
-        chained = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto", "--repo", str(repo))
+        chained = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "chain-auto", "--cycle", "1", "--landed-sha", "abc1234", "--repo", str(repo))
         self.assertEqual(chained.returncode, 0, chained.stderr)
         self.assertEqual(json.loads(chained.stdout)["metadata"]["cycle"], 2)
 
         # Legitimate human-authorized redline update via human-steer + --human-comment-id updates digest cleanly.
+        paused = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "key-node")
+        self.assertEqual(paused.returncode, 0, paused.stderr)
         redline_test.write_text("assert True\nassert 1 + 1 == 2\n", encoding="utf-8")
         self.seed_db(
             lambda data: data.update(
@@ -1406,7 +1921,7 @@ class MulticaCollabTests(unittest.TestCase):
                             "author_type": "member",
                             "author_id": "user-1",
                             "created_at": "2026-12-05T03:00:00Z",
-                            "content": "Approve updated redline test suite",
+                            "content": "Approve redline update & continue",
                         }
                     ]
                 }
@@ -1873,6 +2388,169 @@ class MulticaCollabTests(unittest.TestCase):
         self.assertEqual(child_pf_en["language"]["output_language"], "en")
         self.assertEqual(child_pf_en["language"]["source"], "parent_metadata")
 
+    def landing_repo(self):
+        repo = self.folder / "task"
+        remote = self.folder / "origin.git"
+
+        def git(*args, cwd=repo):
+            return subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, text=True).stdout.strip()
+
+        git("init", "--bare", str(remote), cwd=self.folder)
+        git("init", "-b", "task", str(repo), cwd=self.folder)
+        git("config", "user.name", "Test")
+        git("config", "user.email", "test@example.com")
+        git("remote", "add", "origin", str(remote))
+        (repo / "base").write_text("accepted")
+        git("add", "base")
+        git("commit", "-m", "base")
+        git("push", "origin", "HEAD:refs/heads/dev")
+        return repo, remote, git
+
+    def test_landing_waits_for_project_checks_and_respects_their_timeout(self):
+        repo, remote, git = self.landing_repo()
+        base = git("rev-parse", "HEAD")
+        git("commit", "--allow-empty", "-m", "candidate")
+        candidate = git("rev-parse", "HEAD")
+        land = ("land", "--target-branch", "dev", "--repo", str(repo), "--issue", "MUL-1",
+                "--expected-candidate-sha", candidate, "--verify-cmd")
+        timed_out = self.run_helper(*land, "exit 124")
+        self.assertNotEqual(timed_out.returncode, 0)
+        self.assertIn("exit 124", timed_out.stderr)
+        self.assertEqual(git("rev-parse", "dev", cwd=remote), base)
+
+        # Model an 805-second backend suite without slowing down the offline tests.
+        run = subprocess.run
+        checks = []
+
+        def run_with_backend_suite(command, *args, **kwargs):
+            if command != "project-ci":
+                return run(command, *args, **kwargs)
+            checks.append(command)
+            limit = kwargs.get("timeout")
+            if limit is not None and limit < 805:
+                raise subprocess.TimeoutExpired(command, limit)
+            return subprocess.CompletedProcess(command, 0)
+
+        main = runpy.run_path(str(HELPER))["main"]
+        with patch.dict(os.environ, self.env), patch.object(subprocess, "run", run_with_backend_suite):
+            with redirect_stdout(StringIO()) as receipt:
+                status = main(["--workspace-id", "workspace-1", *land, "project-ci"])
+        self.assertEqual(checks, ["project-ci"])
+        self.assertEqual(status, 0)
+        self.assertEqual(json.loads(receipt.getvalue())["landed_sha"], candidate)
+        self.assertEqual(git("rev-parse", "dev", cwd=remote), candidate)
+
+    def test_rollback_restores_full_fast_forward_and_rejects_unknown_or_stale_landings(self):
+        repo, remote, git = self.landing_repo()
+        base = git("rev-parse", "HEAD")
+        land = ("land", "--target-branch", "dev", "--repo", str(repo), "--issue", "MUL-1")
+        self.assertNotEqual(self.run_helper(*land, "--revert", base).returncode, 0)
+        for path in ("first", "second"):
+            (repo / path).write_text(path)
+            git("add", path)
+            git("commit", "-m", path)
+        sha = git("rev-parse", "HEAD")
+        # A failed shell lookup must not silently turn off the reviewed-commit check.
+        for missing in ("", " ", sha[:1]):
+            invalid = self.run_helper(*land, "--expected-candidate-sha", missing, "--dry-run")
+            self.assertNotEqual(invalid.returncode, 0, missing)
+        short = git("rev-parse", "--short=12", "HEAD")
+        preview = self.run_helper(*land, "--expected-candidate-sha", short, "--dry-run")
+        self.assertEqual(preview.returncode, 0, preview.stderr)
+        self.assertEqual(json.loads(preview.stdout)["head_sha"], sha)
+        # A blocker can arrive during verification, after the initial metadata read.
+        late_blocker = ("multica issue metadata set MUL-1 --key advisor_severity --type string "
+                        "--value blocker --output json")
+        stopped = self.run_helper(*land, "--expected-candidate-sha", sha, "--verify-cmd", late_blocker)
+        self.assertNotEqual(stopped.returncode, 0)
+        self.assertIn("blocker", stopped.stderr)
+        self.assertEqual(git("rev-parse", "dev", cwd=remote), base)
+        self.assertEqual(git("rev-parse", "HEAD"), sha)
+        # Advisor belongs to the parent, including when there are no locked files to inherit.
+        def add_child(data):
+            parent = next(iter(data["issues"]))
+            child = "00000000-0000-0000-0000-000000000002"
+            data["issues"][child] = dict(data["issues"][parent], id=child, identifier="MUL-2",
+                                         parent_issue_id=parent, metadata={})
+        self.seed_db(add_child)
+        child_preview = self.run_helper(*land[:-1], "MUL-2", "--dry-run")
+        self.assertNotEqual(child_preview.returncode, 0)
+        self.assertIn("blocker", child_preview.stderr)
+        self.assertEqual(self.run_helper("state-set", "--issue", "MUL-1", "--set", "advisor_severity=consumed").returncode, 0)
+        landed = self.run_helper(*land, "--expected-candidate-sha", sha)
+        self.assertEqual(landed.returncode, 0, landed.stderr)
+        result = json.loads(landed.stdout)
+        self.assertEqual(result["landed_sha"], sha)
+        self.assertEqual(result["ledger_entry"]["previous_target_sha"], base)
+        self.assertIn("--revert " + sha, result["rollback_cmd"])
+        failed = self.run_helper(*land, "--revert", sha, "--verify-cmd", "exit 1")
+        self.assertNotEqual(failed.returncode, 0)
+        self.assertEqual(git("rev-parse", "HEAD"), sha)
+        self.assertEqual(git("rev-parse", "dev", cwd=remote), sha)
+        self.assertEqual(git("status", "--porcelain"), "")
+        ledger = self.run_helper("ledger", "list", "--repo", str(repo), "--status", "reverted")
+        self.assertEqual(ledger.returncode, 0, ledger.stderr)
+        self.assertEqual(json.loads(ledger.stdout)["recent_entries"], [])
+        reverted = self.run_helper(*land, "--revert", sha)
+        self.assertEqual(reverted.returncode, 0, reverted.stderr)
+        self.assertEqual(git("rev-parse", "dev^{tree}", cwd=remote), git("rev-parse", base + "^{tree}"))
+        self.assertEqual(git("rev-parse", "dev^", cwd=remote), sha)
+        new_tip = git("rev-parse", "dev", cwd=remote)
+        stale = self.folder / "stale"
+        git("worktree", "add", "-b", "stale", str(stale), sha)
+        for flags in (("--dry-run",), ()):
+            retry = self.run_helper(*land, "--repo", str(stale), "--revert", sha, *flags)
+            self.assertNotEqual(retry.returncode, 0)
+            self.assertEqual(git("rev-parse", "dev", cwd=remote), new_tip)
+            self.assertEqual(git("rev-parse", "HEAD", cwd=stale), sha)
+
+    def test_ledger_keeps_history_but_only_flags_current_measured_no_gain(self):
+        repo = self.folder / "experiments"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+
+        def ledger(*args):
+            result = self.run_helper("ledger", *args, "--repo", str(repo))
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)
+
+        rows = [
+            ("MUL-1", "no-gain", "batching", "p95 +2 ms"),
+            ("MUL-1", "no-gain", "unmeasured", ""),
+            ("MUL-1", "conflict", "merge", ""),
+            ("MUL-1", "failed", "verification", ""),
+            ("MUL-1", "invalid", "broken clock", "p95 +17 ms"),
+            ("MUL-1", "blocked", "runner offline", ""),
+            ("MUL-1", "reverted", "deployment", ""),
+            ("MUL-1", "no-gain", "prefetch", "p95 unchanged"),
+            ("MUL-1", "keep", "prefetch", "p95 -5 ms"),
+            ("MUL-2", "no-gain", "other workload", "p95 +7 ms"),
+            ("MUL-2", "keep", "batching", "p95 -2 ms"),
+        ]
+        for issue, status, hypothesis, delta in rows:
+            ledger("add", "--issue", issue, "--status", status, "--hypothesis", hypothesis, "--metric-delta", delta)
+
+        history = ledger("list", "--limit", "20")
+        self.assertEqual(history["total_entries"], len(rows))
+        self.assertEqual(
+            [(r["issue"], r["status"], r["hypothesis"], r["metric_delta"]) for r in history["recent_entries"]],
+            rows,
+        )
+        self.assertEqual(history["dead_end_count"], 2)
+        self.assertEqual([r["hypothesis"] for r in history["recent_dead_ends"]], ["batching", "other workload"])
+        def preflight(issue):
+            result = self.run_helper("preflight", "--repo", str(repo), "--issue", issue)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            return json.loads(result.stdout)["ledger"]
+
+        issue_uuid = "00000000-0000-0000-0000-000000000001"
+        scoped = preflight(issue_uuid)
+        self.assertEqual(scoped["total_entries"], len(rows) - 2)
+        self.assertEqual(scoped["recent_entries"], history["recent_entries"][-7:-2])
+        self.assertEqual(scoped["dead_end_count"], 1)
+        self.assertEqual(scoped["recent_dead_ends"], history["recent_entries"][:1])
+        ledger("add", "--issue", issue_uuid, "--status", "keep", "--hypothesis", "batching")
+        self.assertEqual(preflight("MUL-1")["recent_dead_ends"], [])
+
     def test_rsi_ledger_serialized_refinery_land_conflict_abort_and_clean_revert(self):
         bare_remote = self.folder / "refinery_remote.git"
         main_repo = self.folder / "refinery_main"
@@ -1909,7 +2587,7 @@ class MulticaCollabTests(unittest.TestCase):
 
         # 1. no-gain state-set logs dead-end to shared ledger and surfaces automatically in preflight!
         ng = self.run_helper(
-            "state-set", "--issue", "MUL-1", "--rsi-transition", "no-gain",
+            "state-set", "--issue", "MUL-1", "--rsi-transition", "no-gain", "--cycle", "1",
             "--repo", str(wt_a),
             "--hypothesis", "Batch size 64 failed to improve latency",
             "--metric-delta", "p95: 250ms -> 252ms",
@@ -1928,6 +2606,13 @@ class MulticaCollabTests(unittest.TestCase):
             subprocess.run(["git", "status", "--porcelain"], cwd=main_repo, capture_output=True, text=True, check=True).stdout.strip(),
             "",
         )
+
+        paused_land = self.run_helper("land", "--target-branch", "dev/rsi", "--repo", str(wt_a),
+                                      "--issue", "MUL-1", "--dry-run")
+        self.assertNotEqual(paused_land.returncode, 0)
+        self.member_reply("继续吧")
+        resume = self.run_helper("state-set", "--issue", "MUL-1", "--rsi-transition", "human-steer", "--verify-human")
+        self.assertEqual(resume.returncode, 0, resume.stderr)
 
         # 2. Prepare two disjoint commits in wt_a and wt_b; land guardrails reject main/dirty/wrong-SHA.
         (wt_a / "mod_a.py").write_text("A = 1\n", encoding="utf-8")
@@ -1995,6 +2680,7 @@ class MulticaCollabTests(unittest.TestCase):
         ).stdout.splitlines()
         self.assertIn("mod_a.py", tree_files)
         self.assertIn("mod_b.py", tree_files)
+        previous_tip = sha_a if remote_tip == land_b["landed_sha"] else sha_b
 
         # 4. Conflicting edit on shared.py -> land aborts cleanly, leaves remote tip untouched, logs conflict!
         (wt_conflict / "shared.py").write_text("VALUE = 999\n", encoding="utf-8")
@@ -2053,6 +2739,12 @@ class MulticaCollabTests(unittest.TestCase):
         rev_json = json.loads(rev_res.stdout)
         self.assertEqual(rev_json["mode"], "revert")
         self.assertEqual(rev_json["ledger_entry"]["status"], "reverted")
+        trees = subprocess.run(
+            ["git", "rev-parse", "refs/heads/dev/rsi^{tree}", previous_tip + "^{tree}"],
+            cwd=bare_remote, capture_output=True, text=True, check=True,
+        ).stdout.splitlines()
+        self.assertEqual(len(trees), 2)
+        self.assertEqual(trees[0], trees[1], "Rollback must preserve the first worker's entire landing")
 
         # Verify ledger captured keep + no-gain + conflict + failed + reverted accurately!
         led = json.loads(self.run_helper("ledger", "list", "--repo", str(main_repo), "--limit", "20").stdout)

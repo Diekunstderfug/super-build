@@ -1,6 +1,6 @@
 # Living engineering brief
 
-Keep in one canonical repo-tracked file or shared workspace doc (surgical `multica doc get/edit` cited by doc ID + revision, synced with parent `multica issue metadata` keys `phase`, `candidate_sha`, `repair_cycles_used`, `canonical_doc_id` so living specs survive ephemeral per-run worktrees) to combine PRD, architecture, and roadmap in one canonical doc or index authoritative docs. Replace placeholders with real decisions/evidence, assign stable squad IDs only where applicable (skip empty categories), and use implementation task lists as a supplement—not a substitute.
+Keep one tracked file or shared document for the PRD, architecture and roadmap, or index their authoritative revisions here. Replace placeholders with actual decisions and evidence. Use stable IDs where applicable and skip empty categories. Task lists supplement the brief.
 
 ## Current state and review index
 
@@ -11,13 +11,13 @@ Keep in one canonical repo-tracked file or shared workspace doc (surgical `multi
 - Unresolved decision, owner, and consequence:
 - Next action, owner, and authority:
 - Selected mode and execution authority: roadmap plan or roadmap execution (use [quick MVP brief](quick-mvp.md) for an isolated demo):
-- Parent issue, total budget, and current milestone/child links:
+- Parent issue and current milestone/child links:
 
 ## Human decisions
 
-Present a concrete scope/approach proposal (intended behavior, exclusions, engine/libraries or reuse, alternatives, assumptions, effort) before dependent detailed design, then the numbered roadmap before live child creation. Record technical `PASS` separately from human approval and reuse explicit approvals without re-asking.
+Record only decisions that affect the work. One request can cover scope, design and execution. Resolve missing authority before live ticket creation or unapproved implementation. Record technical `PASS` separately.
 
-| Decision | State | Human source and timestamp | Exact scope/revision | Permitted next action, budget and stop point |
+| Decision | State | Human source and timestamp | Exact scope/revision | Permitted next action and stop point |
 | --- | --- | --- | --- | --- |
 | Scope and approach | Proposed / approved / changes requested | Actual user instruction | Proposed behavior & approach | Detailed design in direction |
 | Roadmap and backlog | Proposed / approved / changes requested | Actual user instruction | Numbered map & dependencies | Approved backlog (early drafts only if explicitly requested) |
@@ -62,9 +62,9 @@ Each increment delivers useful behavior or resolves a named uncertainty (never a
 
 Replace inapplicable sample rows with actual increments (no implied commercial/GTM expansion); select a slice, implementation plan, and permitted resources only once readiness criteria pass.
 
-For multiple verifiable outcomes, parallel owners, or milestone dependencies, create real [child issues](work-package.md) under available authority before implementation—mapping sequential barrier waves to `--parent <id> --stage <N>` and cross-slice prerequisites to `--blocked-by <id>` (`backlog` when planning-only or awaiting human/gate checkpoints, `todo` only for approved auto-advancing stages; record real keys, never placeholders):
+For independently tracked outcomes, link [child issues](work-package.md) when authorized. Record real keys, stages and dependencies. Park planning-only and gated work. Advance only authorized stages.
 
-| Child issue link | Output / owner | Dependencies and stage (`--stage` / `--blocked-by`) | Acceptance / reviewer | Work budget / remaining (`issue usage`) | Gate decision and evidence |
+| Child issue link | Output / owner | Dependencies and stage | Acceptance / reviewer | Explicit limits, if any | Gate decision and evidence |
 | --- | --- | --- | --- | --- | --- |
 
 Activate only ready, authorized children: keep implementation/review detail there, post milestones/blockers/decisions on the parent, and verify integrated acceptance before completion.
@@ -89,8 +89,8 @@ Keep accepted assumptions with justification, scope, and revisit trigger. Rename
 | Candidate verified | Candidate + applicable criteria | Actual state | Independent result | Owner |
 | Named target accepted | All requested outputs + readiness scope | Actual state | Accountable decision | Owner |
 
-Account for each requested deliverable separately before final handoff: planned runs != measurements, smoke checks != comparative benchmarks, and narrow repair `PASS` != unreviewed criteria. Keep missing required outputs `partial`/`blocked` until resolved or explicitly descoped; `PASS` permits verified direct landing on authorized dev/integration branches (landed SHA + `git revert <sha>` / `git revert -m 1 <merge-sha>` rollback), while `main`/`master`/production branches require explicit release authority.
+Account for each requested deliverable separately before final handoff: planned runs != measurements, smoke checks != comparative benchmarks, and narrow repair `PASS` != unreviewed criteria. Keep missing required outputs `partial`/`blocked` until resolved or explicitly descoped; `PASS` permits verified direct landing on authorized dev/integration branches (landing record and rollback plan), while `main`/`master`/production branches require explicit release authority.
 
 ## Human review summary
 
-Post a self-contained ticket/chat summary—understandable without reconstructing run history—covering the problem, design fit, mechanism, what was built/tested, strongest evidence, limits, and current decision. Cite inline workspace code paths or `multica doc` IDs + revisions (never clickable `file://` links) to this brief and evidence, adding compact tables, excerpts, `--attachment` items, or fenced `mermaid`/`html` visuals when helpful (never full-file uploads instead of explanation).
+Post a self-contained ticket/chat summary—understandable without reconstructing run history—covering the problem, design fit, mechanism, what was built/tested, strongest evidence, limits, and current decision. Cite the brief and evidence by inline repository path or shared document ID and revision. Include compact tables, excerpts, focused attachments or diagrams when helpful.

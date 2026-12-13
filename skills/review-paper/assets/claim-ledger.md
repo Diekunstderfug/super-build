@@ -4,7 +4,7 @@ Optional working aid for deep reviews, syntheses, or handoffs—adapt relevant f
 
 ## Source, page map, and multi-paper scope
 
-- Title/authors, DOI/URL, version/date, local file + SHA-256, inspected supplements (code/configs only if requested), mode/purpose, full-paper coverage vs unread/unavailable limits, and extraction method/gaps:
+- Title/authors, DOI/URL, version/date, local file + checksum file path, inspected supplements (code/configs only if requested), mode/purpose, full-paper coverage vs unread/unavailable limits, and extraction method/gaps:
 
 | Physical PDF page (1-based) | Printed label | Section, figure, table, or equation |
 | --- | --- | --- |
