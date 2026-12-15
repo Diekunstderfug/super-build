@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Prepare local Multica instructions and complete skill archives; no network calls."""
 
+import argparse
 import hashlib
 import io
 import json
@@ -9,13 +10,16 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-from catalog import ROLES, SQUADS, SKILLS
+from catalog import Catalog, ROLES, SQUADS, SKILLS
 
 SQUAD_POLICY_COMMON = {
     profile: ("squads/research-common.md" if profile == "open-research" else "squads/common.md")
     for profile in SQUADS
 }
 RESOURCE_DIRS = {"references", "assets", "templates"}
+# Workers receive their own prompts even when the squad policy stays with Lead.
+SOFTWARE_HANDOFF = "skills/deliver-slice/references/software-handoff.md"
+HANDOFF_ROLES = {"lead", "software-engineer", "test-code-review-engineer"}
 
 
 def checked_path(root, relative):
@@ -87,18 +91,36 @@ def digest(content):
     return hashlib.sha256(content).hexdigest()
 
 
-def prepare(root=ROOT):
+def installation_files(root, key, catalog):
+    """Import uses SKILL.md for identity. Keep it in sync with the archive name."""
+    files = skill_files(root, key)
+    header = f"---\nname: {key}\n".encode()
+    if not files["SKILL.md"].startswith(header):
+        raise ValueError(f"Expected skill name {key} at the start of SKILL.md")
+    if catalog.prefix:
+        files["SKILL.md"] = files["SKILL.md"].replace(
+            header, f"---\nname: {catalog.skills[key]}\n".encode(), 1
+        )
+        files = {path: catalog.skill_references(data.decode()).encode() for path, data in files.items()}
+    return files
+
+
+def prepare(root=ROOT, catalog=None):
     root = Path(root)
+    catalog = catalog or Catalog()
     # Prepare every byte before creating output directories. Missing, empty, or
     # unsafe sources must not leave a partly refreshed bundle.
     common = read_text(root, "agents/common.md")
+    handoff = read_text(root, SOFTWARE_HANDOFF)
     prompts = {}
     for role in ROLES:
         body = read_text(root, f"agents/{role}.md")
-        prompts[f"agents/{role}.md"] = common + "\n\n" + body + "\n"
+        if role in HANDOFF_ROLES:
+            body += "\n\n" + handoff
+        prompts[f"agents/{role}.md"] = catalog.prompt(common + "\n\n" + body + "\n")
     for profile in SQUADS:
         squad_common = read_text(root, SQUAD_POLICY_COMMON[profile])
-        prompts[f"squads/{profile}.md"] = (
+        prompts[f"squads/{profile}.md"] = catalog.prompt(
             squad_common + "\n\n" + read_text(root, f"squads/{profile}.md") + "\n"
         )
     # Preserve the original default path for existing manual installation steps.
@@ -108,7 +130,8 @@ def prepare(root=ROOT):
         "format": "local-instruction-bundle-v3",
         "description": "Local file inventory; not a Multica import schema.",
         "squads": {
-            profile: {**metadata, "instructions": f"squads/{profile}.md", "leader": "lead"}
+            profile: {**metadata, "name": catalog.squad_name(profile),
+                      "instructions": f"squads/{profile}.md", "leader": "lead"}
             for profile, metadata in SQUADS.items()
         },
         "files": {
@@ -117,8 +140,8 @@ def prepare(root=ROOT):
         },
         "skills": {},
     }
-    for name in SKILLS:
-        files = skill_files(root, name)
+    for key, name in catalog.skills.items():
+        files = installation_files(root, key, catalog)
         archive_name = f"skills/{name}.zip"
         outputs[archive_name] = make_archive(files)
         manifest["skills"][name] = {
@@ -132,9 +155,9 @@ def prepare(root=ROOT):
         }
     outputs["bundle.json"] = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
 
-    destination = checked_path(root, "build/multica")
+    destination = checked_path(root, catalog.output)
     for name in outputs:
-        output = checked_path(root, Path("build/multica") / name)
+        output = checked_path(root, catalog.output / name)
         if output.exists() and not output.is_file():
             raise ValueError(f"Output is not a regular file: {output}")
         for parent in output.parents:
@@ -148,12 +171,15 @@ def prepare(root=ROOT):
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_bytes(content)
     print(f"Prepared {len(ROLES)} reusable agent instructions, {len(SQUADS)} squad policies, and {len(SKILLS)} complete skill archives.")
-    print("Outputs: build/multica/. The manifest is a local inventory, not a Multica import schema.")
+    print(f"Outputs: {catalog.output}/. The manifest is a local inventory, not a Multica import schema.")
     print("No live agents, skills, squads, or issues were changed.")
+    return manifest
 
 
 if __name__ == "__main__":
     try:
-        prepare()
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument('--prefix', default='', help='Prefix for Multica agents, squads and skills')
+        prepare(catalog=Catalog(parser.parse_args().prefix))
     except (OSError, ValueError) as error:
         raise SystemExit(f"Preparation failed: {error}") from error

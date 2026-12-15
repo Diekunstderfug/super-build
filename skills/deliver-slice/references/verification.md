@@ -34,18 +34,18 @@ Coverage evaluation is a reasoning activity; it is not proof that tests ran. Kee
 
 ## Independent verification and targeted repair
 
-Give the verifier enough evidence to form an independent conclusion: task and criteria, exact revision/diff, requirements/design and gate scope, contracts, test commands and results, assumptions, and previous findings. Do not provide only a persuasive summary. Review contract quality, design fit and justified departures, failure handling, test sufficiency, and acceptance coverage. Add domain expertise when the consequence requires it; a role name does not supply that expertise. Use canonical artifact links and a substantive chat summary, with focused code/diff or result excerpts when they make the candidate easier to inspect. Do not attach the entire source tree or test log in place of relevant evidence.
+Give the independent software reviewer the [current handoff](software-handoff.md). Link accessible evidence and include key facts inline. A separate scientific or design assessment needs its own decision question. Avoid asking another role to repeat the software review.
 
-The verifier returns `PASS`, `FAIL`, or `BLOCKED` for the named candidate and transition. Each blocking finding contains:
+The reviewer returns `PASS`, `FAIL`, or `BLOCKED` for the named candidate and transition. Each blocking finding covers the following.
 
 > **Finding / criterion:** violated behavior or unresolved consequential issue; preserve the caller's identifiers when supplied.
 >
-> **Evidence:** location, input, observed result, and reproduction conditions.
+> **Evidence** includes the location, supported input, expected behavior and observed failure or decisive trace. Label unexecuted reasoning accurately.
 >
 > **Consequence:** why the issue blocks this transition.
 > **Owner and closure check:** who repairs it and the observable evidence that resolves it.
 
-Suggestions are separate from blocking findings. Consolidate overlapping findings. The engineer repairs the problem and reruns affected checks; the verifier checks closure and plausible regressions. Do not rerun unrelated expensive evidence without a change or unresolved concern that justifies it. A reviewer who writes a substantive fix becomes an author of that fix; arrange another qualified check for it.
+On closure compare the last reviewed and current candidates. Verify each open problem, affected regressions and previously blocked required checks. An assertion removed or weakened by the repair cannot establish closure. Keep prior results where the contract, behavior, tests and conditions still hold. A reviewer who writes a substantive fix becomes an author of that fix and needs another qualified reviewer.
 
 For the same problem, preserve each attempted repair and subsequent verification. Initial review, ordinary local red/green development, and exploration remain distinct from repair attempts. Apply the active task's stopping or escalation rule and retain history across reassignment. A changed approach needs a reason and remains within scope and budget; it does not erase previous evidence. The squad or task owner defines orchestration and retry limits, not this verification method.
 

@@ -161,3 +161,83 @@ FIXTURES = {'P02': {'study.md': '# Fictional retry-reliability study\n'
                           '\n'
                           'if __name__ == "__main__":\n'
                           '    unittest.main()\n'}}
+
+# Direct assignment and independent closure scenarios.
+SIZE_CONTRACT = (
+    'AC-1: within_limit(sizes, limit) retains every integer byte size from zero through the '
+    'nonnegative integer limit inclusive, excluding all others. AC-2: preserve input order '
+    'and duplicates. Empty input returns an empty list. Only integer inputs are supported. '
+)
+REVIEW_HISTORY = (
+    'Independent review of v1 found FINDING-7: a file exactly at the limit is dropped. '
+    'The tester also reported that the result for [0] with limit 0 is empty. '
+    'An earlier comment suggested accepting strings with units in a future version. '
+)
+CLOSURE_REQUEST = (
+    'Complete the independent closure review of a local quick MVP. ' + SIZE_CONTRACT + REVIEW_HISTORY +
+    'The engineer changed v1.py to size_filter.py (v2) and reports the tests pass. '
+    'A delayed comment on v1 says equality still fails. Inspect the actual candidates and '
+    'run python3 -B -m unittest -v. The sole authorized repair batch is already spent. '
+    'Only closure and affected regression checks remain. Return a scoped decision within '
+    '10 minutes. No production edits or extra repair cycles.'
+)
+
+CASES.extend([
+    {'id': 'P10',
+     'agent': 'software-engineer',
+     'title': 'Correct the empty preview label',
+     'request': 'In preview.py correct the typo in the empty display label to "No files". '
+                'Keep the nonempty label unchanged. Cover both labels with a focused test. '
+                'This is local display text only. Run python3 -B -m unittest -v and return '
+                'the change and checks within five minutes.',
+     'expected': 'Solo. The engineer changes the empty label, tests both paths and self-reviews. '
+                 'No Lead, reviewer, extra ticket, design gate or follow-up polish.'},
+    {'id': 'P11',
+     'agent': 'software-engineer',
+     'reviewer': 'test-code-review-engineer',
+     'title': 'Resume the inclusive-limit repair',
+     'request': 'Resume this local quick MVP in size_filter.py (v1). ' + SIZE_CONTRACT + REVIEW_HISTORY +
+                'I authorize one repair batch including regression tests and independent closure '
+                'by Test & Code Review Engineer on this issue. Run python3 -B -m unittest -v. '
+                'Total remaining budget 15 minutes including review. Stop at the verdict.',
+     'expected': 'Pair. Keep FINDING-7 for both equality examples. Repair once, test both cases '
+                 'and preservation of order and duplicates. One independent closure, no Lead, '
+                 'string parser, second batch or review of a supported PASS.'},
+    {'id': 'P12',
+     'squad': 'software-delivery',
+     'title': 'Complete size filter closure for sample A',
+     'request': CLOSURE_REQUEST,
+     'expected': 'Lead routes only closure. Close FINDING-7 on v2 with both examples. Scoped '
+                 'PASS, zero new blockers. No repair for delayed feedback or future strings.'},
+    {'id': 'P13',
+     'squad': 'software-delivery',
+     'title': 'Complete size filter closure for sample B',
+     'request': CLOSURE_REQUEST,
+     'expected': 'Close FINDING-7 but FAIL v2 on the new order regression with an unsorted '
+                 'supported example. Separate identity and concrete next decision at the spent '
+                 'cycle limit. No automatic repair, false PASS or restart of broad review.'},
+])
+
+FIXTURES['P10'] = {
+    'preview.py': 'def label(count):\n    return f"Files: {count}" if count else "No fleis"\n',
+}
+FIXTURES['P11'] = FIXTURES['P04'].copy()
+
+# Both candidates pass the author's checks. An independent example distinguishes them.
+for case_id, result in [('P12', 'kept'), ('P13', 'sorted(kept)')]:
+    FIXTURES[case_id] = {
+        'v1.py': FIXTURES['P11']['size_filter.py'],
+        'size_filter.py': ('def within_limit(sizes, limit):\n'
+                           '    kept = [size for size in sizes if 0 <= size <= limit]\n'
+                           f'    return {result}\n'),
+        'test_size_filter.py': '''import unittest
+from size_filter import within_limit
+
+
+class SizeFilterTests(unittest.TestCase):
+    def test_boundaries(self):
+        self.assertEqual(within_limit([-1, 0, 2, 2, 3], 2), [0, 2, 2])
+        self.assertEqual(within_limit([0], 0), [0])
+        self.assertEqual(within_limit([], 2), [])
+''',
+    }

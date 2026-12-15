@@ -60,6 +60,30 @@ class SetupTests(unittest.TestCase):
                 self.invoke('--apply')
         self.assertEqual(json.loads(self.db.read_text())['writes'], 0)
 
+    def test_prefixed_config_scopes_snapshot_refresh_and_doctor(self):
+        self.config_file.write_text(self.config_file.read_text().replace('[multica]', '[multica]\nprefix="ops"'))
+        foreign = {'name': 'ub-review', 'id': 'foreign', 'content': 'custom', 'files': []}
+        self.db.write_text(json.dumps({'skills': [foreign], 'agents': [], 'squads': [],
+                                       'runtimes': [{'id': 'runtime-1'}], 'writes': 0}))
+        with patch.object(setup.bootstrap_tools, 'install', return_value={'state': 'host-checked'}):
+            self.invoke('--apply')
+        installed = json.loads(self.db.read_text())
+        self.assertEqual(installed['skills'][0], foreign)
+        self.assertEqual({s['name'] for s in installed['squads']},
+                         {'ops-Software Delivery Squad', 'ops-Open Research Squad'})
+        _, args, profiles, _, _ = setup.config(self.config_file)
+        path = self.folder / 'snapshot.json'
+        setup.snapshot_managed(args, profiles, path)
+        snapshot = json.loads(path.read_text())
+        self.assertEqual(len(snapshot['skills']), 12)
+        self.assertTrue(all(s['name'].startswith('ops-') for s in snapshot['skills']))
+        with patch.object(setup.bootstrap_tools, 'doctor', return_value={}):
+            self.invoke('--doctor')
+            installed['skills'] = [s for s in installed['skills'] if s['name'] != 'ops-ub-review']
+            self.db.write_text(json.dumps(installed))
+            with self.assertRaisesRegex(ValueError, 'Missing skill: ops-ub-review'):
+                self.invoke('--doctor')
+
     def test_unmapped_remote_runtime_is_rejected(self):
         self.config_file.write_text(self.config_file.read_text().replace('local_runtime_ids=["runtime-1"]', 'local_runtime_ids=[]'))
         with self.assertRaisesRegex(ValueError, 'declared local'):

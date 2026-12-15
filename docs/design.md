@@ -8,6 +8,25 @@ The first release targets Multica. Direct specialist assignment and a coordinate
 
 Three worked journeys cover research → experiment → MVP, analytics → engineering, and existing code → reliable delivery. The latter two include runnable local teaching fixtures. Full product/GTM work is an optional scope expansion. Codex and Claude adapters are deferred until a Multica pilot demonstrates useful behavior. A CLI installer provisions configuration and supports explicit updates; this version has no model API framework, custom scheduler, or automatic execution of a cross-squad pipeline.
 
+## Why three collaboration modes
+
+Solo avoids a coordination run for work an engineer can complete and check locally. Pair gives correctness-sensitive work a second judgment without making a third agent relay every message. Squad pays for a coordinator when outputs depend on one another or a decision crosses specialties. A reviewer alone can still take a direct review request. Progressive escalation preserves the issue, accepted decisions and evidence. An engineer who uncovers a migration risk can escalate immediately.
+
+Solo gives up independent scrutiny. Require Pair where a substantive risk, integration contract or explicit review obligation needs it. In Pair the owner must know the reviewer and how results return. When the runtime lacks that route, expose pending review. Squad makes ownership and integration explicit but adds context and callbacks. Keep one accountable writer and reuse accepted work. Actual run counts, billed tokens and missed defects require a comparable live pilot.
+
+## Applying HERO-Anti-OverDefense
+
+[HERO's scope rules](https://github.com/wanshuiyin/HERO-Anti-OverDefense/blob/f15d9e074e59fe764fec6489c9aa1d6574831a75/RULES.md) distinguish discovering a real failure from expanding the proposed work. The [handoff guidance](https://github.com/wanshuiyin/HERO-Anti-OverDefense/blob/f15d9e074e59fe764fec6489c9aa1d6574831a75/skills/session-handoff/SKILL.md) also favors continuing from current evidence. Both ideas fit the kit's existing issue record.
+
+| Pressure | Decision in this package |
+| --- | --- |
+| Hashing | Keep existing archive integrity and candidate change checks. Match findings by behavior and closure without hashing comments. |
+| Edge cases | A rare supported input counts. A decisive trace can show a real failure even when execution is unavailable. Preserve separate required execution gaps. |
+| Rubrics | One independent judgment can return zero findings. Before rerunning an optional check, identify the remaining uncertainty and the action it could change. |
+| Overbuilding | Keep one issue and one route. Use existing Multica ownership and replies. Avoid additional standing agents, audit stages and speculative hardening. |
+
+A shared server can have several teams. Keep project-specific access, safety, integrity, migration and review obligations. Preserve the record of failed attempts when it helps the next owner. A universal cooperative-operator assumption or erasing decision history would lose important evidence here.
+
 ## Concepts adapted from the references
 
 | Concept | Application here |
@@ -36,12 +55,12 @@ We adopt that separation, with five workflows: open research, engineering design
 
 | Configuration layer | Owns | Does not prescribe |
 | --- | --- | --- |
-| Agent instructions | Specialty, judgment, evidence standards, direct versus assigned return behavior. | An ID dictionary, a particular squad's sequence, or a fixed retry count. |
+| Agent instructions | Specialty, judgment, evidence standards, direct versus assigned return behavior. | An ID dictionary or a particular squad's retry policy. |
 | Installed skill | A reusable procedure and supporting methods/records. | Squad membership, routing, or an automatic research-to-product pipeline. |
 | Squad instructions | Use-case loop, roles to engage, gates, terminology, repair budget, dispatch and return policy. | Every domain method or project-specific acceptance value. |
 | Project/issue | Actual objective, sources, candidate, acceptance, scope, permissions, and accessible return destination. | New standing policy for unrelated tasks. |
 
-The generator composes `squads/common.md` with one profile into each deployable squad prompt. This avoids maintaining separate copies of coordination rules. Generated specialist prompts contain none of that squad policy. Since Multica documents that squad instructions reach the Lead, the Lead must include applicable terms, criteria, stop conditions, and return route in every dispatched assignment. A bare ID or repository link that a worker cannot access is insufficient.
+The generator combines the common agent contract with each specialty. Only Lead and the two software roles receive the [software handoff](../skills/deliver-slice/references/software-handoff.md). The remaining coordination rules live in the selected squad. Engineering presets share `squads/common.md` and Open Research uses `squads/research-common.md`. Lead passes the decision, criteria, changes and return route even when worker context varies by runtime.
 
 Use one mixed squad when continuity matters; use distinct presets when a repeated use case needs a different loop. Share compatible agent identities and method packages across squads. Separate contexts and access explicitly where needed: sharing an agent also shares its configured runtime and bindings, and squad membership is not a security boundary. See [installation](multica-installation.md) for explicit reuse and existing-install migration.
 

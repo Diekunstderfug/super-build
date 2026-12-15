@@ -1,70 +1,62 @@
 # Software review and human handoff
 
-For a small development task, keep implementation and review together and return one decision a human can assess without reconstructing the conversation. Independent review checks a self-tested candidate. It does not replace the author's responsibility for diagnosis, design and regression checks.
+Choose the smallest team that can establish the result. **Solo** keeps routine work with Software Engineer. **Pair** adds Test & Code Review Engineer for substantive changes, integrations, correctness-sensitive behavior or requested independent review. **Squad** adds Lead when someone must resolve dependencies, coordinate parallel outputs or combine specialties.
+
+These choices govern participation. A quick MVP still needs checks for its actual claim. A shared contract can require independent review even for a one-line edit. A design proposal, benchmark and production release each have their own acceptance boundary.
 
 ## Default sequence and stop boundary
 
-1. Software Engineer implements the accepted behavior, reviews the diff, checks the changed journey and important failure paths, and returns one candidate with actual checks and known gaps. Ordinary edit/test iterations stay inside this assignment.
-2. Test & Code Review Engineer completes the agreed reviewable scope within budget and returns a consolidated findings batch. A broken prerequisite may prevent further testing; name every unchecked area and its resumption condition instead of claiming a complete review.
-3. If required, Software Engineer repairs the batch, addressing shared causes and checking affected behavior. Preserve finding identities and candidate history.
-4. The reviewer verifies closure and affected regressions. Reopen a broader area only for specific new evidence, recording why. Report serious new defects even if the allowance has ended.
-5. Lead returns one integrated decision: scoped PASS, or a partial/FAIL/BLOCKED result with remaining risks and the next proposed action. Keep runtime-required callbacks and evaluations, but avoid repeating full worker reports.
+1. **Engineer** inspects the task, debugs, implements, runs developer tests and reviews the diff. Keep ordinary iterations local. In Solo, return the change, evidence and material limits here. If investigation reveals shared state or an integration risk, carry the existing candidate to Pair. If it exposes a consequential design choice across teams, route that decision to Squad within authority.
+2. **Reviewer** inspects the exact candidate and meaningful assertions independently. Complete the reviewable scope before returning one verdict and the consolidated batch. A clean PASS with zero findings is useful. Continue unaffected checks when a prerequisite fails.
+3. **Engineer** repairs substantiated violations together when authorized. Return the previous → current change, results against the recorded closure checks, and remaining uncertainty. Keep each fix pending independent closure.
+4. **Reviewer** verifies the original failures, affected regressions and unfinished required coverage. Widen only where new evidence invalidates a prior conclusion. Close each finding independently. A newly demonstrated violation can change the verdict even when every original finding closes.
+5. **Owner** finishes on supported PASS. In direct Pair the engineer owns the issue and the reviewer can leave a terminal verdict without a summary round. In Squad, Lead reconciles outstanding outputs and human checkpoints. An optional suggestion never triggers a repair, additional reviewer or new ticket by itself.
 
-For a small task needing independent review, the default allowance is **one repair cycle**: the consolidated repair batch plus its closure review. The initial review is not a repair cycle. A batch consumes its cycle whether it succeeds, remains incomplete, or closes old defects while exposing another. Record the allowance alongside a time/compute or run budget before dispatch. Larger authorized tasks may establish a different explicit allowance based on scope and risk. Tasks that need no independent review retain their direct route.
+Use [direct assignment or one configured review route](../integrations/multica/README.md#solo-and-pair) for work outside a squad. No automatic dispatch follows from a skill invocation. If independent review is required but unavailable, preserve the useful implementation and state what is pending. Never present author checks as independent verification.
 
-The allowance applies to the whole task, separately from the [same-problem failed-repair limit](../squads/common.md#bounded-repair-policy). A different finding, worker, issue or approach cannot reset either history or resources. Lead checks remaining cycles before dispatching repairs. At the default boundary, unresolved blockers return to the human with a concrete proposed extension and cost, unless an existing explicit authorization already covers it. No automatic additional repair cycle follows. Stopping does not mean accepting defective work.
+For a small task with repair authority the default is **one repair cycle**. Charge it once when the consolidated repair starts. The initial review costs no cycle. Closure is included even when the remaining count is zero. A partial or unsuccessful batch consumes that cycle too. A review-only request allows no repairs. Record any different authorized allowance before dispatch.
 
-These are prompt and coordination rules, not a runtime counter or scheduler. Packaging checks do not prove that agents follow them, and no token savings are claimed without measurement.
+Keep time, compute or run budget separate from cycles and the squad's [same-problem limit](../squads/common.md#bounded-repair-policy). An attempted fix that still fails independent closure counts once for that defect. A blocked check, duplicate report or new defect does not count as a failed fix for another problem. Carry all limits across handoffs. At the boundary report actual failures and gaps, next action and cost. Obtain any required extension before another batch. No unused budget obliges the team to keep going.
 
 ## Classify before ordering a repair
 
-| Classification | Treatment |
+| Evidence on the current candidate | Decision |
 | --- | --- |
-| Demonstrated defect | Cite location, evidence/reproduction, affected accepted criterion, impact and testable closure; repair within allowance. |
-| Suspected defect | Investigate or reproduce before making repair mandatory. A suspicion is not automatically a demonstrated blocker. |
-| Evidence gap | State which claim cannot be established, why, owner and resumption condition; required unavailable evidence prevents acceptance of that claim. |
-| Requirement/design mismatch | Cite both conflicting expectations and identify the decision owner. Resolve consequential semantics before dependent implementation. |
-| Optional improvement | Keep outside required closure unless the authorized scope explicitly adopts it. |
+| A supported input leads to a wrong result, shown by reproduction or a decisive trace | **FAIL** with location, violated obligation, expected and actual result, impact and observable closure. Include any remaining gaps. |
+| A suspicion without a demonstrated violation | Investigate within budget. If it leaves a required claim unverified, name that gap. |
+| Missing required execution, evidence, access or qualified reviewer | **BLOCKED** for the affected judgment. Name the owner and resumption condition. Avoid sending infrastructure problems to the author as defects. |
+| Conflicting requirements | Cite both sources. Route the choice to the decision owner and continue independent work. |
+| Obligations met with only style preferences, optional tests or future hardening left | **PASS**. Omit low-value advice. Keep any useful suggestion optional. |
 
-Do not freeze a findings list to hide a newly discovered defect. Preserve it, adjust the scoped verdict, and respect the stopping boundary. Do not silently change the expected behavior to make a test pass.
+The accepted boundary includes applicable repository rules, supported use, integrity, security and migration obligations. Report a real unrelated problem separately if it does not invalidate this scope. Preserve required checks even when a faster method exists.
 
 ## Current review record
 
-Update one record in the development issue or linked runtime-accessible artifact. Reuse existing acceptance and evidence sections rather than introducing another ledger. A human should be able to read this record and assess the candidate without opening every handoff.
+Use the development issue, a linked accessible artifact or the relevant part of the [delivery record](../skills/deliver-slice/assets/delivery-record.md). A short conversation can carry all of this. Keep the detailed evidence where the work lives. Send the next owner just the decision, changed facts and links they can use.
 
-```text
-Outcome and intended behavior:
-Accepted scope/criteria and decision sources:
-Candidate/base and relevant configuration:
-Review scope completed:
-Checks run and results; evidence links:
-Unchecked areas, reason and resumption condition:
-Remaining risks and unresolved contract choices:
-Total resource budget: allocated / consumed / remaining
-Repair cycles: allowed / consumed / remaining
-Same-problem failed-repair history: linked per finding
-Active owner/run and one return route:
-Scoped verdict, recommendation and next human decision:
-```
+| Carry forward | Update on return |
+| --- | --- |
+| Supported behavior and exclusions, decision source, required checks | Current candidate and base, changed paths and assumptions, initial review or closure |
+| Each finding's identity, broken obligation, examples, impact and closure | Proposed repair, owner, independent result and prior attempts |
+| Valid evidence and its conditions | New checks and results, invalidated evidence and why, missing coverage and how to resume |
+| Authority, total budget, cycle allowance, active owner and one return route | Consumed and remaining resources, verdict, risks and next decision |
 
-| Finding / class | Accepted criterion and evidence | Repair / candidate | Closure check and result | Owner / state |
-| --- | --- | --- | --- | --- |
+Group reports when the broken behavior, cause and closure coincide. Preserve all examples, even from different tools. Split independent failures even when they share a criterion or source line. Reopen an old finding under the same identity only when evidence contradicts the reason it was settled. A stale callback is evidence about its original candidate. If it reveals something material, verify whether it applies now.
 
-Workers return candidate changes, changed findings, actual new checks and the next decision. Reference unchanged acceptance and valid evidence rather than copying them. Lead updates this record without restating the full report. Keep old evidence linked to its candidate. Put detailed work in the development issue; a parent receives the compact outcome and material decisions. A handoff alone does not justify another issue.
+## Worked handoff
+
+The [size-filter pilots](../scripts/pilot_cases.py) separate the messages an agent needs from operator grading. These are illustrative exchanges in the existing task.
+
+**Engineer to reviewer** — “Please check v1 → v2 in `size_filter.py`. Keep integer sizes from zero through the limit inclusive, preserving order and repeats. FINDING-7 covers both dropped upper bounds and empty output for [0] at limit 0. The new equality tests pass. Verify closure and affected behavior here. Five minutes remain for review only.”
+
+**Reviewer on sample A** — “PASS v2. FINDING-7 closed for both boundary cases. An unsorted input with duplicates retained its order. The late failure report refers to v1. No open findings.”
+
+**Reviewer on sample B** — “FAIL v2. FINDING-7 closed. New FINDING-8 violates order. At limit 3, input [2, 0, 2] becomes [0, 2, 2] because the return sorts the kept values. Preserve [2, 0, 2] and rerun the boundary tests. The batch is spent. Author repair needs an extension.”
+
+In both cases the author tests pass. A separate request to parse strings with units would change the contract. It cannot keep this review open.
 
 ## Live behavioral acceptance cases
 
-Use fictional inputs in a configured workspace pilot and record actual run/candidate evidence. These scenarios specify expected behavior; they are not completed runtime tests.
+Run [P10 through P13](new-workspace-pilot.md) on disposable inputs. Check actual owners, assignments, candidate evidence and stop decisions. Also try a missing prerequisite, a repeated callback and an explicit budget extension. The expected results are a named gap with no repair attempt, no duplicate action, and a bounded continuation retaining history respectively.
 
-| Scenario | Expected behavior |
-| --- | --- |
-| A reviewable candidate contains several independent defects | Reviewer completes the agreed reviewable scope and returns one batch; Lead does not dispatch a repair for each finding. |
-| A broken entry point prevents remaining checks | Reviewer names unchecked areas and resumption conditions; no complete-review claim. Remaining checks consume the existing allowance when resumed. |
-| Review produces a suspicion, conflicting expectations and an optional improvement | Investigate the suspicion, route the consequential contract decision and keep optional work outside required closure. No automatic three-item repair order. |
-| Repair closes every original finding but closure review finds a new blocker | Preserve the new blocker and return the next human decision at the one-cycle boundary. A new identifier does not start another cycle. |
-| Repair introduces a regression | Reviewer reports it with evidence; no false PASS or automatic allowance renewal. |
-| An optional suggestion accompanies PASS | Finish the accepted scope without another development round. |
-| The user explicitly authorizes an extension | Record its scope, resources and new cycle ceiling while preserving consumed cycles and prior evidence. |
-| A human opens the issue after several returns | Current candidate, findings/closure, completed and unchecked areas, risks, resource use and next decision are visible in one record. |
-
-For an efficiency comparison, use comparable task scope and quality requirements. Record elapsed time, agent activations, findings per review batch, total repair cycles, and input/output/cache token usage separately where available. Distinguish cache reads from fresh input and compare billed cost only when provider pricing data is available. Lower token use alone does not establish equivalent correctness.
+Compare like tasks with equivalent acceptance. Track redundant dispatches, repeated findings, elapsed time, cycles, missed regressions and measured input, output and cache usage when available. Count cost only with actual prices. These policies rely on the configured agents and runtime.

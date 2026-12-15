@@ -1,8 +1,24 @@
 # Task brief
 
-For a direct narrow question, the request can remain one sentence. For an ambiguous general task, offer roadmap planning versus a quick MVP test once. Use the [quick MVP brief](quick-mvp.md) for a bounded demonstration, or the [engineering brief](engineering-brief.md) for a roadmap. A large roadmap must link real [child work packages](work-package.md) before implementation when ticket creation is authorized and available.
+Choose the smallest useful team. Fill only the section you need. Keep the original task as the source of truth.
 
-Use the mandatory [ID vocabulary](../docs/terminology.md) for applicable coordinated records. Keep the outcome, ACs, and any OPs/FINDINGs together here; do not invent irrelevant categories. Cite artifact link + ID rather than reproducing the specification in every comment.
+## Solo
+
+“Change ___ in ___ for ___. Preserve ___. Run ___ and report the result and any gaps.” The engineer owns diagnosis, implementation, developer tests and self-review. A routine task can end here.
+
+## Pair
+
+Keep the same issue. Supply the reviewer and route when independent review is needed. Use this brief for the initial handoff or update it for closure.
+
+> Review ___ (base → candidate) against ___ (supported behavior and exclusions). Author evidence ___ covers ___. Check ___ independently. Previous findings and decisions ___ remain applicable except for ___. Remaining resource and repair allowance ___. Return a verdict to ___ and stop at ___.
+
+On return include the candidate, verdict, changed findings and evidence, unchecked scope and next decision. Use the [worked example](../docs/software-review-handoff.md#worked-handoff). Zero findings needs no table.
+
+## Squad
+
+Use Lead for coordination across owners or dependencies. For an ambiguous engineering direction offer roadmap planning versus a quick MVP test once. Use the [quick MVP brief](quick-mvp.md) for a bounded demonstration or the [engineering brief](engineering-brief.md) for a roadmap. Link approved [child work packages](work-package.md) for a large roadmap.
+
+Use the [ID vocabulary](../docs/terminology.md) for applicable coordinated engineering records. Cite the artifact and ID when accessible. Keep inquiry in its natural form.
 
 - **Outcome / provisional question:** what prompted this work and what is currently uncertain.
 - **Selected mode and checkpoint:** roadmap plan, roadmap execution, quick MVP test, inquiry/explanation or quick correction. Record the choice and whether execution beyond planning is authorized; preserve any existing user decision.
@@ -29,14 +45,4 @@ Before final delivery, compare every original requested output against actual ev
 
 For an inquiry checkpoint, record: question as currently understood → new evidence and contradictions → credible interpretations/options → useful branches → next inquiry or synthesis. Link the fuller analysis; do not flatten uncertainty into a PASS/FAIL label.
 
-For a review loop, keep one durable state entry:
-
-For a small software task requiring review, default to one scoped review, one consolidated repair batch if needed, and one closure review of repairs and affected regressions. Record a different authorized allowance before dispatch when justified. The batch plus closure review consumes one total repair cycle even when every original finding closes and a new one appears. At the allowance boundary, return unresolved findings and a concrete human decision; do not renew the allowance on a new finding or activation. Preserve the separate same-problem history below.
-
-Maintain one current [software review record](../docs/software-review-handoff.md#current-review-record) here or in the linked development issue. Show candidate/intended behavior, each finding's evidence and affected criterion, repair/closure, completed/unchecked areas, risks, resources/cycles consumed, and recommended next decision. Update this record instead of requiring a human to reconstruct handoffs across issues. Use short deltas for returns and link detailed evidence.
-
-`problem/FINDING ID | affected AC/BR/OP | candidate/evidence | active owner/run | failed repair rounds | approach | budget remaining | next action/resumption condition`
-
-Initial review discovers findings. A repair round is an attempted fix followed by verification of the same problem. Environment failures are blockers, not invented evidence of a failed algorithm. Preserve prior attempts when changing approaches.
-
-Discovery, valid negative experiments, and ordinary initial edit/test cycles are not failed repair rounds.
+Maintain one [current review record](../docs/software-review-handoff.md#current-review-record) when needed. Carry accepted evidence and remaining limits when the team changes. For a small reviewed task with repair authority the default is one consolidated batch including independent closure. Review-only work authorizes no repairs.

@@ -10,7 +10,8 @@ Use one child per independently verifiable outcome. The parent keeps the roadmap
 - Exact input/interface versions and dependency issue IDs:
 - Depends on / can run alongside / stage:
 - Acceptance criteria and observable checks:
-- Technical reviewer and human decision owner:
+- Required independent judgments, reviewer for each and human decision owner:
+- For reviewed software, remaining repair allowance including closure:
 - Concrete work budget covering implementation, review and repairs:
 - Consumption, remaining budget and next checkpoint:
 - Human execution approval: source, timestamp, covered revision/milestone, budget and stop point; backlog until this and dependency/technical gates pass:

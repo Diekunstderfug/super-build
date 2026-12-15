@@ -2,7 +2,7 @@
 
 Identify whether the work needs discovery, empirical validation, delivery, or some combination before choosing the agent chain. For open inquiry, start with a provisional question and a useful learning checkpoint. For delivery, define the observable acceptance boundary. Keep the current question or task, artifacts, and evidence in one authoritative record. Use [the task template](../templates/task.md) to preserve consequential context.
 
-This page explains the supplied squad policies. Select the [squad roster](../README.md#squad-rosters) that fits the recurring work, or call a specialist directly. Direct calls use their task's scope and stopping conditions; they do not silently start this coordination loop.
+Start with [Solo, Pair or Squad](workflow-and-roles-v2.md#choose-participants-before-a-squad). Use [direct assignments](../integrations/multica/README.md#solo-and-pair) for Solo and Pair. The squad policies below govern coordinated work. A routine low-risk feature or local refactor can use its existing task and checks without roadmap gates. A new dependency can change who needs to participate while leaving the accepted scope intact.
 
 Use the [stable terminology](terminology.md) where engineering work benefits from durable references; open research can use a natural task-specific structure. The squad passes only relevant conventions and IDs. See the [leader loop](leader-loop.md) for event-by-event routing and a worked repair counter.
 
@@ -47,7 +47,7 @@ Bound each author/review/repair package by a concrete task-appropriate time/comp
 
 Use this only for a small correction restoring already specified behavior, with no new product scope, architecture, public contract, data semantics, migration, or consequential operational change. Record why it qualifies, the existing criterion, reproduced defect, affected code, focused checks and applicable independent review. A one-file change can still require the full route. Missing requirements are not a reason to call work a quick fix. If inspection exposes broader design uncertainty, switch to the full route before dependent implementation.
 
-For a known defect with an existing criterion and reproduction, Lead can authorize one conditional inspection-and-repair assignment. Record the proposed route and exclusions; the worker documents evidence that every eligibility condition holds before editing, or stops and returns the unresolved decision. Lead confirms the route from that evidence on return. This permission applies only to the corrective route; substantive implementation still needs the required Lead gate decisions first.
+In Squad, Lead may combine eligibility inspection and a bounded correction in one assignment. The engineer confirms the exclusions and existing criterion before editing. Stop affected work when a consequential choice emerges. For Solo and Pair the direct owner checks scope and applies any project gates.
 
 ### Exploration and partial completion
 
@@ -64,7 +64,7 @@ Open research has learning checkpoints rather than mandatory product phases. For
 | Engineering design | The current slice's behavior, critical contracts, options/rationale, and validation route are coherent; blocking assumptions and required design review have been addressed. | Systems Engineer; Product Manager and Verifier when their contribution is needed. |
 | Experiment | A bounded method yields a supported, unsupported, or inconclusive conclusion with trustworthy evidence. | Analyst; Software Engineer if implementation is substantial |
 | Prototype | The chosen design or feasibility question has a useful answer; checks establish that the answer is credible. | Software Engineer |
-| MVP / maintenance | A narrow, useful behavior meets its acceptance criteria and applicable independent verification. | Software Engineer; Lead routes Test & Code Review Engineer review. |
+| MVP / maintenance | A narrow, useful behavior meets its acceptance criteria and applicable independent verification. | Software Engineer with an independent reviewer when required. Lead coordinates only in Squad. |
 | Release preparation | The specific candidate has the evidence required for the actual deployment target and an accountable release decision. | Software Engineer and qualified reviewer; Lead coordinates in squad mode. |
 
 These modes can share the mixed squad, or have separate presets with distinct loops. A specialist can change methods for ordinary supporting work. Within a squad, the Lead coordinates ownership and return routes. On a direct request, the specialist returns its result and identifies any further expertise or independent review needed; it does not assume authority to dispatch a team. A mode change that materially changes scope, cost, authority, or the promised result requires a decision under the existing task authority.
@@ -95,13 +95,15 @@ Pivot when the hypothesis fails, the operating requirement changes, or a better-
 
 ## Independent verification
 
-Require a separate qualified check for substantive code changes, consequential scientific claims, and release readiness. Substantive changes affect behavior, interfaces, data integrity, concurrency, failure handling, or operation. A scientific claim is consequential when it is used to select a method, justify performance or correctness, or guide deployment. For uncertain cases, judge impact rather than diff size.
+Require independent qualified review for substantive code changes, integrations, correctness-sensitive behavior, consequential scientific claims, release readiness and explicit review requests. Look at how a mistake could affect consumers, state, data integrity, concurrency, recovery or operation. A scientific claim is consequential when used to select a method, justify performance or correctness, or guide deployment. Judge impact in context.
 
 Minor edits, focused explanations, and exploratory notes receive appropriate author checks. They do not automatically need another agent. A broad or high-stakes domain judgment may need a human specialist; naming an agent Verifier does not establish competence.
 
 The author supplies the candidate and checks. The assigned Test & Code Review Engineer or Verifier returns PASS, FAIL, or BLOCKED for a specified transition, with consolidated findings and closure conditions. State whether prior checks covered the method, implementation, scientific conclusion, or release readiness; a method PASS alone does not approve an adoption claim. A review never approves changes the same reviewer authored. Verify affected changes on repair, retain valid evidence for unchanged inputs, and stop once accepted criteria are met. Keep suggestions accompanying PASS as optional follow-up rather than dispatching another development/review round. If Lead challenges PASS, it must name an unmet accepted criterion and evidence before reopening the affected scope.
 
 ## Two-round repair rule
+
+Check the [whole-task allowance](software-review-handoff.md#default-sequence-and-stop-boundary) first. A small reviewed task defaults to one consolidated repair batch including closure. Further attempts require authority and remaining resources. The separate rule below never supplies another cycle.
 
 This is the supplied squads' coordination policy. It is stored in `squads/common.md` and transmitted with repair assignments; reusable agent prompts and skills do not hardcode it.
 

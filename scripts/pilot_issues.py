@@ -8,8 +8,9 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+from typing import NamedTuple
 
-from catalog import SQUADS
+from catalog import Catalog, SQUADS
 from pilot_cases import CASES, FIXTURES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -68,8 +69,65 @@ def marker(batch, case):
     return f'multica-pilot:{batch}:{case["id"]}'
 
 
-def description(batch, case, workdir):
-    return (f'{case["request"]}\n\nWorking directory in the agent runtime: '
+def batch_name(catalog, batch):
+    if not re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,47}', batch):
+        raise PilotError('Batch must be a short letter-led identifier using letters, digits, _ or -')
+    # Neither component can contain a dot. Preserve existing unprefixed markers.
+    return f'{catalog.prefix}.{batch}' if catalog.prefix else batch
+
+
+class Target(NamedTuple):
+    kind: str
+    owner: str
+    reviewer: str | None = None
+
+
+def resolve_targets(client, cases, squad_names, catalog):
+    """Resolve only the rosters used by this batch, before creating any issues."""
+    catalog = catalog or Catalog()
+    rosters = {}
+
+    def resolve(kind, name):
+        if kind not in rosters:
+            rosters[kind] = collection(client.call(kind, 'list'), kind + 's')
+        matches = [item for item in rosters[kind] if item.get('name') == name]
+        if len(matches) != 1 or not matches[0].get('id'):
+            raise PilotError(f'Expected exactly one {kind} named {name} with an ID')
+        return matches[0]
+
+    targets = {}
+    checked_squads = set()
+    for case in cases:
+        if 'squad' in case:
+            key = case['squad']
+            name = catalog.squad_name(key, (squad_names or {}).get(key))
+            squad = resolve('squad', name)
+            target = Target('squad', str(squad['id']))
+            if catalog.prefix and name not in checked_squads:
+                leader = resolve('agent', catalog.agents['lead'][0])
+                if 'leader_id' not in squad:
+                    squad = obj(client.call('squad', 'get', target.owner))
+                if (str(squad['id']) != target.owner or squad.get('name') != name
+                        or str(squad.get('leader_id')) != str(leader['id'])):
+                    raise PilotError(f'Cannot confirm the prefixed leader of {name}')
+                checked_squads.add(name)
+        else:
+            owner = str(resolve('agent', catalog.agents[case['agent']][0])['id'])
+            reviewer = str(resolve('agent', catalog.agents[case['reviewer']][0])['id']) if 'reviewer' in case else None
+            if reviewer == owner:
+                raise PilotError('Independent review needs a different agent')
+            target = Target('agent', owner, reviewer)
+        targets[case['id']] = target
+    return targets
+
+
+def description(batch, case, workdir, target):
+    # A plain ID supplies the route without sending a mention at seed time.
+    route = ''
+    if target.reviewer:
+        route = (f'\n\nReviewer agent ID: `{target.reviewer}`. When ready, request closure '
+                 'once by mention on this issue. Keep ownership and use the same thread for the verdict.')
+    return (f'{case["request"]}{route}\n\nWorking directory in the agent runtime: '
             f'`{workdir / batch / case["id"]}`. Use only this case directory for new files. '
             'If it is unavailable, report the access gap before implementation.\n\n'
             f'Pilot identity: `{marker(batch, case)}`\n')
@@ -118,32 +176,28 @@ def find_existing(client, batch, project):
     return found
 
 
-def seed(client, batch, project, workdir, cases, apply=False, squad_names=None):
+def seed(client, batch, project, workdir, cases, apply=False, squad_names=None, catalog=None):
     project_obj = obj(client.call('project', 'get', project))
     if project_obj['id'] != project or project_obj.get('workspace_id', client.workspace) != client.workspace:
         raise PilotError('Project does not belong to the selected workspace')
-    squads = collection(client.call('squad', 'list'), 'squads')
-    targets = {}
-    for case in cases:
-        name = (squad_names or {}).get(case['squad'], SQUADS[case['squad']]['name'])
-        matches = [s for s in squads if s.get('name') == name]
-        if len(matches) != 1:
-            raise PilotError(f'Expected exactly one squad named {name}; install/configure it before seeding')
-        targets[case['id']] = str(matches[0]['id'])
+    targets = resolve_targets(client, cases, squad_names, catalog)
     existing = find_existing(client, batch, project)
     # Validate all selected existing objects before any mutation.
     for case in cases:
+        target = targets[case['id']]
         item = existing.get(case['id'])
-        if item and item.get('assignee_id') not in (None, '', targets[case['id']]):
+        if item and item.get('assignee_id') not in (None, '', target.owner):
             raise PilotError(f'{case["id"]} has a different owner; refusing to reassign it')
-        if item and item.get('assignee_id') and item.get('assignee_type') != 'squad':
-            raise PilotError(f'{case["id"]} is not assigned to a squad; inspect before retrying')
-        if item and not descriptions_match(item.get('description'), description(batch, case, workdir)):
+        if item and item.get('assignee_id') and item.get('assignee_type') != target.kind:
+            raise PilotError(f'{case["id"]} has the wrong owner type; expected {target.kind}')
+        if item and not descriptions_match(item.get('description'), description(batch, case, workdir, target)):
             raise PilotError(f'{case["id"]} description or runtime directory changed; inspect it or use a new batch')
         if item and not item.get('assignee_id') and item.get('status') != 'backlog':
             raise PilotError('Unassigned existing case is no longer backlog; refusing to change ownership')
     report = []
     for case in cases:
+        target = targets[case['id']]
+        expected_body = description(batch, case, workdir, target)
         item = existing.get(case['id'])
         action = 'reuse' if item else 'create backlog'
         if apply:
@@ -151,32 +205,33 @@ def seed(client, batch, project, workdir, cases, apply=False, squad_names=None):
                 body_dir = ROOT / '.multica/pilot-descriptions' / batch
                 body_dir.mkdir(parents=True, exist_ok=True)
                 body = body_dir / (case['id'] + '.md')
-                body.write_text(description(batch, case, workdir), encoding='utf-8')
+                body.write_text(expected_body, encoding='utf-8')
                 item = obj(client.call('issue', 'create', '--title', f'[PILOT {batch} {case["id"]}] {case["title"]}',
                                        '--description-file', str(body.relative_to(ROOT)), '--project', project,
                                        '--status', 'backlog'))
                 item = obj(client.call('issue', 'get', str(item['id'])))
                 if (item.get('status') != 'backlog' or item.get('project_id') != project
-                        or not descriptions_match(item.get('description'), description(batch, case, workdir))):
+                        or not descriptions_match(item.get('description'), expected_body)):
                     raise PilotError('Created issue read-back differs; inspect before retrying')
             if not item.get('assignee_id'):
                 if item.get('status') != 'backlog':
                     raise PilotError('Unassigned existing case is no longer backlog; refusing to change ownership')
-                client.call('issue', 'assign', str(item['id']), '--to-id', targets[case['id']], '--no-start')
+                client.call('issue', 'assign', str(item['id']), '--to-id', target.owner, '--no-start')
                 item = obj(client.call('issue', 'get', str(item['id'])))
-                if (item.get('assignee_id') != targets[case['id']] or item.get('assignee_type') != 'squad'
+                if (item.get('assignee_id') != target.owner or item.get('assignee_type') != target.kind
                         or item.get('status') != 'backlog'):
                     raise PilotError('Ownership/status read-back differs; inspect before retrying')
         report.append({'case': case['id'], 'action': action, 'issue_id': item['id'] if item else None,
                        'identifier': item.get('identifier') if item else None,
                        'status': item.get('status') if item else None,
                        'assignee_type': item.get('assignee_type') if item else None,
-                       'squad_id': targets[case['id']], 'expected': case['expected']})
-        print(f'{case["id"]}: {action}; issue={item["id"] if item else "not created"}', flush=True)
+                       'target_type': target.kind, f'{target.kind}_id': target.owner,
+                       'reviewer_id': target.reviewer, 'expected': case['expected']})
+        print(f'{case["id"]}: {action}; {target.kind}={target.owner}; issue={item["id"] if item else "not created"}', flush=True)
     return report
 
 
-def launch(client, batch, project, case_id, apply, workdir, squad_names=None):
+def launch(client, batch, project, case_id, apply, workdir, squad_names=None, catalog=None):
     found = find_existing(client, batch, project)
     if case_id not in found:
         raise PilotError('Case has not been seeded')
@@ -184,14 +239,11 @@ def launch(client, batch, project, case_id, apply, workdir, squad_names=None):
     if issue.get('status') != 'backlog' or not issue.get('assignee_id'):
         raise PilotError('Launch requires an assigned backlog issue; it will not rerun an active/completed case')
     case = next(c for c in CASES if c['id'] == case_id)
-    name = (squad_names or {}).get(case['squad'], SQUADS[case['squad']]['name'])
-    squads = collection(client.call('squad', 'list'), 'squads')
-    matches = [s for s in squads if s.get('name') == name]
-    if (len(matches) != 1 or str(matches[0]['id']) != issue['assignee_id']
-            or issue.get('assignee_type') != 'squad'):
-        raise PilotError('Case ownership no longer matches the configured squad; inspect before launching')
-    if not descriptions_match(issue.get('description'), description(batch, case, workdir)):
-        raise PilotError('Case description or runtime directory changed; inspect before launching')
+    target = resolve_targets(client, [case], squad_names, catalog)[case_id]
+    if target.owner != issue['assignee_id'] or issue.get('assignee_type') != target.kind:
+        raise PilotError('Case ownership no longer matches the configured target; inspect before launching')
+    if not descriptions_match(issue.get('description'), description(batch, case, workdir, target)):
+        raise PilotError('Case description, reviewer or runtime directory changed; inspect before launching')
     runs = collection(client.call('issue', 'runs', str(issue['id'])), 'runs')
     if runs:
         raise PilotError('Case already has run history; use a new batch for a clean retest')
@@ -208,6 +260,7 @@ def main():
     parser.add_argument('--workspace-id')
     parser.add_argument('--project-id')
     parser.add_argument('--profile')
+    parser.add_argument('--prefix', default='', help='Use this installation prefix for targets and batch')
     parser.add_argument('--batch', default='pilot-v2')
     parser.add_argument('--workdir', type=Path)
     parser.add_argument('--cases', default=','.join(c['id'] for c in CASES))
@@ -215,12 +268,12 @@ def main():
     parser.add_argument('--init-fixtures', action='store_true')
     parser.add_argument('--launch', choices=[c['id'] for c in CASES])
     parser.add_argument('--apply', action='store_true')
-    parser.add_argument('--squad-map', type=Path, help='JSON map of profile keys to exact custom squad names')
+    parser.add_argument('--squad-map', type=Path, help='JSON map of profile keys to custom squad base names, without the prefix')
     args = parser.parse_args()
     if args.list:
         print(json.dumps(CASES, indent=2)); return
-    if not re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,47}', args.batch):
-        raise PilotError('Batch must be a short letter-led identifier using letters, digits, _ or -')
+    catalog = Catalog(args.prefix)
+    args.batch = batch_name(catalog, args.batch)
     if args.init_fixtures:
         if not args.workdir or not args.workdir.is_absolute() or args.launch or args.apply:
             raise PilotError('--init-fixtures requires an absolute --workdir and cannot launch/apply tickets')
@@ -247,10 +300,10 @@ def main():
         except BlockingIOError as error:
             raise PilotError('Another local invocation is handling this batch') from error
         if args.launch:
-            report = launch(client, args.batch, args.project_id, args.launch, args.apply, args.workdir, names)
+            report = launch(client, args.batch, args.project_id, args.launch, args.apply, args.workdir, names, catalog)
         else:
             report = seed(client, args.batch, args.project_id, args.workdir,
-                          [c for c in CASES if c['id'] in selected], args.apply, names)
+                          [c for c in CASES if c['id'] in selected], args.apply, names, catalog)
         (state_dir / f'{key}.json').write_text(json.dumps(report, indent=2) + '\n')
         print(json.dumps(report, indent=2))
         if not args.apply:

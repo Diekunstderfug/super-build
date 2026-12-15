@@ -12,7 +12,7 @@ If using staged sub-issues, Multica also provides parent wakeups; inspect the co
 
 ## Decide whether a loop is needed
 
-For a simple explanation, lookup, or minor edit, one specialist performs suitable self-checks and returns the answer. Discovery can need repeated investigation, design, and synthesis without requiring a technical PASS/FAIL gate at each return. A coordinated verification loop is needed for substantive changes, consequential scientific claims, and release readiness. A research loop may end in a supported, unsupported, or inconclusive conclusion; it does not keep running until an idea succeeds.
+Use [Solo or Pair](../integrations/multica/README.md#solo-and-pair) for software work without meaningful coordination needs. Independent review alone can use Pair. If a squad already owns a simple task, delegate once to the right specialist and integrate the answer. Discovery can need repeated investigation, design and synthesis without requiring a verdict at each return. A supported, unsupported or inconclusive conclusion can complete the research.
 
 Within one implementation assignment, the Software Engineer can run normal edit/test iterations. The two-round counter concerns unsuccessful **repair followed by verification of an already identified problem**. It does not count every command or test run during initial implementation. All work remains within the task budget.
 
@@ -44,9 +44,9 @@ For this task AC means acceptance criterion; FINDING means an observed review
 defect. AC-2 requires titles to render as plain text. FINDING-1 records that
 v1 renders title markup as active HTML [review evidence and reproduction].
 Preserve other accepted behavior. Return a changed candidate, focused checks,
-and remaining limitations in [actual return issue]. This is repair attempt 1;
-the squad stops the same approach after two unsuccessful verified repairs.
-Do not claim independent approval; return the candidate for the assigned review.
+and remaining limitations in [actual return issue]. This is the only authorized
+repair batch. Ten minutes remain including independent closure. Return the
+candidate for that review. No further repair is authorized.
 ```
 
 The specialist can act from that assignment without knowing the squad's entire vocabulary or pipeline. The Lead keeps the counter and routes the returned candidate to verification. An exploratory assignment instead carries a learning question, sources, resource boundary, and useful checkpoint; it need not include ACs, findings, or a repair counter.
@@ -67,7 +67,7 @@ Large work uses one child per independently verifiable outcome, with stable MVP/
 | Product Manager supplied a requested explanation | Return the source-grounded explanation to its audience. Do not turn the explanation into a second technical approval or dispatch chain. |
 | Author supplied a reviewable candidate | Send that candidate and relevant criteria to the independent Test & Code Review Engineer. The author does not approve its own work. |
 | Reviewer PASS | Record the exact review scope and candidate, then reconcile every required output and gate. Advance only the transition that evidence supports. A correction PASS cannot complete missing benchmarking, accept an unknown performance target, or authorize deployment. |
-| Reviewer FAIL | Keep consolidated blocking FINDINGs. Return only affected work to its owner with closure conditions; preserve unrelated valid evidence. |
+| Reviewer FAIL | Check repair authority and remaining resources first. Return only affected work with consolidated findings and closure checks. At the limit report the next decision. |
 | Reviewer BLOCKED | Record the missing input, access, environment, or qualified judgment, its owner, and resumption condition. Resume when that condition changes. Do not spend repair attempts on absent infrastructure or repeatedly poll. |
 | Two unsuccessful repair rounds on the same problem | Report evidence, blocker, and the smallest next decision. Stop the same approach. A materially different approach is possible within existing scope and remaining budget; repeating the same approach requires user steering. |
 | Valid negative or inconclusive experiment | Finish the question or propose the next scoped decision. This is not a verification failure merely because the hypothesis was unsuccessful. |
@@ -84,7 +84,7 @@ Count the batch plus closure review as one repair cycle, independently of unsucc
 
 ## One repair example
 
-The labels and evidence below are illustrative, not measured results.
+This example assumes a larger task with explicit authority for multiple batches. The ordinary one-cycle default would stop further repair after v2. The labels and evidence are illustrative.
 
 | Event | Stored state for `FINDING-1` | Next action |
 | --- | --- | --- |
@@ -115,4 +115,4 @@ For engineering records that need durable cross-handoff references, use the appl
 
 ![Leader routes evidence and bounded repairs](leader-loop.svg)
 
-The picture covers a candidate requiring independent review; it does not describe discovery or impose a linear research pipeline. It also omits ordinary one-owner tasks, which can finish without independent review. The repair branch returns to affected verification; every return goes through the leader's state and budget checks. Each arrow between owners is a handoff/return event, not a continuously running leader. [Editable diagram source](leader-loop.mmd).
+The [editable diagram](leader-loop.mmd) shows software routing. Solo finishes after self-checks. Pair and reviewed Squad work share the same evidence decisions. Repair requires authority, resources and remaining cycles. Closure checks are part of the current cycle. Discovery and design can end at their own checkpoints.

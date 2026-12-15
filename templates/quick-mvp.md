@@ -12,7 +12,8 @@ Use for one isolated working demonstration or experiment. This brief supplies pr
 - Correctness checks and measurement boundary:
 - Concrete time/compute or run budget, what it covers, and consumption record:
 - Stop on demonstration, budget boundary or named blocker:
-- Independent review scope when needed:
+- Solo owner, independent Pair reviewer if required, or Squad dependency to coordinate:
+- Independent review scope, remaining repair allowance and stop point when applicable:
 - Return thread and next decision: adopt, change approach, plan a roadmap or stop:
 
 ## Result

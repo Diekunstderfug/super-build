@@ -1,6 +1,6 @@
 # Delivery record
 
-Extend the authoritative local project artifact or caller-selected record. Keep existing source links and IDs; inspected valid requirements and designs can satisfy sections below. A tiny corrective change can use the existing issue plus its regression evidence. Substantial work needs explicit requirements, design, milestone and acceptance coverage; mark an inapplicable section with its reason.
+Extend the authoritative task or project artifact. Use only applicable sections. Solo can finish with the outcome, candidate, checks and material limits. For Pair use the existing task for the [handoff](../references/software-handoff.md). For Squad keep dependency and milestone decisions in the parent and code review with its owner.
 
 ## Outcome and context
 
@@ -34,7 +34,8 @@ Extend the authoritative local project artifact or caller-selected record. Keep 
 
 ## Candidate handoff
 
-- Revision/diff; relevant data/config identity:
+- Initial base → candidate or previous review → repair, relevant data and configuration:
+- Changed behavior and assumptions, evidence still valid and checks invalidated:
 - Run/check commands and observed results:
 - Not run or blocked, with reason:
 - Independent review requested for:
@@ -44,10 +45,10 @@ Extend the authoritative local project artifact or caller-selected record. Keep 
 
 ## Review and repair
 
-| Finding / classification | Affected criterion and evidence/consequence | Owner | Repair / candidate | Closure check and result | Attempt history / state |
+| Stable finding / related reports | Violated criterion, evidence and impact | Owner | Proposed fix / candidate | Independent closure check and result | History / state / reason to reopen |
 | --- | --- | --- | --- | --- | --- |
 
-- Current approach, scope, and remaining budget:
+- Scoped verdict and current candidate, remaining budget and one return route:
 - Total repair-cycle allowance, consumed cycles and remaining cycles (separate from failed repairs of the same finding):
 - Review scope completed; unchecked areas, reason and resumption condition:
 - Remaining risks and consequential contract decisions:

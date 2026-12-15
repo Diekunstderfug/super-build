@@ -23,7 +23,41 @@ Select `research-engineering`, `open-research`, `analytics-engineering`, `softwa
 | `software-delivery` | Software Delivery Squad |
 | `engineering-design` | Engineering Design Squad |
 
-The installer matches squads by exact name. When upgrading an existing installation with older names, rename each existing squad to its matching default before running setup. This keeps its UUID and existing issue assignments:
+## Shared server prefixes
+
+Choose one unique prefix per installation in a shared workspace. Use letters, digits and single hyphens. A final hyphen is optional. The longest generated skill name must fit 64 characters. Prefixes differing only by case share lowercase skill names, so reserve them as one team name. Use the same spelling for every operation.
+
+```toml
+[multica]
+prefix = "team-a"
+# Keep your workspace_id, runtime_id and selected squad_profiles here.
+```
+
+| Target | With `team-a` |
+| --- | --- |
+| Agent | `team-a-Software Engineer` |
+| Squad | `team-a-Software Delivery Squad` |
+| Skill and archive | `team-a-ub-review` and `team-a-ub-review.zip` |
+| Generated bundle | `build/multica/prefixes/team-a/` |
+
+Set `prefix` in the configuration used for plan, apply and doctor. A command-line `--prefix` overrides that value for one invocation. For workspace configuration alone, preview this example and repeat with `--apply` after checking names and IDs.
+
+```bash
+python3 -B scripts/install_multica.py --workspace-id WORKSPACE_UUID \
+  --runtime-id RUNTIME_UUID --prefix team-a --squad-profile all --update-existing
+```
+
+Use `python3 -B scripts/prepare.py --prefix team-a` for manual import. Use the same `--prefix` for pilot fixtures, seed and launch. The pilot scopes batch names and resolves the direct assignee, reviewer and squad in that installation. `--squad-name` and pilot `--squad-map` take **base names**. For example, `--squad-name Delivery` produces `team-a-Delivery`. Local profile keys, runtime overrides and native CLI skill directories remain unchanged. Workspace permissions still control access.
+
+**Upgrading an existing server.** Omit the prefix to retain original unprefixed names. If only your agents and squads already have a prefix, supply it during update. The installer creates missing prefixed skills, verifies their content and binds those IDs to your agents. Global skills and other teams' objects remain in place. There is no fallback by suffix. A different prefix selects different targets and does not rename or transfer live work. Review the preview for unintended new objects.
+
+For prefixed or custom squad updates the existing leader must match the selected Lead ID. A mismatched owner can indicate another installation with the same display name. Inspect the squad, profile and prefix before retrying. The pilot checks the prefixed leader too. For example, `--prefix team-a --batch v1` uses `team-a.v1` as the directory and ticket identity, distinct from the unprefixed batch `team-a-v1`.
+
+**CLI compatibility.** The lower-level installer keeps `--name-prefix` as the legacy alias of `--squad-name`. It only sets the squad's base name. Use `--prefix` to scope all three object types. Multica restricts [overwrites through skill import](https://multica.ai/docs/skills) to the skill creator. Run upgrades under the account that owns the prefixed skills.
+
+## Existing squad names
+
+For older custom names use the existing exact base name or deliberately rename the matching squad after verifying its ID and owner. Include the intended prefix in any manual rename. This example applies to an unprefixed installation.
 
 ```bash
 multica --workspace-id WORKSPACE_UUID squad list --output json
@@ -48,6 +82,6 @@ multica --workspace-id WORKSPACE_UUID agent skills list AGENT_UUID --output json
 multica --workspace-id WORKSPACE_UUID squad member list SQUAD_UUID --output json
 ```
 
-Generated agent files combine the common specialist contract and the role. Engineering squad files combine shared engineering coordination and the preset; Open Research combines its research-specific coordination policy with the preset. Skill archives retain complete linked resources. The generator manifest is a local inventory, not a Multica import schema. Tool executables remain in the host environment rather than inside Markdown-only skill archives.
+Generated agent files combine the shared working contract and the role. Lead and both software roles also receive the same short review handoff. Engineering squad files combine shared engineering coordination and the preset; Open Research combines its research-specific coordination policy with the preset. Skill archives retain complete linked resources. The generator manifest is a local inventory, not a Multica import schema. Tool executables remain in the host environment rather than inside Markdown-only skill archives.
 
-Only Lead is assumed to receive squad policy. Its assignments must carry relevant criteria, exact candidate/input references, human authority, budget and one return route. Read-back proves configuration consistency; it does not prove runtime delivery, tool access, independent review, human gates or budget adherence. Run the [nine-case pilot](new-workspace-pilot.md) and inspect actual behavior before relying on the refreshed setup.
+Verify the active collaboration mode and [handoff route](../integrations/multica/README.md#solo-and-pair). Read-back establishes configuration. Use the [behavioral pilots](new-workspace-pilot.md) to assess routing, tool access, independent review, human checkpoints and budgets.

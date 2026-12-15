@@ -2,6 +2,10 @@
 [multica]
 workspace_id = "REPLACE-WITH-NEW-WORKSPACE-UUID"
 runtime_id = "REPLACE-WITH-RUNTIME-UUID-FROM-THAT-WORKSPACE"
+# Use the same prefix for plan, apply, doctor and every refresh on a shared server.
+# "team-a" creates team-a-Lead, team-a-Software Delivery Squad and team-a-ub-review.
+# Empty keeps the original unprefixed workspace names.
+prefix = ""
 # profile = "lan"
 squad_profiles = ["research-engineering", "open-research", "analytics-engineering", "software-delivery", "engineering-design"]
 update_existing = false

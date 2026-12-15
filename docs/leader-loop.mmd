@@ -1,11 +1,15 @@
 flowchart TB
-  A["Lead dispatches scoped work, then stops"] --> B["Owner returns candidate and evidence"]
-  B --> C["Required reviewer returns verdict and findings"]
-  C --> D{"Lead routes result"}
-  D -->|PASS| E["Next authorized step or finish"]
-  D -->|BLOCKED| F["Wait for named condition, then resume"]
-  D -->|FAIL| G{"Failed repair rounds?"}
-  G -->|0 or 1| H["Targeted repair, then affected verification"]
-  G -->|2 or more| I["Report evidence and next decision"]
-  I --> J["Different approach within scope and budget"]
-  I --> K["Same approach requires user steering"]
+  A{"Who is needed?"}
+  A -->|Routine work| E["Solo · Engineer checks and delivers"]
+  A -->|Independent review| F["Pair · Engineer sends one candidate"]
+  A -->|Dependencies| B["Squad · Lead coordinates specialists"]
+  B -->|Review required| G["Reviewer checks the agreed scope"]
+  F --> G
+  G --> H{"Scoped verdict"}
+  H -->|PASS| I["Accept this scope and stop review"]
+  H -->|BLOCKED| J["Wait for the named condition"]
+  H -->|FAIL| K{"Repair allowed?"}
+  K -->|No| L["Report blockers and next decision"]
+  K -->|Yes| M["Repair in one batch by default"]
+  M --> N["Check closure and affected regressions"]
+  N --> H

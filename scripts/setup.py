@@ -13,15 +13,16 @@ import tomllib
 
 import bootstrap_tools
 import install_multica
-from catalog import SPECS, SQUADS, SKILLS
+from catalog import Catalog, SPECS, SQUADS, SKILLS
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def config(path):
+def config(path, prefix=None):
     data = tomllib.loads(path.read_text())
     multica = data.get('multica', {})
     host = data.get('host', {})
+    catalog = Catalog(multica.get('prefix', '') if prefix is None else prefix)
     profiles = multica.get('squad_profiles', list(SQUADS))
     if not profiles or not isinstance(profiles, list) or set(profiles) - set(SQUADS) or len(profiles) != len(set(profiles)):
         raise ValueError('squad_profiles must name unique known squad profiles')
@@ -43,7 +44,7 @@ def config(path):
                'Use explicit project test/coverage commands and the correct project environment. '
                'Host installation is not proof of managed-run capability; report inaccessible paths or tools. '
                + research_context)
-    args = argparse.Namespace(workspace_id=multica.get('workspace_id', ''), runtime_id=multica.get('runtime_id', ''),
+    args = argparse.Namespace(catalog=catalog, workspace_id=multica.get('workspace_id', ''), runtime_id=multica.get('runtime_id', ''),
                               profile=multica.get('profile'), squad_name=None, squad_profile=profiles[0],
                               update_existing=multica.get('update_existing', False), reuse_existing=False,
                               overwrite_skills=False, apply=False, runtime_map=overrides,
@@ -81,33 +82,35 @@ def native_plan(data):
 
 def verify_workspace(args, profiles):
     """Read back every shared role/skill and selected squad without mutation."""
-    manifest = install_multica.prepare_bundle()
+    catalog = args.catalog
+    manifest = install_multica.prepare_bundle(args)
     skill_items = install_multica.collection(install_multica.cli(args, ['skill', 'list']), 'skills')
-    skills = install_multica.matching_objects(skill_items, SKILLS, 'Skill')
+    skills = install_multica.matching_objects(skill_items, catalog.skills.values(), 'Skill')
     ids = {}
-    for name in SKILLS:
+    for name in catalog.skills.values():
         if name not in skills:
             raise ValueError(f'Missing skill: {name}')
         ids[name] = install_multica.id_value(skills[name])
         install_multica.verify_skill(args, name, ids[name], manifest)
     agent_items = install_multica.collection(install_multica.cli(args, ['agent', 'list', '--include-archived']), 'agents')
-    agents = install_multica.matching_objects(agent_items, [v[0] for v in SPECS.values()], 'Agent')
+    agents = install_multica.matching_objects(agent_items, [v[0] for v in catalog.agents.values()], 'Agent')
     role_ids = {}
-    for role, (name, _, _) in SPECS.items():
+    for role, (name, _, _) in catalog.agents.items():
         if name.casefold() not in agents:
             raise ValueError(f'Missing role: {name}')
         role_ids[role] = install_multica.id_value(agents[name.casefold()])
         install_multica.verify_agent(args, role, role_ids[role], ids, check_description=True)
     squad_items = install_multica.collection(install_multica.cli(args, ['squad', 'list']), 'squads')
-    squads = install_multica.matching_objects(squad_items, [SQUADS[p]['name'] for p in profiles], 'Squad')
+    squads = install_multica.matching_objects(squad_items, [catalog.squad_name(p) for p in profiles], 'Squad')
     for profile in profiles:
-        name = SQUADS[profile]['name']
+        name = catalog.squad_name(profile)
         if name.casefold() not in squads:
             raise ValueError(f'Missing squad: {name}')
         squad_id = install_multica.id_value(squads[name.casefold()])
         detail = install_multica.object_response(install_multica.cli(args, ['squad', 'get', squad_id]), 'squad')
-        expected = (install_multica.BUNDLE / 'squads' / (profile + '.md')).read_text()
-        if detail.get('instructions') != expected or detail.get('leader_id') != role_ids['lead']:
+        expected = (install_multica.ROOT / catalog.output / 'squads' / (profile + '.md')).read_text()
+        if (install_multica.id_value(detail) != squad_id or detail.get('name') != name
+                or detail.get('instructions') != expected or detail.get('leader_id') != role_ids['lead']):
             raise ValueError(f'Squad configuration differs: {name}')
         members = install_multica.collection(install_multica.cli(args, ['squad', 'member', 'list', squad_id]), 'members')
         actual = [m['member_id'] for m in members if m.get('member_type') == 'agent' and m.get('member_id') != role_ids['lead']]
@@ -118,10 +121,11 @@ def verify_workspace(args, profiles):
 
 def snapshot_managed(args, profiles, destination):
     """Keep only fields needed to inspect/recover managed configuration changes."""
-    snapshot = {'workspace': args.workspace_id, 'agents': [], 'skills': [], 'squads': []}
-    targets = {'agent': {value[0].casefold() for value in SPECS.values()},
-               'skill': {name.casefold() for name in SKILLS},
-               'squad': {SQUADS[p]['name'].casefold() for p in profiles}}
+    catalog = args.catalog
+    snapshot = {'workspace': args.workspace_id, 'prefix': catalog.prefix, 'agents': [], 'skills': [], 'squads': []}
+    targets = {'agent': {value[0].casefold() for value in catalog.agents.values()},
+               'skill': {name.casefold() for name in catalog.skills.values()},
+               'squad': {catalog.squad_name(p).casefold() for p in profiles}}
     for kind, names in targets.items():
         items = install_multica.collection(install_multica.cli(args, [kind, 'list']), kind + 's')
         for item in items:
@@ -145,13 +149,14 @@ def snapshot_managed(args, profiles, destination):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', type=Path, required=True)
+    parser.add_argument('--prefix', help='Override multica.prefix for this invocation')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--plan', action='store_true')
     mode.add_argument('--apply', action='store_true')
     mode.add_argument('--doctor', action='store_true')
     parser.add_argument('--host-only', action='store_true', help='Provision/check only this host, without contacting Multica')
     options = parser.parse_args()
-    data, args, profiles, tool_root, research = config(options.config)
+    data, args, profiles, tool_root, research = config(options.config, options.prefix)
     native = native_plan(data)
     if not options.host_only:
         if not args.workspace_id or not args.runtime_id or 'REPLACE' in args.workspace_id + args.runtime_id:
@@ -167,6 +172,7 @@ def main():
         if not options.host_only:
             verify_workspace(args, profiles)
             report['workspace'] = 'configuration-read-back-passed'
+            report['prefix'] = args.catalog.prefix
         print(json.dumps(report, indent=2)); return
     # Preview every selected workspace target before host or remote installation.
     if not options.host_only:
@@ -176,7 +182,7 @@ def main():
             install_multica.main(args)
     print(json.dumps({'tools': str(bootstrap_tools.target(tool_root, research)), 'research_pack': research,
                       'native_skills': [{'target': str(p), 'action': a} for _, p, a in native],
-                      'squads': profiles, 'apply': options.apply}, indent=2))
+                      'squads': profiles, 'prefix': args.catalog.prefix, 'apply': options.apply}, indent=2))
     if not options.apply:
         print('Plan only; no tools, native skills or Multica objects installed.'); return
     state_dir = ROOT / '.multica/setup'
@@ -184,7 +190,7 @@ def main():
     with (state_dir / 'apply.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         journal = state_dir / f'{time.time_ns()}.json'
-        state = {'workspace': args.workspace_id, 'steps': [], 'state': 'in-progress'}
+        state = {'workspace': args.workspace_id, 'prefix': args.catalog.prefix, 'steps': [], 'state': 'in-progress'}
 
         def record(step):
             state['steps'].append(step)

@@ -1,6 +1,6 @@
 # Validation
 
-The public package contains nine agent profiles, five squad presets and twelve method skills. The generated bundle is a local inventory of prompts and complete skill archives. It does not implement a separate agent runtime. Historical results below retain the counts of the package checked on their stated date.
+The public package contains nine agent profiles, five squad presets and twelve method skills. The generated bundle is a local inventory of prompts and complete skill archives. Execution belongs to Multica and the selected runtime.
 
 ## Reproduce local checks
 
@@ -16,6 +16,21 @@ python3 -B scripts/prepare.py
 The same offline checks run in the [GitHub Actions validation workflow](.github/workflows/validation.yml) for pull requests targeting `main` and pushes to `main`.
 
 The checks cover complete resource packaging, deterministic archives, unsafe-path rejection, installer reconciliation, setup configuration, ticket seeding and launch safeguards, and quality-evidence interpretation. The teaching examples cover cookbook quantity parsing and an offline article-preview compiler using fictional inputs.
+
+## Local verification — 2026-12-15
+
+| Check | Observed result |
+| --- | --- |
+| Python 3.12 offline suites | 82 script tests, 10 analytics tests and 12 delivery tests passed. |
+| Package | All twelve skills passed frontmatter validation. All relative Markdown references resolved. Generated default, `GC` and `team-a` bundles each contained twelve complete archives. |
+| Shared server simulation | A fake CLI hosted unprefixed, `blue` and `blue-dev` installations. Refresh restored a missing skill and corrected a foreign binding without changing the other installations. A conflicting custom squad name failed before writes. |
+| Direct pilot routing | Simulated seeding parked Solo and Pair work with the engineer. Tests exercised owner and reviewer changes, distinct prefixes, and direct versus squad launch. |
+| Solo exercise | On P10 the engineer reproduced the typo, corrected it, checked both labels and inspected the diff. The focused rerun needed no metrics backend or review handoff. |
+| Local review exercises | On P11 an engineer repaired both boundary reports together and a separate reviewer closed the original finding. On P12 and P13 independent reviews both closed the old boundary defect. P12 passed. P13 failed on reordered input despite passing the author's suite. |
+
+The exercises used the generated instructions and disposable fixtures. Review handoffs were relayed locally. They did not exercise live Multica permissions, mention routing, automatic wakeups or billing.
+
+The generated Software Delivery squad prompt went from 6,433 to 2,293 whitespace-separated words compared with `9faee7f`. This measures the prompt file alone. Compare equivalent outcomes and actual run usage before drawing conclusions about cost or speed.
 
 ## Local verification — 2026-10-30
 

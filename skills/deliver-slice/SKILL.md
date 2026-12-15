@@ -5,7 +5,9 @@ description: Implement and verify a useful increment against inspected requireme
 
 # Deliver a reliable increment
 
-Develop a useful capability with enough understanding and evidence for its intended use. Incremental delivery controls the size of a commitment; it does not require shallow investigation, the fewest files, or the first plausible design. Explore when uncertainty warrants it, converge when the evidence supports a direction, and reopen the design when observations contradict it.
+Match the work to the accepted behavior and consequences. Substantive changes, integrations, correctness-sensitive behavior and explicit review requests call for independent assessment. Reassess when a new dependency or risk emerges. Carry forward existing evidence, authority and remaining limits. Follow the caller's assignment and return route.
+
+For a routine change, use the existing task, implement and self-check, then report the result. Apply only the relevant sections below. A new feature can be local and routine. A one-line data migration can require independent review and a consequential decision.
 
 ## Establish the engineering problem
 
@@ -41,11 +43,9 @@ Keep changed design decisions and affected gate evidence current. A repair that 
 
 ## Review, repair, and deliver
 
-Prepare substantive code changes and release candidates for independent qualified verification. Give the reviewer the exact candidate, objective, contracts/criteria, meaningful executed evidence, known limits, and prior findings. If review is part of the current assignment, use its route; otherwise return the implementation and self-checks to the requester with the independent-review boundary stated. A solo request does not automatically authorize dispatching a squad. The reviewer can challenge assumptions and test sufficiency; the author's passing test suite is input, not independent approval. Findings identify evidence, consequence, owner, and a closure check. Nonblocking improvements do not prevent accepted work from finishing.
+Inspect your own diff and exercise the changed journey, important boundaries, failure behavior and relevant regressions. Keep ordinary iterations inside the author assignment. Where review applies, use the [software handoff](references/software-handoff.md) if it is absent from your instructions. Use the authorized route or return a review-ready candidate with the missing independent check clearly stated.
 
-Before review, inspect your own diff and exercise the changed journey, important boundaries, failure behavior and relevant regressions. Keep ordinary development iterations inside the author assignment. Hand over one coherent candidate, naming any unchecked areas; independent review is not a substitute for author checks.
-
-When repairing a reviewed problem, keep the finding identity, attempted changes, and verification evidence across handoffs. Repair the consolidated batch, checking shared causes and affected regressions. Use the current assignment's total repair-cycle allowance as well as its same-problem repair budget and stopping condition; do not invent a fixed counter or additional coordination chain. A new finding does not reset the total allowance. At its stop boundary, return unresolved defects and a concrete next decision without claiming acceptance. Ordinary edit/test iterations, exploration, and valid negative experiments remain distinct from failed repairs of an identified defect.
+Repair demonstrated violations in one batch. Preserve identities, history and unchanged evidence. Return the delta for independent closure and affected regressions. Stop on supported PASS. Track the task's remaining repair allowance and any same-problem limit. New defects remain visible at the boundary without resetting either limit. Return unresolved work and the next decision.
 
 For a release or operational handoff, read [release-evidence.md](references/release-evidence.md). Distinguish a verified implementation from readiness in an internal service, integrated pilot, or live industrial environment. This skill does not grant deployment or equipment-operation authority.
 

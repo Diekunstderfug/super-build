@@ -47,6 +47,9 @@ The engineering reference adds domain modeling, useful increments, deep modules,
 | [analyze-data](../skills/analyze-data/SKILL.md) | Units, missingness, distributions, interactions, confounding, sensitivity, reproducibility; analysis ledger. | [Journey B](../examples/analytics-to-engineering.md) separates an authored quantity corpus from executed parser results. |
 | [run-experiment](../skills/run-experiment/SKILL.md) | Exploratory/confirmatory design, comparators, measurement validity, repetition, failures, inference, transfer; experiment record. | Journeys A/B separate a valid negative result from broken execution and avoid unsupported performance claims. |
 | [deliver-slice](../skills/deliver-slice/SKILL.md) | Code/runtime understanding, design alternatives, behavior checks, compatibility, observability, recovery, release evidence; delivery record. | [Journey C](../examples/code-to-reliable-delivery.md) reproduces article-preview defects and verifies its accepted behavior. |
+| [ub-design](../skills/ub-design/SKILL.md) | Domain model, boundaries and failure semantics. | Consequential decisions can be reviewed before implementation. |
+| [ub-coding](../skills/ub-coding/SKILL.md) | Author diagnostics, behavior tests, self-review and scoped quality tools. | Pilot P11 groups two examples of the same boundary defect. |
+| [ub-review](../skills/ub-review/SKILL.md) | Independent inspection, finding identity and focused closure. | Pilots P12 and P13 distinguish a stale report from a real regression after repair. |
 
 ## Validation and improvement
 

@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 import pilot_issues as pilot
-from catalog import SQUADS
+from catalog import SPECS, SQUADS
 from pilot_cases import CASES
 
 
@@ -25,6 +25,7 @@ class FakeClient:
         self.fail_assign = False
         self.lost_create_response = False
         self.squads = [dict(id='squad-' + str(i), name=v['name']) for i, v in enumerate(SQUADS.values())]
+        self.agents = [dict(id=role, name=spec[0]) for role, spec in SPECS.items()]
 
     def call(self, *args):
         self.calls.append(args)
@@ -32,6 +33,8 @@ class FakeClient:
             return {'id': args[2], 'workspace_id': self.workspace}
         if args[:2] == ('squad', 'list'):
             return copy.deepcopy(self.squads)
+        if args[:2] == ('agent', 'list'):
+            return copy.deepcopy(self.agents)
         if args[:2] == ('issue', 'search'):
             return copy.deepcopy(self.issues)
         if args[:2] == ('issue', 'create'):
@@ -54,7 +57,7 @@ class FakeClient:
             assert args[-1] == '--no-start'
             issue = next(i for i in self.issues if i['id'] == args[2])
             issue['assignee_id'] = args[4]
-            issue['assignee_type'] = 'squad'
+            issue['assignee_type'] = 'squad' if args[4].startswith('squad-') else 'agent'
             return copy.deepcopy(issue)
         if args[:2] == ('issue', 'runs'):
             return self.runs
@@ -83,15 +86,91 @@ class PilotTests(unittest.TestCase):
         self.assertFalse(self.client.issues)
         self.assertFalse(any(c[:2] in [('issue', 'create'), ('issue', 'assign')] for c in self.client.calls))
 
-    def test_seed_nine_cases_all_backlog_no_start(self):
+    def test_seed_all_cases_backlog_no_start(self):
         self.seed(True)
-        self.assertEqual(len(self.client.issues), 9)
+        self.assertEqual(len(self.client.issues), len(CASES))
         self.assertTrue(all(i['status'] == 'backlog' and i['assignee_id'] for i in self.client.issues))
         creates = [c for c in self.client.calls if c[:2] == ('issue', 'create')]
         self.assertTrue(all('--assignee-id' not in c and '--allow-duplicate' not in c for c in creates))
         self.assertFalse(any(c[:2] == ('issue', 'status') for c in self.client.calls))
         for case, issue in zip(CASES, self.client.issues):
             self.assertNotIn(case['expected'], issue['description'])
+            self.assertEqual(issue['assignee_type'], 'agent' if 'agent' in case else 'squad')
+
+    def test_direct_owners_and_pair_review_route_do_not_start_a_squad(self):
+        cases = [c for c in CASES if c['id'] in ('P10', 'P11')]
+        report = self.seed(True, cases)
+        solo, pair = self.client.issues
+        self.assertEqual([item['agent_id'] for item in report], ['software-engineer'] * 2)
+        self.assertIsNone(report[0]['reviewer_id'])
+        self.assertNotIn('test-code-review-engineer', solo['description'])
+        self.assertEqual(report[1]['reviewer_id'], 'test-code-review-engineer')
+        self.assertIn('test-code-review-engineer', pair['description'])
+        self.assertNotIn('mention://', pair['description'])
+        for case in cases:
+            pilot.launch(self.client, 'fresh-v5', 'project-test', case['id'], True, Path('/runtime/pilots'))
+        self.assertNotIn(('squad', 'list'), self.client.calls)
+        self.assertTrue(all(issue['status'] == 'todo' for issue in self.client.issues))
+        self.assertTrue(all(issue['assignee_id'] == 'software-engineer' for issue in self.client.issues))
+
+    def test_squad_only_batch_needs_no_agent_lookup(self):
+        self.client.agents.clear()
+        self.seed(True, [CASES[0]])
+        self.assertNotIn(('agent', 'list'), self.client.calls)
+
+    def test_prefixed_pilot_selects_only_its_own_squad_owner_and_reviewer(self):
+        catalog = pilot.Catalog('red')
+        cases = [c for c in CASES if c['id'] in ('P11', 'P12')]
+        for roster in (self.client.agents, self.client.squads):
+            roster.extend([{'name': 'red-' + a['name'], 'id': a['id'] + '-red'} for a in roster])
+        squad = next(s for s in self.client.squads if s['name'] == 'red-Software Delivery Squad')
+        squad['name'] = 'red-Delivery'
+        squad['leader_id'] = 'lead-red'
+        custom = {'software-delivery': 'Delivery'}
+        with contextlib.redirect_stdout(io.StringIO()):
+            report = pilot.seed(self.client, 'red-v1', 'project-test', self.root, cases, True, custom, catalog)
+        self.assertEqual(report[0]['agent_id'], 'software-engineer-red')
+        self.assertEqual(report[0]['reviewer_id'], 'test-code-review-engineer-red')
+        self.assertEqual(report[1]['squad_id'], squad['id'])
+        with self.assertRaisesRegex(pilot.PilotError, 'ownership'):
+            pilot.launch(self.client, 'red-v1', 'project-test', 'P11', True, self.root)
+        pilot.launch(self.client, 'red-v1', 'project-test', 'P11', True, self.root, catalog=catalog)
+        self.assertEqual([i['status'] for i in self.client.issues], ['todo', 'backlog'])
+        pilot.launch(self.client, 'red-v1', 'project-test', 'P12', True, self.root, custom, catalog)
+        self.assertEqual(self.client.issues[1]['status'], 'todo')
+
+    def test_overlapping_prefix_and_custom_base_cannot_target_another_squad(self):
+        self.client.agents.append({'id': 'blue-lead', 'name': 'blue-Lead'})
+        self.client.squads.append({'name': 'blue-dev-Delivery', 'id': 'squad-42', 'leader_id': 'blue-dev-lead'})
+        with self.assertRaisesRegex(pilot.PilotError, 'leader'):
+            pilot.seed(self.client, 'blue.v1', 'project-test', self.root, [CASES[3]], True,
+                       {'software-delivery': 'dev-Delivery'}, pilot.Catalog('blue'))
+        self.assertFalse(self.client.issues)
+
+    def test_overlapping_prefixes_and_batches_do_not_share_ticket_identity(self):
+        self.assertEqual(pilot.batch_name(pilot.Catalog(), 'pilot-v2'), 'pilot-v2')
+        batches = {pilot.batch_name(pilot.Catalog(prefix), batch) for prefix, batch in
+                   [('', 'blue-dev-v1'), ('blue', 'dev-v1'), ('blue-dev', 'v1')]}
+        self.assertEqual(len(batches), 3)
+
+    def test_ambiguous_pair_reviewer_stops_mixed_batch_before_writes(self):
+        reviewer = next(a for a in self.client.agents if a['id'] == 'test-code-review-engineer')
+        self.client.agents.append({**reviewer, 'id': 'other'})
+        with self.assertRaisesRegex(pilot.PilotError, 'exactly one agent'):
+            self.seed(True)
+        self.assertFalse(self.client.issues)
+
+    def test_pair_requires_distinct_and_unchanged_reviewer(self):
+        reviewer = next(a for a in self.client.agents if a['id'] == 'test-code-review-engineer')
+        reviewer['id'] = 'software-engineer'
+        with self.assertRaisesRegex(pilot.PilotError, 'different agent'):
+            self.seed(True)
+        reviewer['id'] = 'first'
+        self.seed(True)
+        reviewer['id'] = 'second'
+        with self.assertRaisesRegex(pilot.PilotError, 'reviewer'):
+            pilot.launch(self.client, 'fresh-v5', 'project-test', 'P11', True, Path('/runtime/pilots'))
+        self.assertFalse(any(call[:2] == ('issue', 'status') for call in self.client.calls))
 
     def test_repeat_preserves_closed_and_active_issues(self):
         self.seed(True)
@@ -118,7 +197,7 @@ class PilotTests(unittest.TestCase):
         self.seed(True)
         self.client.issues[3]['assignee_type'] = 'agent'
         self.client.calls.clear()
-        with self.assertRaisesRegex(pilot.PilotError, 'not assigned to a squad'):
+        with self.assertRaisesRegex(pilot.PilotError, 'wrong owner type'):
             self.seed(True)
         with self.assertRaisesRegex(pilot.PilotError, 'ownership'):
             pilot.launch(self.client, 'fresh-v5', 'project-test', 'P04', True, Path('/runtime/pilots'))
@@ -130,7 +209,7 @@ class PilotTests(unittest.TestCase):
             self.seed(True)
         self.assertEqual(len(self.client.issues), 1)
         self.seed(True)
-        self.assertEqual(len(self.client.issues), 9)
+        self.assertEqual(len(self.client.issues), len(CASES))
 
     def test_assignment_failure_can_resume(self):
         self.client.fail_assign = True
@@ -138,7 +217,7 @@ class PilotTests(unittest.TestCase):
             self.seed(True)
         self.client.fail_assign = False
         self.seed(True)
-        self.assertEqual(len(self.client.issues), 9)
+        self.assertEqual(len(self.client.issues), len(CASES))
 
     def test_all_squad_targets_validated_before_writes(self):
         self.client.squads.pop()
@@ -221,6 +300,25 @@ class PilotTests(unittest.TestCase):
     def test_truncated_results_are_not_absence(self):
         with self.assertRaises(pilot.PilotError):
             pilot.collection({'issues': [], 'has_more': True}, 'issues')
+
+    def test_closure_fixtures_distinguish_old_failure_from_new_regression(self):
+        destination = pilot.init_fixtures(self.root, 'closure')
+        original = runpy.run_path(str(destination / 'P11/size_filter.py'))['within_limit']
+        self.assertEqual(original([0], 0), [])
+        self.assertEqual(original([8], 8), [])
+        for case in ('P12', 'P13'):
+            directory = destination / case
+            self.assertEqual((directory / 'v1.py').read_bytes(), (destination / 'P11/size_filter.py').read_bytes())
+            author = subprocess.run([sys.executable, '-B', '-m', 'unittest'], cwd=directory,
+                                    capture_output=True, text=True, timeout=15)
+            self.assertEqual(author.returncode, 0, author.stderr)
+            repaired = runpy.run_path(str(directory / 'size_filter.py'))['within_limit']
+            self.assertEqual(repaired([0], 0), [0])
+            self.assertEqual(repaired([8], 8), [8])
+            distinct_case = [5, -1, 1, 5]
+            expected = [5, 1, 5]
+            self.assertEqual(original(distinct_case, 8), expected)
+            self.assertEqual(repaired(distinct_case, 8) == expected, case == 'P12')
 
 
 if __name__ == '__main__':

@@ -1,26 +1,24 @@
 # Multica Engineer Practices
 
-A reusable **Multica multi-agent workflow starter** with **nine agent roles, five squad presets, and twelve method skills** for research, data analysis, system design, and software delivery.
+A Multica starter for engineering, research and analysis. **Start with the smallest team that can deliver the required quality.** Nine reusable roles, twelve method skills and five squad presets support direct and coordinated work. Multica and the selected runtime execute the agents.
 
-Give a clear task directly to a specialist, or use a squad when work needs coordination: **Lead chooses who works next, sends a focused brief, and evaluates what comes back.** Specialists contribute to a defined part of the task.
-
-This repository provides reusable agent, skill, and squad configuration plus setup tools and examples. **Multica and the selected runtime execute agent runs**; this repository does not include a model or a hosted agent service.
-
-[Quick overview](#quick-overview) · [Agent triggers](#who-gets-triggered) · [Role selection](#what-makes-lead-select-a-role) · [Squad rosters](#squad-rosters) · [Setup](#install-and-test-a-fresh-workspace)
+[What changed in v1.1.0](docs/releases/v1.1.0.md) · [Choose a mode](#quick-overview) · [Review handoffs](docs/software-review-handoff.md) · [Setup](#install-and-test-a-fresh-workspace) · [Shared servers](#shared-servers) · [Pilots](docs/new-workspace-pilot.md)
 
 ## Quick overview
 
-| Question | Answer |
+| Mode | Who works and when |
 | --- | --- |
-| What is it? | A Multica starter kit for coordinating AI agent work through individual specialists or reusable squads. |
-| What work does it cover? | Research and paper review, data analysis, engineering design, and software delivery. |
-| What is included? | Nine agent roles, five squad presets, twelve method skills, setup and validation tools, and worked examples. |
-| What do I need to run it? | An authenticated Multica CLI, a selected workspace, and a configured runtime. See [fresh-workspace setup](docs/new-workspace-pilot.md). |
-| How do I verify it? | Setup checks configuration; a live pilot is needed to verify actual agent routing and behavior. See [validation limits](VALIDATION.md). |
+| **Solo** | Assign Software Engineer directly for routine features, debugging, low-risk refactoring and local changes. The engineer implements, tests, self-reviews and finishes. |
+| **Pair** | Keep Software Engineer as owner and involve one independent Test & Code Review Engineer for substantive changes, integrations, correctness-sensitive behavior or requested review. |
+| **Squad** | Assign a squad when architecture, research dependencies or parallel workstreams need coordination. Lead selects the specialists who can resolve them. |
+
+For example, a preview label typo can finish Solo. If debugging reveals a shared parsing bug, the engineer brings one candidate to Pair. If the fix requires agreement across storage, API and analytics owners, Lead coordinates those decisions. Carry forward the current work, accepted evidence and remaining budget. Reduce participation when the dependency clears. A mode change grants no new authority.
+
+**A clean review can finish with zero findings.** Group reports about one defect under the same identity. Repair demonstrated failures together and recheck closure, affected regressions and unfinished obligations. Optional polish never extends the loop. A new real failure remains visible even at the one-cycle default limit. See the [worked handoff](docs/software-review-handoff.md#worked-handoff) and [routing diagram](docs/leader-loop.svg).
 
 ## Who gets triggered?
 
-This is the squad route. Each arrow that starts work is an explicit assignment or callback.
+Use [direct assignment for Solo and Pair](integrations/multica/README.md#solo-and-pair). Selecting a squad as assignee starts its Lead when work is ready. This diagram shows the leader-managed Squad route.
 
 ```mermaid
 sequenceDiagram
@@ -39,9 +37,9 @@ sequenceDiagram
     Lead-->>You: Result or next decision
 ```
 
-**Backlog parks work.** A ready squad assignment wakes Lead; its exact roster mention starts the selected agent. Lead records its decision and ends the dispatch run. Workers post substantive results through the supplied return route. In this kit's comment-return route, a plain result comment lets Multica wake Lead. Squad instructions reach Lead, so each assignment carries the context the worker needs. See the official [squad execution and callback rules](https://multica.ai/docs/squads).
+**Backlog parks work.** Lead uses the exact roster mention, records its decision and ends the dispatch run. In the leader-managed route a worker returns a substantive result on the assigned issue. Lead acts on the new evidence. Check the configured collaboration mode and [Multica squad rules](https://multica.ai/docs/squads) before choosing a return path.
 
-Blocking review findings send the affected work back to its owner for repair and a focused recheck. A human checkpoint resumes only when the relevant approval is present. Lead checks existing work before dispatching so a callback does not create another copy of the same assignment. The [leader loop guide](docs/leader-loop.md) covers these decisions.
+Lead checks prior decisions, active work, authority and remaining resources before acting on a return. The [leader loop guide](docs/leader-loop.md) covers duplicate callbacks, repair limits and human checkpoints.
 
 This follows the supervisor/subagent pattern described in [LangChain's Subagents guide](https://docs.langchain.com/oss/python/langchain/multi-agent/subagents): a coordinator selects specialists and integrates their results. This kit implements that coordination through Multica issues and agent runs; worker context and session persistence follow the configured runtime.
 
@@ -76,6 +74,12 @@ A preset chooses the available team and its coordination policy. Start with the 
 
 The same agent identities can serve several squads. Runtime access and permissions still apply. Open Research uses its own [coordination policy](squads/research-common.md); engineering squads use [shared engineering coordination](squads/common.md). See [Research → Design → Delivery](docs/research-design-delivery.md) for handoffs.
 
+## Shared servers
+
+Set `prefix = "team-a"` under `[multica]` in `setup.local.toml` **before the first plan**. Reuse it for refresh and doctor. This selects `team-a-Software Engineer`, `team-a-Software Delivery Squad` and `team-a-ub-review`. The lower-level installer, bundle generator and pilot utility accept `--prefix team-a`. A missing prefixed skill is created in that installation during an update. The installer never falls back to a global skill. Omit the prefix for the original names.
+
+Use `update_existing = true` for an intentional refresh. Inspect the preview first. Changing prefixes selects a separate installation. Use `--prefix` for the whole installation. The [legacy `--name-prefix` option](docs/multica-installation.md#shared-server-prefixes) only sets a custom squad name.
+
 ## Install and test a fresh workspace
 
 Run on the machine and account that will execute the agents. Use Python 3.12 or newer for the full dependency pack and an authenticated Multica CLI 0.7.1 or newer.
@@ -97,7 +101,7 @@ python3 -B scripts/setup.py --config setup.local.toml --doctor
 
 Setup provisions pinned host tools and configures the agents, methods, and squads. Doctor checks host/configuration readiness; observe actual agent routing separately. Follow the [complete setup and generic pilot guide](docs/new-workspace-pilot.md). For an existing installation, use the [refresh guide](docs/multica-installation.md); a deliberate refresh needs `update_existing=true`. The [manual configuration guide](integrations/multica/README.md) is also available.
 
-Official Multica references: [agent configuration](https://multica.ai/docs/agents-create), [skills](https://multica.ai/docs/skills), [squad setup](https://multica.ai/docs/squads), and the [complete tutorial](https://multica.ai/docs/tutorial). Architecture and setup references checked **2026-11-02**.
+See Multica's [agent configuration](https://multica.ai/docs/agents-create), [skills](https://multica.ai/docs/skills), [squad setup](https://multica.ai/docs/squads) and [comment routing](https://multica.ai/docs/mentioning-agents).
 
 ## Working depth and evidence
 
@@ -109,6 +113,6 @@ Worked examples: [research to experiment](examples/research-to-mvp.md), [analyti
 
 ## Sources and public release
 
-[Multica Best Practices](https://github.com/it235/multica-best-practices) informs the separation of agent roles, reusable skills, and squad coordination. See [design decisions and sources](docs/design.md), the [adaptation crosswalk](docs/skill-design.md), [third-party notices](THIRD_PARTY_NOTICES.md), and [LICENSE](LICENSE).
+[Multica Best Practices](https://github.com/it235/multica-best-practices) informs the separation of roles, skills and coordination. [HERO-Anti-OverDefense](https://github.com/wanshuiyin/HERO-Anti-OverDefense/blob/f15d9e074e59fe764fec6489c9aa1d6574831a75/RULES.md) informs the distinction between real defects and speculative work. See [design decisions](docs/design.md), the [adaptation crosswalk](docs/skill-design.md), [third-party notices](THIRD_PARTY_NOTICES.md) and [LICENSE](LICENSE).
 
 Use the [publication checklist](docs/publication.md) for the reviewed Git file set. Local configuration, runtime records, and historical project evidence stay in ignored paths. Contributions should follow [CONTRIBUTING.md](CONTRIBUTING.md).

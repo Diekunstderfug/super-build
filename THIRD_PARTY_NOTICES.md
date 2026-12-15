@@ -57,6 +57,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
+## HERO-Anti-OverDefense
+
+[wanshuiyin/HERO-Anti-OverDefense](https://github.com/wanshuiyin/HERO-Anti-OverDefense/tree/f15d9e074e59fe764fec6489c9aa1d6574831a75) informed the review scope, evidence reuse and handoff decisions described in [design.md](docs/design.md#applying-hero-anti-overdefense). The package uses original instructions. The upstream [rules](https://github.com/wanshuiyin/HERO-Anti-OverDefense/blob/f15d9e074e59fe764fec6489c9aa1d6574831a75/RULES.md) and [session handoff](https://github.com/wanshuiyin/HERO-Anti-OverDefense/blob/f15d9e074e59fe764fec6489c9aa1d6574831a75/skills/session-handoff/SKILL.md) are references under the upstream [MIT license](https://github.com/wanshuiyin/HERO-Anti-OverDefense/blob/f15d9e074e59fe764fec6489c9aa1d6574831a75/LICENSE).
+
 ## ub-mode and quality toolkits
 
 The `ub-coding`, `ub-review` and `ub-design` methods are scoped adaptations informed by [unclebob/ub-mode](https://github.com/unclebob/ub-mode/tree/57a8bdd28e45ed41900ace0bafa2ff76dd9ed70f). The specific upstream [SKILL.md at that commit](https://github.com/unclebob/ub-mode/blob/57a8bdd28e45ed41900ace0bafa2ff76dd9ed70f/SKILL.md) is the evidence reference recorded in `toolkits.lock.json` and in each adapting skill.

@@ -14,7 +14,15 @@ This is the accepted workflow specification for the nine-role setup. It accompan
 | Test & Code Review Engineer | Independent code inspection, meaningful assertions, adversarial/regression checks and test effectiveness | May create diagnostic tests. Production repairs return to the author; authoring a repair requires another reviewer. |
 | Verifier | Scientific claims, measurement validity, qualified design evidence and distinct readiness evidence | Does not add a second generic software review. Its expertise/access must fit the question. |
 
-Software correctness and scientific validity are different questions. A benchmark harness can pass code review while its comparison remains invalid. Routine software delivery uses Software Engineer and Test & Code Review Engineer; add Verifier only for a separate evidence claim. Keep one accountable owner per writable output.
+## Choose participants before a squad
+
+| Mode | Entry point | Escalation or stop |
+| --- | --- | --- |
+| Solo | Software Engineer owns routine features, debugging, local refactoring and self-review. | Finish after relevant checks. Bring in a reviewer when a substantive risk or review obligation emerges. |
+| Pair | Software Engineer owns the candidate. Test & Code Review Engineer checks it independently. | Use for substantive changes, integrations, correctness-sensitive work or requested review. Stop on supported PASS. |
+| Squad | Lead selects the owners needed to integrate multiple outputs or resolve dependencies. | Use for complex design, research-driven delivery or parallel workstreams. Stop activating roles as their decisions settle. |
+
+Respect explicit user and project requirements. Preserve the same candidate, acceptance, prior decisions, evidence and remaining resources when escalating. Keep one writer per target. A benchmark harness can pass code review while its comparison remains invalid. Add Verifier only for a separate evidence claim.
 
 | Squad | Normal route | Conditional contributors |
 | --- | --- | --- |
@@ -38,7 +46,7 @@ Use `[MVP01]` for a demonstrable milestone, `[MVP01-SUB01]` for a work package w
 
 Each assignment includes the requested outcome, mode, exact inputs/candidate, acceptance/review scope, required method and quality depth, allowed write paths, relevant approval, budget and return destination. Implementation and review detail stay in the child; the parent receives decisions, milestones, material blockers and the final synthesis. One callback triggers one decision, not a duplicate dispatch chain.
 
-Count total implementation, review and repair effort against one remaining budget. After two unsuccessful repair-and-verification rounds for the same identified defect, stop that approach and present the evidence and smallest next decision. A materially different bounded approach within existing authority may proceed with recorded rationale. Renaming a finding, changing an agent or opening a new chat does not reset the count or budget.
+For a small reviewed task, use the [one-cycle default](software-review-handoff.md). Charge once when the repair batch starts and include its closure. A new defect cannot renew it. Separately, the squad stops the same approach after two unsuccessful verified repairs of one problem. A different approach requires remaining authority, cycles and budget. Preserve history across handoffs.
 
 | Method | Roles | Required behavior |
 | --- | --- | --- |

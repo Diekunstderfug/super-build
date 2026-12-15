@@ -32,7 +32,8 @@ elif a[:2] in [['skill','list'],['agent','list'],['squad','list']]: out=d[a[0]+'
 elif a[:2] == ['skill','import']:
  with zipfile.ZipFile(val('--file')) as z:
   files={x:z.read(x).decode() for x in z.namelist()}
- name=pathlib.Path(val('--file')).stem
+ name=files['SKILL.md'].splitlines()[1].removeprefix('name: ')
+ assert name == pathlib.Path(val('--file')).stem
  existing=next((x for x in d['skills'] if x['name'].casefold()==name.casefold()), None)
  strategy=val('--on-conflict')
  if existing:
@@ -116,6 +117,68 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(len(db['squads'][0]['members']), 8)
         self.assertEqual(len(db['agents'][0]['skills']), 1)
         self.assertTrue(all(s['content'] for s in db['skills']))
+
+    def test_prefix_isolates_upgrades_and_missing_skills_on_a_shared_server(self):
+        for prefix in ('', 'blue', 'blue-dev'):
+            result = self.run_installer('--prefix', prefix, '--apply')
+            self.assertEqual(result.returncode, 0, result.stderr)
+        before = self.state()
+        self.assertEqual(len(before['skills']), 36)
+        collision = self.run_installer('--prefix', 'blue', '--squad-name', 'dev-Engineering Practice Squad',
+                                       '--update-existing', '--apply')
+        self.assertNotEqual(collision.returncode, 0)
+        self.assertIn('leader does not match blue-Lead', collision.stderr)
+        self.assertEqual(self.state(), before)
+        reviewer = next(a for a in before['agents'] if a['name'] == 'blue-dev-Test & Code Review Engineer')
+        old = next(s for s in before['skills'] if s['name'] == 'blue-dev-ub-review')
+        old['content'] = 'stale'
+        reviewer['instructions'] = 'old instructions'
+        reviewer['skills'] = [next(s['id'] for s in before['skills'] if s['name'] == 'blue-ub-review')]
+        before['skills'] = [s for s in before['skills'] if s['name'] != 'blue-dev-deliver-slice']
+        self.db.write_text(json.dumps(before))
+
+        args = ('--prefix', 'blue-dev-', '--update-existing')
+        plan = self.run_installer(*args)
+        self.assertEqual(plan.returncode, 0, plan.stderr)
+        self.assertEqual(self.state(), before)
+        self.assertIn('blue-dev-ub-review', plan.stdout)
+        self.assertIn('blue-dev-Engineering Practice Squad', plan.stdout)
+        result = self.run_installer(*args, '--apply')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        after = self.state()
+        for kind in ('agents', 'skills', 'squads'):
+            others = [item for item in before[kind] if not item['name'].startswith('blue-dev-')]
+            self.assertEqual([item for item in after[kind] if not item['name'].startswith('blue-dev-')], others)
+        skills = {s['name']: s for s in after['skills']}
+        self.assertEqual(skills['blue-dev-ub-review']['id'], old['id'])
+        self.assertIn('name: blue-dev-ub-review', skills['blue-dev-ub-review']['content'])
+        updated = next(a for a in after['agents'] if a['id'] == reviewer['id'])
+        self.assertEqual(set(updated['skills']), {skills['blue-dev-' + name]['id']
+                                                 for name in ('deliver-slice', 'ub-review')})
+        self.assertIn('`blue-dev-ub-review`', updated['instructions'])
+        team = {a['id'] for a in after['agents'] if a['name'].startswith('blue-dev-')}
+        squad = next(s for s in after['squads'] if s['name'] == 'blue-dev-Engineering Practice Squad')
+        self.assertEqual(team, {squad['leader_id'], *(m['member_id'] for m in squad['members'])})
+
+    def test_prefixed_reuse_and_custom_squad(self):
+        result = self.run_installer('--prefix', 'GC', '--apply')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        before = self.state()
+        result = self.run_installer('--prefix', 'GC', '--squad-name', 'Delivery',
+                                    '--squad-profile', 'software-delivery', '--reuse-existing', '--apply')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        after = self.state()
+        self.assertEqual(after['squads'][-1]['name'], 'GC-Delivery')
+        self.assertEqual(after['agents'], before['agents'])
+        self.assertEqual(after['skills'], before['skills'])
+        self.assertTrue(all(item['name'].startswith('gc-') for item in after['skills']))
+
+    def test_legacy_name_prefix_remains_a_literal_squad_name(self):
+        result = self.run_installer('--name-prefix', 'ops', '--update-existing')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Squad: ops\n', result.stdout)
+        self.assertIn('Agents: Lead,', result.stdout)
+        self.assertIn('Skills: frame-problem,', result.stdout)
 
     def test_second_squad_reuses_pool_and_preserves_additional_bindings(self):
         first = self.run_installer('--apply')

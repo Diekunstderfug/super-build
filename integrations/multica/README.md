@@ -10,7 +10,7 @@ Configure the profiles and methods useful for your work. Single-owner work can g
 
 ## Prepare and configure agents
 
-From the repository root:
+From the repository root, prepare the bundle for the target installation. On shared servers add `--prefix team-a` to preparation and substitute `build/multica/prefixes/team-a/` for `build/multica/` throughout this guide. Use the prefixed role and squad names, and the prefixed skill archives. Follow the [naming guide](../../docs/multica-installation.md#shared-server-prefixes) for existing installations.
 
 ```bash
 python3 -B scripts/prepare.py
@@ -78,6 +78,17 @@ Attach `review-paper` and supply a PDF capability in the **worker's actual runti
 
 Verify access to a representative digital paper, a difficult table/equation, and a scanned document if scans are in scope. An import alone does not install Poppler, OCR, libraries, or visual capability. Check page references, extracted values, claims versus observations, and the reviewer's ability to continue an exploratory follow-up without forcing an implementation proposal.
 
+## Solo and Pair
+
+Assign the issue directly to Software Engineer. A ready [agent assignment](https://multica.ai/docs/assigning-issues) starts the owner. Use the exact installed name or UUID, including any [installation prefix](../../docs/multica-installation.md#shared-server-prefixes). Selecting a squad as assignee starts its leader.
+
+- **Solo** works well for “Correct the empty preview label. Preserve nonempty labels. Check both and return the result.” Keep the task and evidence in this issue.
+- **Pair** works well for “Repair the inclusive size limit. Preserve order and duplicates. Include tests and independent review by our Test & Code Review Engineer on this issue. Allow one repair batch including closure within 15 minutes.” Supply the exact reviewer ID or an existing workflow route. Keep ownership with Software Engineer.
+
+For Pair, choose one route. Follow the project's configured handoff if present. Otherwise, when authorized, the engineer uses one [agent mention](https://multica.ai/docs/mentioning-agents) with the candidate, evidence, review question and stop point. Select the exact reviewer through the composer or verified mention markup. A plain name in text is insufficient. The engineer stops after sending. If that route is unavailable, return the ready brief with review pending.
+
+The reviewer returns one verdict in the same discussion. Respect the triggering comment and configured reply routing. A plain reply can already wake an agent. Use an explicit handback only if the owner needs to act and the chosen route requires it. After PASS or a spent allowance, include no new assignment. A callback without a changed decision ends silently. For a terminal human-only note use the non-triggering option if supported. Check actual runs in the pilot.
+
 ## Add coordination when needed
 
 ```bash
@@ -88,7 +99,7 @@ multica squad member add <squad-id> --member-id <specialist-agent-id> \
 
 Choose the [preset and roster](../../README.md#squad-rosters), then repeat member addition for its specialists using their existing agent IDs. Paste the complete generated `build/multica/squads/<profile>.md` into that squad's Instructions. The generated file already combines shared coordination with the selected loop. `build/multica/squad.md` is a compatibility copy of the default mixed profile. Do not paste only the source preset: its shared coordination is a separate source file.
 
-**Multica documents that squad instructions reach only the leader.** The Lead must send the relevant terminology definitions, actual criteria, inputs, stop conditions, and return route with each worker assignment. Do not embed the whole squad policy in every agent to compensate. Multica supplies its own leader protocol: delegate, record an evaluation, stop after dispatch, and leave the parent `in_progress` until overall delivery reaches `in_review`. Do not duplicate that machinery with a second scheduler. See [squads](https://multica.ai/docs/squads).
+Check the [squad collaboration mode and member brief](https://multica.ai/docs/squads) in the target runtime. This package describes the leader-managed route. Lead passes just the relevant inputs, criteria, terms, stop point and return destination. Record the required evaluation and stop after delegation. Keep the parent `in_progress` until overall delivery reaches `in_review`. Where a workspace uses direct member handoff, follow its configured protocol exclusively.
 
 Complete [project context](../../templates/project.md) in a private Multica project description or runtime-accessible file linked from each issue. Record actual agent/Lead/squad UUIDs, exact mention links, accessible workspace/evidence paths, and one return issue/thread. Direct specialists answer the requester; they can identify a useful handoff without automatically launching a squad. When coordinated work is requested, use the configured squad assignment/mention so the Lead receives its policy and roster. Calling Lead directly is suitable for framing and planning; coordination through that route also needs an explicit policy and roster. Never guess IDs or commit workspace configuration here.
 

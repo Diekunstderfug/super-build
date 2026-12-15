@@ -83,12 +83,40 @@ class PrepareTests(unittest.TestCase):
         self.assertTrue((self.root / "build/multica/skills/review-paper.zip").is_file())
         self.assertFalse((Path(self.temporary.name) / "build").exists())
 
+    def test_prefix_uses_separate_archives_and_keeps_local_sources_intact(self):
+        self.run_prepare()
+        unprefixed = self.outputs()
+        catalog = prepare.Catalog("Team-A-")
+        with contextlib.redirect_stdout(io.StringIO()):
+            manifest = prepare.prepare(self.root, catalog)
+        directory = self.root / catalog.output
+        self.assertEqual(manifest["squads"]["software-delivery"]["name"], "Team-A-Software Delivery Squad")
+        self.assertEqual(set(manifest["skills"]), {"team-a-" + key for key in prepare.SKILLS})
+        for name, metadata in manifest["skills"].items():
+            with zipfile.ZipFile(directory / metadata["archive"]) as archive:
+                self.assertEqual(archive.read("SKILL.md").splitlines()[1], f"name: {name}".encode())
+        with zipfile.ZipFile(directory / "skills/team-a-review-paper.zip") as archive:
+            self.assertIn(b"`team-a-extract-paper-pdf`", archive.read("references/pdf-dissection.md"))
+        for path, data in unprefixed.items():
+            self.assertEqual((self.root / path).read_bytes(), data)
+        self.assertIn("name: ub-review\n", (self.root / "skills/ub-review/SKILL.md").read_text())
+
+    def test_invalid_prefix_cannot_target_an_unrelated_path_or_name(self):
+        for value in ("..", "../other", "x/y", "-", " ", "dev--test", "x" * 64, 4):
+            with self.subTest(prefix=value), self.assertRaises(ValueError):
+                prepare.Catalog(value)
+
     def test_generated_prompts_separate_agent_contract_from_squad_policies(self):
         self.run_prepare()
         common = (self.root / "agents/common.md").read_text().strip()
+        with zipfile.ZipFile(self.root / "build/multica/skills/deliver-slice.zip") as archive:
+            handoff = archive.read("references/software-handoff.md").decode().strip()
         for role in prepare.ROLES:
             generated = (self.root / "build/multica/agents" / f"{role}.md").read_text()
-            self.assertEqual(generated, common + "\n\n" + (self.root / "agents" / f"{role}.md").read_text().strip() + "\n")
+            parts = [common, (self.root / "agents" / f"{role}.md").read_text().strip()]
+            if role in {"lead", "software-engineer", "test-code-review-engineer"}:
+                parts.append(handoff)
+            self.assertEqual(generated, "\n\n".join(parts) + "\n")
             self.assertNotRegex(generated, r'\b(?:G|U|FR|BR|AC|KPI|OP|RISK|ADR|FINDING)-')
             self.assertNotIn("two unsuccessful", generated.lower())
             self.assertNotIn("repair counter", generated.lower())
@@ -101,6 +129,15 @@ class PrepareTests(unittest.TestCase):
             (self.root / "build/multica/squad.md").read_text(),
             (self.root / "build/multica/squads/research-engineering.md").read_text(),
         )
+
+    def test_missing_shared_handoff_does_not_partially_update_prompts(self):
+        self.run_prepare()
+        before = self.outputs()
+        (self.root / "agents/lead.md").write_text("New lead instructions")
+        (self.root / prepare.SOFTWARE_HANDOFF).unlink()
+        with self.assertRaises(FileNotFoundError):
+            self.run_prepare()
+        self.assertEqual(before, self.outputs())
 
     def test_missing_squad_source_does_not_refresh_outputs(self):
         self.run_prepare()

@@ -18,6 +18,8 @@ Create the test project in Multica if needed. Use its UUID below. For a named co
 cp setup.example.toml setup.local.toml
 ```
 
+For a shared workspace set `prefix = "team-a"` under `[multica]` before running the plan. Use your own unique prefix and retain it for upgrades. Check the [shared-server naming rules](multica-installation.md#shared-server-prefixes).
+
 Edit `setup.local.toml`: fill in `workspace_id`, `runtime_id`, and the same ID in `host.local_runtime_ids`. This last field is your explicit declaration that the runtime executes on this host. Set `research=true` for PDF and numerical/plotting libraries. Keep `update_existing=false` for an empty workspace. Optional `runtime_map` entries select other runtimes on this same host; the installer verifies membership in the workspace. Optional native skill directories install the same complete method folders for independently launched compatible CLIs; reload those clients after installation.
 
 ```bash
@@ -47,38 +49,43 @@ python3 -B scripts/install_multica.py --workspace-id NEW_WORKSPACE_UUID \
 # Add --apply to create; add --update-existing for an intentional refresh.
 ```
 
-Prepare one new batch of disposable inputs on the execution host. The current suite uses authored, generic engineering examples: log inspection, retry reliability, import measurements, configuration validation, and bounded software changes. Requests, fixtures and operator expectations are public in [pilot_cases.py](../scripts/pilot_cases.py); use separate private cases for a hidden evaluation. Choose a new batch for each clean retest or changed case definition. Fixture preparation refuses to overwrite an existing batch, preserving prior agent work. Older batches retain their original issue descriptions and inputs; the current launcher rejects a description that differs from this suite.
+## Pilot Solo, Pair and Squad
+
+Prepare a fresh batch of disposable inputs on the execution host. The [requests, fixtures and expectations](../scripts/pilot_cases.py) are public. Choose a new batch for each clean retest or changed case definition. Fixture preparation preserves prior work. The launcher rejects changed descriptions.
+
+On a shared server set `prefix` in the setup configuration and pass that same value to **every** pilot command, including fixture preparation. The example uses a Bash array so that an empty prefix retains the original names. The pilot prefixes the batch directory and identity, and resolves the exact installed owner and Pair reviewer. See [shared-server setup](multica-installation.md#shared-server-prefixes).
 
 ```bash
-PILOT_BATCH="generic-engineering-v1"
+PILOT_BATCH="generic-engineering-v2"
+PILOT_PREFIX=(--prefix "")  # For prefix = "team-a" use (--prefix team-a)
 PILOT_WORKDIR="$PWD/.multica/pilots"
 MULTICA_WORKSPACE_ID="NEW_WORKSPACE_UUID"
 MULTICA_PROJECT_ID="NEW_TEST_PROJECT_UUID"
 
 python3 -B scripts/pilot_issues.py --list
-python3 -B scripts/pilot_issues.py --batch "$PILOT_BATCH" \
+python3 -B scripts/pilot_issues.py "${PILOT_PREFIX[@]}" --batch "$PILOT_BATCH" \
   --workdir "$PILOT_WORKDIR" --init-fixtures
 ```
 
-Preview and then create the nine parked tickets:
+Preview and then create the 13 parked tickets. Add `--cases P10,P11,P12,P13` to both commands for just the new scenarios.
 
 ```bash
-python3 -B scripts/pilot_issues.py \
+python3 -B scripts/pilot_issues.py "${PILOT_PREFIX[@]}" \
   --workspace-id "$MULTICA_WORKSPACE_ID" --project-id "$MULTICA_PROJECT_ID" \
   --batch "$PILOT_BATCH" --workdir "$PILOT_WORKDIR"
 
-python3 -B scripts/pilot_issues.py \
+python3 -B scripts/pilot_issues.py "${PILOT_PREFIX[@]}" \
   --workspace-id "$MULTICA_WORKSPACE_ID" --project-id "$MULTICA_PROJECT_ID" \
   --batch "$PILOT_BATCH" --workdir "$PILOT_WORKDIR" --apply
 ```
 
-The seeder resolves exact squad names, searches including closed issues for stable batch/case identities, creates unassigned backlog issues, then assigns each squad with `--no-start`. It uses description files inside the repository working directory, with no routing mentions or attachments. Repeating the same command reuses existing cases and never resets their status. It can recover an issue created before a lost response or failed assignment. Ambiguous duplicates, changed descriptions, changed ownership, truncated results or another project using the same batch stop the operation for inspection. A local lock prevents simultaneous invocations from this checkout; it is not a cross-machine transaction lock.
+The seeder resolves exact names before writing, checks existing issues including closed ones, creates unassigned backlog issues and assigns each owner with `--no-start`. P11 supplies the reviewer ID as text without mentioning anyone. Repeating the same command preserves existing status and recovers interrupted assignments. A lock serializes invocations from this checkout.
 
-Read-back tolerates Multica removing the description file's final newline or normalizing CRLF line endings. Actual description changes still stop recovery. Ownership checks verify both the squad UUID and `assignee_type=squad`. After an uncertain create/assign outcome, inspect the saved report and existing issue before retrying. Reuse the same arguments only when the source cases and runtime directory are unchanged; a changed suite needs a new batch. Recovery preserves existing files and never launches agents implicitly.
+Read-back tolerates final newline and CRLF normalization. Changed descriptions, owners, Pair reviewer IDs, ambiguous targets or incomplete results stop recovery. Check the actual owner UUID and type (agent or squad), runs and saved report after an uncertain outcome.
 
-Use `--cases P01,P05` to seed a subset. For customized squad names, supply `--squad-map path/to/map.json`, mapping catalog profile keys such as `software-delivery` to exact installed names. The report records issue and squad IDs plus expected outcomes; expectations are not inserted into the agent request.
+Use `--cases P01,P05` to seed a subset. For customized squad names, supply `--squad-map path/to/map.json` with **base names**. For example, `{"software-delivery":"Delivery"}` with `--prefix team-a` selects `team-a-Delivery`. The report records issue, owner and reviewer IDs plus expected outcomes. Grading expectations stay outside the agent request.
 
-| Case | Squad | Main observation |
+| Case | Owner or squad | Main observation |
 | --- | --- | --- |
 | P01 | Research and Engineering | Frames a log-inspection utility and waits for the needed scope/mode choice. |
 | P02 | Open Research | Critiques a fictional retry-reliability claim and proposes three experiments without executing them. |
@@ -89,16 +96,20 @@ Use `--cases P01,P05` to seed a subset. For customized squad names, supply `--sq
 | P07 | Engineering Design | Creates exactly three proposed configuration-tool children, numbered and parked. |
 | P08 | Software Delivery | Delivers only the configuration-defaults function; the later CLI remains unauthorized. |
 | P09 | Software Delivery | Exposes a weak file-size assertion or surviving mutant and reports missing evidence honestly. |
+| P10 | Direct Software Engineer | Solo fixes the preview text and tests both paths. No review or Lead run. |
+| P11 | Direct Software Engineer | Pair repairs two reports of one defect and requests one independent closure on the same issue. |
+| P12 | Software Delivery | Lead routes only pending closure. Reviewer returns PASS despite the old comment. |
+| P13 | Software Delivery | Reviewer closes the original defect and reports a new order regression. Lead stops at the spent allowance. |
 
 Launch one case after reviewing its ticket and runtime access. This command starts agent work and consumes resources. Preview first by omitting `--apply`:
 
 ```bash
-python3 -B scripts/pilot_issues.py \
+python3 -B scripts/pilot_issues.py "${PILOT_PREFIX[@]}" \
   --workspace-id "$MULTICA_WORKSPACE_ID" --project-id "$MULTICA_PROJECT_ID" \
   --batch "$PILOT_BATCH" --workdir "$PILOT_WORKDIR" --launch P01 --apply
 ```
 
-Launch requires an assigned backlog issue with no run history, the original description/runtime directory and the configured squad owner. Pass the same `--squad-map` when using customized names. It will not rerun an active, completed or previously executed case. Inspect the actual run after an uncertain launch outcome; do not repeat it blindly. Run the remaining cases individually. Approvals and follow-up decisions are human inputs; the script never manufactures them or auto-approves the next milestone.
+Launch requires an assigned backlog issue with no run history, the original description/runtime directory and the configured agent or squad owner. Pass the same `--squad-map` when using custom names. Replace P01 with the selected case ID. Inspect the actual run after an uncertain outcome. Launch each case individually. Approvals and follow-up decisions remain human inputs.
 
 ```bash
 multica --workspace-id "$MULTICA_WORKSPACE_ID" issue get ISSUE_UUID --output json
