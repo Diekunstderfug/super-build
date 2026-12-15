@@ -48,7 +48,8 @@ def config(path, prefix=None, squad_prefix=None):
     args = argparse.Namespace(catalog=catalog, workspace_id=multica.get('workspace_id', ''), runtime_id=multica.get('runtime_id', ''),
                               profile=multica.get('profile'), squad_name=None, squad_profile=profiles[0],
                               update_existing=multica.get('update_existing', False), reuse_existing=False,
-                              overwrite_skills=False, apply=False, runtime_map=overrides,
+                              overwrite_skills=False, skip_uneditable_skills=False, skipped_skills={},
+                              apply=False, runtime_map=overrides,
                               runtime_context={runtime: context for runtime in ids})
     return data, args, profiles, root, research
 
@@ -92,7 +93,7 @@ def verify_workspace(args, profiles):
         if name.casefold() not in skills:
             raise ValueError(f'Missing skill: {name}')
         ids[name] = install_multica.id_value(skills[name.casefold()])
-        install_multica.verify_skill(args, name, ids[name], manifest)
+        install_multica.verify_skill(args, name, ids[name], manifest, allow_skipped=True)
     agent_items = install_multica.collection(install_multica.cli(args, ['agent', 'list', '--include-archived']), 'agents')
     agents = install_multica.matching_objects(agent_items, [v[0] for v in catalog.agents.values()], 'Agent')
     role_ids = {}
@@ -154,14 +155,19 @@ def main():
     add_prefix_options(parser, from_config=True)
     parser.add_argument('--overwrite-skills', action='store_true',
                         help='Replace differing shared skills after reviewing the workspace-wide impact')
+    parser.add_argument('--skip-uneditable-skills', action='store_true',
+                        help='Keep an existing skill if Multica denies its update. Requires --overwrite-skills.')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--plan', action='store_true')
     mode.add_argument('--apply', action='store_true')
     mode.add_argument('--doctor', action='store_true')
     parser.add_argument('--host-only', action='store_true', help='Provision/check only this host, without contacting Multica')
     options = parser.parse_args()
+    if options.skip_uneditable_skills and (not options.overwrite_skills or options.doctor or options.host_only):
+        parser.error('--skip-uneditable-skills requires --overwrite-skills on a workspace plan or apply')
     data, args, profiles, tool_root, research = config(options.config, options.prefix, options.squad_prefix)
     args.overwrite_skills = options.overwrite_skills
+    args.skip_uneditable_skills = options.skip_uneditable_skills
     native = native_plan(data)
     naming = {'prefix': args.catalog.prefix, 'squad_prefix': args.catalog.squad_prefix}
     if not options.host_only:
@@ -197,7 +203,8 @@ def main():
     with (state_dir / 'apply.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         journal = state_dir / f'{time.time_ns()}.json'
-        state = {'workspace': args.workspace_id, **naming, 'steps': [], 'state': 'in-progress'}
+        state = {'workspace': args.workspace_id, **naming, 'steps': [], 'state': 'in-progress',
+                 'skipped_skills': args.skipped_skills}
 
         def record(step):
             state['steps'].append(step)
@@ -232,9 +239,10 @@ def main():
                     install_multica.main(item)
                     record({'squad': profile, 'state': 'configuration-read-back-passed'})
                 verify_workspace(args, profiles)
-            state['state'] = 'configured'
+            state['state'] = 'configured-with-skipped-skills' if args.skipped_skills else 'configured'
             record({'managed_run_verified': False, 'next': 'Seed parked pilot issues and explicitly launch one case'})
-            print(f'Setup configured. Journal: {journal}. Managed-run behavior still needs the pilot.')
+            print(f'Setup {state["state"].replace("-", " ")}. Journal: {journal}. '
+                  'Managed-run behavior still needs the pilot.')
         except Exception:
             state['state'] = 'partial-failure'
             record({'next': 'Inspect actual objects and retry with update_existing=true; no automatic rollback'})

@@ -25,18 +25,43 @@ class InstallError(Exception):
     pass
 
 
-def cli(args, command):
+class PermissionDenied(InstallError):
+    pass
+
+
+class UneditableSkill(InstallError):
+    def __init__(self, message, creator=None):
+        super().__init__(message)
+        self.creator = creator
+
+
+def cli(args, command, *, input_text=None, output_json=True):
     cmd = ['multica']
     if args.profile:
         cmd += ['--profile', args.profile]
-    cmd += ['--workspace-id', args.workspace_id] + command + ['--output', 'json']
+    cmd += ['--workspace-id', args.workspace_id] + command
+    if output_json:
+        cmd += ['--output', 'json']
     try:
-        result = subprocess.run(cmd, cwd=ROOT, capture_output=True, text=True, timeout=120)
+        result = subprocess.run(cmd, cwd=ROOT, input=input_text, capture_output=True, text=True, timeout=120)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise InstallError(f"Cannot run Multica CLI for {' '.join(command[:2])}: {type(error).__name__}") from error
     if result.returncode:
         # CLI errors can contain account details or provider secrets. Do not print them.
-        raise InstallError(f"Multica command {' '.join(command[:2])} failed (exit {result.returncode}); inspect it separately with the CLI if needed")
+        diagnostic = result.stderr.casefold()
+        hint = ''
+        error_type = InstallError
+        if (any(text in diagnostic for text in ('forbidden', 'permission denied', 'only the skill creator'))
+                or re.search(r'\b(?:http(?: status)?|status(?: code)?)\s*[:=]?\s+403\b', diagnostic)):
+            hint = '; Multica denied permission'
+            error_type = PermissionDenied
+        elif 'unknown flag' in diagnostic or 'unknown command' in diagnostic:
+            hint = '; this CLI does not support the required command or flag'
+        operation = command[:3] if command[:2] == ['skill', 'files'] else command[:2]
+        raise error_type(f"Multica command {' '.join(operation)} failed (exit {result.returncode}){hint}; "
+                         'inspect it separately with the CLI if needed')
+    if not output_json:
+        return None
     try:
         return json.loads(result.stdout)
     except ValueError as error:
@@ -106,21 +131,68 @@ class SkillChanged(InstallError):
     """The intended skill was identified but its contents need updating."""
 
 
-def verify_skill(args, name, skill_id, manifest):
+def read_skill(args, name, skill_id):
     info = object_response(cli(args, ['skill', 'get', skill_id, '--with-content']), 'skill')
     if id_value(info) != skill_id or info.get('name') != name or not isinstance(info.get('content'), str) or not isinstance(info.get('files'), list):
         raise InstallError(f'Cannot verify skill {name}: content or file list absent')
-    with zipfile.ZipFile(ROOT / args.catalog.output / manifest['skills'][name]['archive']) as archive:
-        contents = {p: archive.read(p).decode('utf-8') for p in archive.namelist()}
     files = {}
     for item in info['files']:
         if not isinstance(item, dict) or not isinstance(item.get('path'), str) or not isinstance(item.get('content'), str):
             raise InstallError(f'Cannot verify skill {name}: unexpected file format')
         if item['path'] in files:
             raise InstallError(f'Cannot verify skill {name}: duplicate file paths')
-        files[item['path']] = item['content']
-    if info['content'] != contents.pop('SKILL.md') or files != contents:
-        raise SkillChanged(f'Skill {name} contents differ from the local archive')
+        files[item['path']] = item
+    return info, files
+
+
+def skill_archive(args, name, manifest):
+    with zipfile.ZipFile(ROOT / args.catalog.output / manifest['skills'][name]['archive']) as archive:
+        contents = {p: archive.read(p).decode('utf-8') for p in archive.namelist()}
+    return contents.pop('SKILL.md'), contents
+
+
+def verify_skill(args, name, skill_id, manifest, *, allow_skipped=False):
+    info, files = read_skill(args, name, skill_id)
+    body, resources = skill_archive(args, name, manifest)
+    if info['content'] != body or {path: item['content'] for path, item in files.items()} != resources:
+        skipped = args.skipped_skills.get(name) if allow_skipped else None
+        if not skipped or skipped['id'] != skill_id:
+            raise SkillChanged(f'Skill {name} contents differ from the local archive')
+
+
+def update_skill(args, name, skill_id, manifest):
+    """Update a shared skill by ID and reconcile the complete package."""
+    info, existing = read_skill(args, name, skill_id)
+    body, resources = skill_archive(args, name, manifest)
+    # Identify obsolete files before any write. Update the body after adding its
+    # resources, then remove files no longer present in the bundled package.
+    obsolete = {path: id_value(existing[path]) for path in sorted(existing.keys() - resources.keys())}
+    changed = False
+    try:
+        for path, content in resources.items():
+            if path not in existing or existing[path]['content'] != content:
+                cli(args, ['skill', 'files', 'upsert', skill_id, '--path', path, '--content-stdin'],
+                    input_text=content)
+                changed = True
+        if info['content'] != body:
+            cli(args, ['skill', 'update', skill_id, '--content-stdin'], input_text=body)
+            changed = True
+        for file_id in obsolete.values():
+            cli(args, ['skill', 'files', 'delete', skill_id, file_id], output_json=False)
+            changed = True
+        verify_skill(args, name, skill_id, manifest)
+    except PermissionDenied as error:
+        message = f'Could not update shared skill {name} ({skill_id}): {error}'
+        if not changed:
+            after, after_files = read_skill(args, name, skill_id)
+            if after['content'] == info['content'] and after_files == existing:
+                creator = info.get('created_by')
+                raise UneditableSkill(message, creator if isinstance(creator, str) else None) from error
+        raise InstallError(f'{message}. The package may be partially updated. Review it before retrying.') from error
+    except InstallError as error:
+        raise InstallError(f'Could not update shared skill {name} ({skill_id}): {error}. '
+                           'Use a skill creator, workspace owner or admin account with update access. '
+                           'Inspect the skill first if any earlier file changes succeeded.') from error
 
 
 def ids_from_bindings(items):
@@ -210,7 +282,7 @@ def main(args):
             raise InstallError(f'Existing skill name differs in case: {item["name"]}; cannot safely use {name}')
         skill_id = id_value(item)
         try:
-            verify_skill(args, name, skill_id, manifest)
+            verify_skill(args, name, skill_id, manifest, allow_skipped=True)
         except SkillChanged as error:
             if not args.overwrite_skills:
                 raise SkillChanged(f'{error}. Review the shared skill ({skill_id}) and use '
@@ -293,13 +365,16 @@ def main(args):
     ))
     if args.reuse_existing and reuse_agents:
         print('Reuse verified agents: ' + (', '.join(specs[stem][0] for stem in reuse_agents) or 'none'))
-    if reuse_skills:
-        print('Reuse verified skills: ' + ', '.join(f'{name} ({skill_id})' for name, skill_id in reuse_skills.items()))
+    verified = {name: skill_id for name, skill_id in reuse_skills.items() if name not in args.skipped_skills}
+    if verified:
+        print('Reuse verified skills: ' + ', '.join(f'{name} ({skill_id})' for name, skill_id in verified.items()))
+    if args.skipped_skills:
+        print('Reuse skipped shared skills with existing content: ' + ', '.join(args.skipped_skills))
     missing_skills = [name for name in skill_names if name not in reuse_skills and name not in overwrite_targets]
     if missing_skills:
         print('Create missing shared skills: ' + ', '.join(missing_skills))
     if overwrite_targets:
-        print('Existing skills to overwrite (shared bindings may be affected): ' +
+        print('Existing skills to overwrite in place (shared bindings will use the updated content): ' +
               ', '.join(f'{name} ({skill_id})' for name, skill_id in overwrite_targets.items()))
     if args.update_existing:
         print('Update existing objects in place; shared agents and skills may affect other squads.')
@@ -322,12 +397,24 @@ def main(args):
     for name in skill_names:
         if name in reuse_skills:
             continue
-        strategy = 'overwrite' if name in overwrite_targets else 'fail'
-        obj = object_response(cli(args, ['skill', 'import', '--file', str(ROOT / args.catalog.output / manifest['skills'][name]['archive']), '--on-conflict', strategy]), 'skill')
+        if name in overwrite_targets:
+            skill_ids[name] = overwrite_targets[name]
+            try:
+                update_skill(args, name, skill_ids[name], manifest)
+            except UneditableSkill as error:
+                if not args.skip_uneditable_skills:
+                    raise
+                args.skipped_skills[name] = {'id': skill_ids[name], 'reason': 'update permission denied'}
+                if error.creator:
+                    args.skipped_skills[name]['created_by'] = error.creator
+                print(f'Skipped shared skill {name} ({skill_ids[name]}): update permission denied. '
+                      'Using the existing workspace version.', flush=True)
+            else:
+                print(f'Updated shared skill {name}: {skill_ids[name]}', flush=True)
+            continue
+        obj = object_response(cli(args, ['skill', 'import', '--file', str(ROOT / args.catalog.output / manifest['skills'][name]['archive']), '--on-conflict', 'fail']), 'skill')
         skill_ids[name] = id_value(obj)
-        print(f'{"Overwrote" if name in overwrite_targets else "Created"} skill {name}: {skill_ids[name]}', flush=True)
-        if name in overwrite_targets and skill_ids[name] != overwrite_targets[name]:
-            raise InstallError(f'Overwritten skill {name} returned a different ID; inspect existing bindings')
+        print(f'Created skill {name}: {skill_ids[name]}', flush=True)
         verify_skill(args, name, skill_ids[name], manifest)
     agents = dict(reuse_agents)
     for stem, (label, skills, description) in specs.items():
@@ -347,7 +434,7 @@ def main(args):
         verify_agent(args, stem, agent_id, skill_ids)
     # Check reused objects again before attaching them; never edit their bindings.
     for name, skill_id in reuse_skills.items():
-        verify_skill(args, name, skill_id, manifest)
+        verify_skill(args, name, skill_id, manifest, allow_skipped=True)
     if args.reuse_existing:
         for stem, agent_id in reuse_agents.items():
             if verify_agent(args, stem, agent_id, skill_ids, allow_additional=True) != original_bindings[stem]:
@@ -398,7 +485,10 @@ def main(args):
             raise InstallError('Cannot verify human squad members or their roles')
         if len(after_humans) != len(before_humans) or set(after_humans) != before_humans:
             raise InstallError('Human squad members or their roles changed during installation')
-    print('Installation read-back passed. Test an actual pilot task before relying on agent behavior.')
+    if args.skipped_skills:
+        print('Installation read-back passed with skipped skill content: ' + ', '.join(args.skipped_skills))
+    else:
+        print('Installation read-back passed. Test an actual pilot task before relying on agent behavior.')
 
 
 def parse_args():
@@ -411,11 +501,16 @@ def parse_args():
     parser.add_argument('--squad-name', '--name-prefix', dest='squad_name',
                         help='Custom squad base name only. Legacy --name-prefix is an alias for --squad-name.')
     parser.add_argument('--apply', action='store_true', help='Create objects after read-only preflight (default is preview)')
-    parser.add_argument('--overwrite-skills', action='store_true', help='Allow existing matching skills to be overwritten during --apply')
+    parser.add_argument('--overwrite-skills', action='store_true', help='Update differing shared skills in place during --apply')
+    parser.add_argument('--skip-uneditable-skills', action='store_true',
+                        help='Keep an existing skill if Multica denies its update. Requires --overwrite-skills.')
     parser.add_argument('--reuse-existing', action='store_true', help='Reuse exactly compatible existing agents and skills; preserve additional agent skill bindings')
     parser.add_argument('--update-existing', action='store_true', help='Update matching agents, skills and squad in place, replacing managed skill bindings and squad agent roster')
     args = parser.parse_args()
+    if args.skip_uneditable_skills and not args.overwrite_skills:
+        parser.error('--skip-uneditable-skills requires --overwrite-skills')
     args.catalog = Catalog(args.prefix, args.squad_prefix)
+    args.skipped_skills = {}
     return args
 
 

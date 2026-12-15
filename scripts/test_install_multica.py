@@ -23,7 +23,11 @@ def val(flag): return a[a.index(flag)+1]
 def created(kind, obj):
  number=max([int(x['id'].split('-')[-1]) for x in d[kind+'s'] if x['id'].startswith(kind+'-') and x['id'].split('-')[-1].isdigit()]+[0])+1
  obj['id']=kind+'-'+str(number); d[kind+'s'].append(obj); return obj
-write = any(a[:2]==x for x in [['skill','import'],['agent','create'],['agent','update'],['squad','create'],['squad','update']]) or a[:3] in [['agent','skills','add'],['agent','skills','set'],['squad','member','add'],['squad','member','remove'],['squad','member','set-role']]
+skill_edit = a[:2] == ['skill','update'] or a[:3] in [['skill','files','upsert'],['skill','files','delete']]
+skill_target = a[3] if a[:2] == ['skill','files'] else a[2] if skill_edit else None
+if skill_edit and (os.getenv('DENY_SKILL_UPDATE') or os.getenv('DENY_SKILL_ID') == skill_target) and d['writes'] >= int(os.getenv('DENY_SKILL_AFTER','0')):
+ print('Forbidden: you cannot manage this skill',file=sys.stderr); sys.exit(4)
+write = skill_edit or any(a[:2]==x for x in [['skill','import'],['agent','create'],['agent','update'],['squad','create'],['squad','update']]) or a[:3] in [['agent','skills','add'],['agent','skills','set'],['squad','member','add'],['squad','member','remove'],['squad','member','set-role']]
 if write:
  d['writes']+=1
  if os.getenv('FAIL_AT') == str(d['writes']): p.write_text(json.dumps(d)); sys.exit(7)
@@ -36,13 +40,30 @@ elif a[:2] == ['skill','import']:
  assert name == pathlib.Path(val('--file')).stem
  existing=next((x for x in d['skills'] if x['name'].casefold()==name.casefold()), None)
  strategy=val('--on-conflict')
- if existing:
-  if strategy != 'overwrite': sys.exit(9)
-  existing.update({'name':name,'content':files.pop('SKILL.md'),'files':[{'path':k,'content':v} for k,v in files.items()]})
-  out=existing
- else:
-  if strategy != 'fail': sys.exit(9)
-  out=created('skill', {'name':name,'content':files.pop('SKILL.md'),'files':[{'path':k,'content':v} for k,v in files.items()]})
+ if existing or strategy != 'fail':
+  print('Forbidden: overwriting by archive import is restricted to the creator',file=sys.stderr); sys.exit(9)
+ out=created('skill', {'name':name,'content':files.pop('SKILL.md'),
+                       'files':[{'id':f'file-{i}', 'path':k,'content':v} for i,(k,v) in enumerate(files.items())]})
+elif a[:2] == ['skill','update']:
+ assert '--content-stdin' in a
+ out=next(x for x in d['skills'] if x['id']==a[2])
+ out['content']=sys.stdin.read()
+elif a[:3] == ['skill','files','upsert']:
+ assert '--content-stdin' in a
+ skill=next(x for x in d['skills'] if x['id']==a[3])
+ path=val('--path')
+ out=next((file for file in skill['files'] if file['path']==path),None)
+ if out is None:
+  n=max([int(file['id'].removeprefix('file-')) for file in skill['files']
+         if file['id'].startswith('file-')]+[-1])+1
+  out={'id':f'file-{n}','path':path}
+  skill['files'].append(out)
+ out['content']=sys.stdin.read()
+elif a[:3] == ['skill','files','delete']:
+ assert '--output' not in a
+ skill=next(x for x in d['skills'] if x['id']==a[3])
+ skill['files'].remove(next(file for file in skill['files'] if file['id']==a[4]))
+ out=None
 elif a[:2] == ['skill','get']: out=next(x for x in d['skills'] if x['id']==a[2])
 elif a[:2] == ['agent','create']: out=created('agent',{'name':val('--name'),'runtime_id':val('--runtime-id'),'description':val('--description'),'instructions':val('--instructions'),'skills':[]})
 elif a[:2] == ['agent','get']: out=next(x for x in d['agents'] if x['id']==a[2])
@@ -488,19 +509,69 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(self.state()['writes'], 0)
 
     def test_overwrite_existing_skill_and_create_missing_skills(self):
-        existing = {'id': 'existing', 'name': 'review-paper', 'content': 'old', 'files': [{'path': 'obsolete.txt', 'content': 'old'}]}
-        self.db.write_text(json.dumps({'skills':[existing], 'agents':[], 'squads':[], 'runtimes':[{'id':'runtime-1','name':'Local'}], 'writes':0}))
+        existing = {'id': 'existing', 'name': 'review-paper', 'created_by': 'another-member',
+                    'content': 'old', 'files': [
+                        {'id': 'file-10', 'path': 'references/full-review.md', 'content': 'stale'},
+                        {'id': 'file-11', 'path': 'obsolete.txt', 'content': 'old'},
+                    ]}
+        consumer = {'id': 'foreign-agent', 'name': 'Another Team Reviewer', 'skills': ['existing']}
+        self.db.write_text(json.dumps({'skills':[existing], 'agents':[consumer], 'squads':[], 'runtimes':[{'id':'runtime-1','name':'Local'}], 'writes':0}))
         result = self.run_installer('--overwrite-skills', '--apply')
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn('read-back passed', result.stdout)
         db = self.state()
-        self.assertEqual((len(db['skills']), len(db['agents']), len(db['squads'])), (12, 9, 1))
+        self.assertEqual((len(db['skills']), len(db['agents']), len(db['squads'])), (12, 10, 1))
         skill = next(x for x in db['skills'] if x['name'] == 'review-paper')
         self.assertEqual(skill['id'], 'existing')
+        self.assertEqual(skill['created_by'], 'another-member')
+        self.assertEqual(db['agents'][0], consumer)
         self.assertNotEqual(skill['content'], 'old')
         self.assertNotIn('obsolete.txt', [f['path'] for f in skill['files']])
+        resource = next(f for f in skill['files'] if f['path'] == 'references/full-review.md')
+        self.assertEqual(resource['id'], 'file-10')
+        self.assertNotEqual(resource['content'], 'stale')
         reviewer = next(x for x in db['agents'] if x['name'] == 'Paper Reviewer')
         self.assertIn('existing', reviewer['skills'])
+
+    def test_skill_update_reports_denied_permission_and_keeps_id(self):
+        existing = {'id': 'existing', 'name': 'frame-problem', 'content': 'old', 'files': []}
+        before = {'skills': [existing], 'agents': [], 'squads': [],
+                  'runtimes': [{'id': 'runtime-1', 'name': 'Local'}], 'writes': 0}
+        self.db.write_text(json.dumps(before))
+        result = self.run_installer('--overwrite-skills', '--apply', DENY_SKILL_UPDATE='1')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('Could not update shared skill frame-problem (existing)', result.stderr)
+        self.assertIn('Multica denied permission', result.stderr)
+        self.assertEqual(self.state(), before)
+
+    def test_skip_only_unchanged_permission_denied_skill(self):
+        blocked = {'id': 'blocked', 'name': 'frame-problem', 'content': 'old',
+                   'created_by': 'other-user', 'files': []}
+        stale = {'id': 'own', 'name': 'ub-review', 'content': 'old', 'files': []}
+        before = {'skills': [blocked, stale], 'agents': [], 'squads': [],
+                  'runtimes': [{'id': 'runtime-1', 'name': 'Local'}], 'writes': 0}
+        self.db.write_text(json.dumps(before))
+        result = self.run_installer('--overwrite-skills', '--skip-uneditable-skills', '--apply',
+                                    DENY_SKILL_ID='blocked')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn('Skipped shared skill frame-problem (blocked): update permission denied', result.stdout)
+        self.assertIn('Updated shared skill ub-review: own', result.stdout)
+        self.assertEqual(self.state()['skills'][0], blocked)
+        lead = next(agent for agent in self.state()['agents'] if agent['name'] == 'Lead')
+        self.assertEqual(lead['skills'], ['blocked'])
+
+    def test_skip_flag_still_stops_on_partial_or_nonpermission_failure(self):
+        before = {'skills': [{'id': 'existing', 'name': 'frame-problem', 'content': 'old', 'files': []}],
+                  'agents': [], 'squads': [], 'runtimes': [{'id': 'runtime-1', 'name': 'Local'}], 'writes': 0}
+        for env, expected in [({'DENY_SKILL_UPDATE': '1', 'DENY_SKILL_AFTER': '1'}, 'partially updated'),
+                              ({'FAIL_AT': '1'}, 'failed (exit 7)')]:
+            with self.subTest(env=env):
+                self.db.write_text(json.dumps(before))
+                result = self.run_installer('--overwrite-skills', '--skip-uneditable-skills', '--apply', **env)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(expected, result.stderr)
+                self.assertNotIn('Skipped shared skill', result.stdout)
+                self.assertEqual(self.state()['agents'], [])
 
     def test_ambiguous_skill_names_abort_before_overwrite(self):
         self.db.write_text(json.dumps({'skills':[{'id':'one','name':'review-paper'}, {'id':'two','name':'REVIEW-PAPER'}], 'agents':[], 'squads':[], 'runtimes':[{'id':'runtime-1','name':'Local'}], 'writes':0}))

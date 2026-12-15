@@ -61,7 +61,7 @@ For prefixed or custom squad updates the existing leader must match the selected
 
 ### Update a shared skill
 
-Setup reuses a shared skill when its content and resource files match. A different version or a custom skill with the same name stops the update before any workspace writes. If a replacement is intended, review the affected consumers and run these commands with the skill creator's account. [Multica skill permissions](https://multica.ai/docs/skills)
+Setup reuses a shared skill when its content and resource files match. A different version or a custom skill with the same name stops the update before workspace writes unless you pass `--overwrite-skills`. With that flag, setup updates the existing skill by ID and reconciles its resource files. Its ID and existing agent bindings are preserved. Run the update as the skill creator or a workspace owner or admin with skill management access. [Multica skill permissions](https://multica.ai/docs/skills)
 
 ```bash
 python3 -B scripts/setup.py --config setup.local.toml --plan --overwrite-skills
@@ -69,7 +69,9 @@ python3 -B scripts/setup.py --config setup.local.toml --apply --overwrite-skills
 python3 -B scripts/setup.py --config setup.local.toml --doctor
 ```
 
-For an upgrade, keep `update_existing = true` in the configuration. The same `--overwrite-skills` flag is available in the lower-level installer. Preview shows the shared skill IDs selected for replacement.
+For an upgrade, keep `update_existing = true` in the configuration. Preview shows the shared skill IDs selected for update. Every agent bound to those IDs can receive the updated content, including agents from other squads. Resource edits and the main content update are separate server operations. If interrupted, review the named skill and rerun the plan to see what remains.
+
+To continue when Multica denies permission to edit an existing shared skill, add `--skip-uneditable-skills` to both the plan and apply commands. Setup keeps that skill's current content and ID and lists it in the output and local setup journal. Agents can be bound to this older workspace version. The skip applies only when the denied update left the skill unchanged. Missing skills, other errors and partially updated packages still stop the install. A standalone `--doctor` checks for exact package contents and will flag any remaining differences.
 
 ## Existing squad names
 

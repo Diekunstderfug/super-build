@@ -91,6 +91,26 @@ class SetupTests(unittest.TestCase):
                 self.invoke('--apply')
         self.assertEqual(json.loads(self.db.read_text())['writes'], 0)
 
+    def test_apply_reports_skipped_shared_skill_across_squads(self):
+        skill = {'id': 'foreign', 'name': 'ub-review', 'created_by': 'other-user',
+                 'content': 'workspace version', 'files': []}
+        self.db.write_text(json.dumps({'skills': [skill], 'agents': [], 'squads': [],
+                                       'runtimes': [{'id': 'runtime-1'}], 'writes': 0}))
+        with patch.dict(os.environ, {'DENY_SKILL_ID': 'foreign'}), \
+                patch.object(setup.bootstrap_tools, 'install', return_value={'state': 'host-checked'}):
+            output = self.invoke('--apply', '--overwrite-skills', '--skip-uneditable-skills')
+        self.assertEqual(output.count('Skipped shared skill ub-review'), 1)
+        self.assertIn('Setup configured with skipped skills', output)
+        installed = json.loads(self.db.read_text())
+        self.assertEqual(installed['skills'][0], skill)
+        self.assertEqual(len(installed['squads']), 2)
+        reviewer = next(a for a in installed['agents'] if a['name'] == 'Test & Code Review Engineer')
+        self.assertIn('foreign', reviewer['skills'])
+        journal = next(p for p in (setup.ROOT / '.multica/setup').glob('*.json') if not p.name.endswith('.before.json'))
+        skipped = json.loads(journal.read_text())['skipped_skills']
+        self.assertEqual(skipped, {'ub-review': {'id': 'foreign', 'created_by': 'other-user',
+                                                'reason': 'update permission denied'}})
+
     def test_separate_prefixes_scope_snapshot_refresh_and_doctor(self):
         self.config_file.write_text(self.config_file.read_text().replace(
             '[multica]', '[multica]\nprefix="ops"\nsquad_prefix="Platform"'))

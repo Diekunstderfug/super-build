@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `--overwrite-skills` updates an existing shared skill and its resources by ID. The skill creator or an authorized workspace owner or admin can apply the update. Agents already bound to that ID keep their assignments.
+- `--skip-uneditable-skills` keeps the existing workspace version when Multica denies an update before the skill changes. Setup reports the skipped skill and continues with the remaining skills and squads.
+
 ## v1.2.1
 
 ### Changed

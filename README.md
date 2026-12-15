@@ -131,7 +131,7 @@ On Windows use `py -3.12` in place of `python3`. See the [dependency guide](docs
 
 ## Upgrade an existing installation
 
-Use the updated source with your **existing** `setup.local.toml`. Keep the workspace, runtime and selected squads. Run as the owner of the installed skills. Edit these settings under `[multica]` for a deliberate refresh.
+Use the updated source with your **existing** `setup.local.toml`. Keep the workspace, runtime and selected squads. Edit these settings under `[multica]` for a deliberate refresh.
 
 ```toml
 prefix = "GC"
@@ -145,7 +145,7 @@ Use the prefixes already present in your installed names. For a shared prefix, o
 python3 -B scripts/setup.py --config setup.local.toml --plan
 ```
 
-Check the target IDs, Lead, skill bindings and squad membership before applying. The refresh binds the selected agents to verified shared skill IDs. It imports any missing shared skills and keeps legacy prefixed skill copies in the workspace. Refresh can replace extra skill bindings and agent memberships. Review any shared skill content conflict with its owner before choosing to overwrite it.
+Check the target IDs, Lead, skill bindings and squad membership before applying. The refresh binds the selected agents to verified shared skill IDs and imports missing skills. It keeps legacy prefixed skill copies in the workspace. If an existing shared skill differs, an authorized skill manager can update it in place with `--overwrite-skills`. [Shared skill updates](docs/multica-installation.md#update-a-shared-skill)
 
 ```bash
 python3 -B scripts/setup.py --config setup.local.toml --apply
@@ -153,6 +153,24 @@ python3 -B scripts/setup.py --config setup.local.toml --doctor
 ```
 
 See the [upgrade guide](docs/multica-installation.md#shared-server-prefixes) for custom squad names and skill ownership. For manual setup, use the [Multica integration guide](integrations/multica/README.md).
+
+### Update shared skills and report permission skips
+
+With `--overwrite-skills`, setup updates an existing shared skill and its resource files in place. Its ID and agent bindings stay the same, and all agents using that ID can receive the updated content. A skill creator or an authorized workspace owner or admin can run the update.
+
+Use the prefixes already installed. This example uses `GCV2` for both agents and squads. Preview the targets, then apply from the same checkout and configuration.
+
+```bash
+python3 -B scripts/setup.py --config setup.local.toml \
+  --prefix GCV2 --squad-prefix GCV2 \
+  --plan --overwrite-skills --skip-uneditable-skills
+
+python3 -B scripts/setup.py --config setup.local.toml \
+  --prefix GCV2 --squad-prefix GCV2 \
+  --apply --overwrite-skills --skip-uneditable-skills
+```
+
+If Multica denies permission before a skill changes, setup keeps the workspace version, reports the name, ID and reason, and continues. The local setup journal also records the skip. An incomplete update or a different error still stops setup. A later `--doctor` checks for an exact content match and flags any skipped skills that still differ. [Shared skill update details](docs/multica-installation.md#update-a-shared-skill)
 
 ## What makes Lead select a role?
 
