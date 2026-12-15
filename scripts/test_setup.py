@@ -34,14 +34,45 @@ class SetupTests(unittest.TestCase):
         patch.dict(os.environ, {'PATH': str(self.folder) + os.pathsep + os.environ['PATH'], 'FAKE_DB': str(self.db)}).start()
 
     def invoke(self, *args):
-        with patch.object(sys, 'argv', ['setup.py', '--config', str(self.config_file), *args]), contextlib.redirect_stdout(io.StringIO()):
+        output = io.StringIO()
+        with patch.object(sys, 'argv', ['setup.py', '--config', str(self.config_file), *args]), contextlib.redirect_stdout(output):
             setup.main()
+        return output.getvalue()
+
+    def summary(self, *args):
+        # Setup writes progress messages around the JSON report.
+        text = self.invoke(*args)
+        report, _ = json.JSONDecoder().raw_decode(text[text.index('{'):])
+        return report
 
     def test_plan_never_provisions_or_writes_remote_objects(self):
         with patch.object(setup.bootstrap_tools, 'install') as install:
-            self.invoke('--plan')
+            plan = self.summary('--plan')
             install.assert_not_called()
+        self.assertEqual(plan['squad_names']['software-delivery'], 'Software Delivery Squad')
         self.assertEqual(json.loads(self.db.read_text())['writes'], 0)
+
+    def test_plan_shows_selected_squad_names_with_shared_prefix(self):
+        plan = self.summary('--plan', '--prefix', 'GC-')
+        self.assertEqual(plan['prefix'], 'GC')
+        self.assertEqual(plan['squad_prefix'], 'GC')
+        self.assertEqual(plan['squads'], ['software-delivery', 'open-research'])
+        self.assertEqual(plan['squad_names'], {'software-delivery': 'GC-Software Delivery Squad',
+                                               'open-research': 'GC-Open Research Squad'})
+        self.assertEqual(json.loads(self.db.read_text())['writes'], 0)
+
+    def test_squad_prefix_override_is_independent_of_the_agent_prefix(self):
+        self.config_file.write_text(self.config_file.read_text().replace(
+            '[multica]', '[multica]\nprefix="GC"\nsquad_prefix="Platform"'))
+        plan = self.summary('--plan', '--squad-prefix', 'Design')
+        self.assertEqual(plan['prefix'], 'GC')
+        self.assertEqual(plan['squad_names']['software-delivery'], 'Design-Software Delivery Squad')
+        _, args, *_ = setup.config(self.config_file, prefix='Other')
+        self.assertEqual(args.catalog.squad_prefix, 'Platform')
+        self.assertEqual(args.catalog.agents['lead'][0], 'Other-Lead')
+        _, args, *_ = setup.config(self.config_file, squad_prefix='')
+        self.assertEqual(args.catalog.squad_name('software-delivery'), 'Software Delivery Squad')
+        self.assertEqual(args.catalog.agents['lead'][0], 'GC-Lead')
 
     def test_apply_then_doctor_and_idempotent_refresh(self):
         with patch.object(setup.bootstrap_tools, 'install', return_value={'state': 'host-checked'}):
@@ -60,8 +91,9 @@ class SetupTests(unittest.TestCase):
                 self.invoke('--apply')
         self.assertEqual(json.loads(self.db.read_text())['writes'], 0)
 
-    def test_prefixed_config_scopes_snapshot_refresh_and_doctor(self):
-        self.config_file.write_text(self.config_file.read_text().replace('[multica]', '[multica]\nprefix="ops"'))
+    def test_separate_prefixes_scope_snapshot_refresh_and_doctor(self):
+        self.config_file.write_text(self.config_file.read_text().replace(
+            '[multica]', '[multica]\nprefix="ops"\nsquad_prefix="Platform"'))
         foreign = {'name': 'ub-review', 'id': 'foreign', 'content': 'custom', 'files': []}
         self.db.write_text(json.dumps({'skills': [foreign], 'agents': [], 'squads': [],
                                        'runtimes': [{'id': 'runtime-1'}], 'writes': 0}))
@@ -70,15 +102,21 @@ class SetupTests(unittest.TestCase):
         installed = json.loads(self.db.read_text())
         self.assertEqual(installed['skills'][0], foreign)
         self.assertEqual({s['name'] for s in installed['squads']},
-                         {'ops-Software Delivery Squad', 'ops-Open Research Squad'})
+                         {'Platform-Software Delivery Squad', 'Platform-Open Research Squad'})
+        self.assertTrue(all(a['name'].startswith('ops-') for a in installed['agents']))
         _, args, profiles, _, _ = setup.config(self.config_file)
         path = self.folder / 'snapshot.json'
         setup.snapshot_managed(args, profiles, path)
         snapshot = json.loads(path.read_text())
         self.assertEqual(len(snapshot['skills']), 12)
         self.assertTrue(all(s['name'].startswith('ops-') for s in snapshot['skills']))
+        self.assertEqual(snapshot['squad_prefix'], 'Platform')
+        self.assertEqual({s['name'] for s in snapshot['squads']}, {s['name'] for s in installed['squads']})
         with patch.object(setup.bootstrap_tools, 'doctor', return_value={}):
-            self.invoke('--doctor')
+            report = self.summary('--doctor')
+            self.assertEqual(report['squad_prefix'], 'Platform')
+            self.assertEqual(report['squad_names'], {'software-delivery': 'Platform-Software Delivery Squad',
+                                                     'open-research': 'Platform-Open Research Squad'})
             installed['skills'] = [s for s in installed['skills'] if s['name'] != 'ops-ub-review']
             self.db.write_text(json.dumps(installed))
             with self.assertRaisesRegex(ValueError, 'Missing skill: ops-ub-review'):

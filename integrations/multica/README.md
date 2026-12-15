@@ -10,7 +10,7 @@ Configure the profiles and methods useful for your work. Single-owner work can g
 
 ## Prepare and configure agents
 
-From the repository root, prepare the bundle for the target installation. On shared servers add `--prefix team-a` to preparation and substitute `build/multica/prefixes/team-a/` for `build/multica/` throughout this guide. Use the prefixed role and squad names, and the prefixed skill archives. Follow the [naming guide](../../docs/multica-installation.md#shared-server-prefixes) for existing installations.
+From the repository root, prepare the bundle for the target installation. For a shared prefix use `--prefix team-a` and open `build/multica/prefixes/team-a/`. With `--prefix team-a --squad-prefix Platform` open `build/multica/prefixes/team-a.Platform/`. Use the role names, squad names and skill archives for that installation. Follow the [naming guide](../../docs/multica-installation.md#shared-server-prefixes) for existing installations.
 
 ```bash
 python3 -B scripts/prepare.py
@@ -91,9 +91,14 @@ The reviewer returns one verdict in the same discussion. Respect the triggering 
 
 ## Add coordination when needed
 
+Use the exact squad name in the generated `bundle.json` under `squads.<profile>.name`. For example, preparing with `--prefix team-a` gives the `research-engineering` profile the display name `team-a-Engineering Practice Squad`. Select `team-a-Lead` and members from the same installation. Without a prefix the corresponding names are `Engineering Practice Squad` and `Lead`.
+
+For a new squad, replace the example prefix and UUIDs with your own. Use the returned squad ID for member additions. If the squad already exists, [verify its name and leader before updating it](../../docs/multica-installation.md#shared-server-prefixes).
+
 ```bash
-multica squad create --name "Engineering Practice" --leader <lead-agent-id> --output json
-multica squad member add <squad-id> --member-id <specialist-agent-id> \
+multica --workspace-id WORKSPACE_UUID squad create \
+  --name "team-a-Engineering Practice Squad" --leader LEAD_UUID --output json
+multica --workspace-id WORKSPACE_UUID squad member add SQUAD_UUID --member-id ANALYST_UUID \
   --type agent --role "Owns data exploration and evidence analysis" --output json
 ```
 

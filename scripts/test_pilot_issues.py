@@ -57,7 +57,7 @@ class FakeClient:
             assert args[-1] == '--no-start'
             issue = next(i for i in self.issues if i['id'] == args[2])
             issue['assignee_id'] = args[4]
-            issue['assignee_type'] = 'squad' if args[4].startswith('squad-') else 'agent'
+            issue['assignee_type'] = 'squad' if any(s['id'] == args[4] for s in self.squads) else 'agent'
             return copy.deepcopy(issue)
         if args[:2] == ('issue', 'runs'):
             return self.runs
@@ -152,6 +152,38 @@ class PilotTests(unittest.TestCase):
         batches = {pilot.batch_name(pilot.Catalog(prefix), batch) for prefix, batch in
                    [('', 'blue-dev-v1'), ('blue', 'dev-v1'), ('blue-dev', 'v1')]}
         self.assertEqual(len(batches), 3)
+
+    def test_batch_tracks_both_prefixes_without_changing_existing_identities(self):
+        self.assertEqual(pilot.batch_name(pilot.Catalog('GC', 'GC-'), 'v1'), 'GC.v1')
+        self.assertEqual(pilot.batch_name(pilot.Catalog('GC', 'Platform'), 'v1'), 'GC.Platform.v1')
+        pairs = [('GC', 'Platform'), ('GC', 'Other'), ('Other', 'Platform'), ('', 'Platform'),
+                 ('GC', ''), ('GC', 'GC'), ('', '')]
+        self.assertEqual(len({pilot.batch_name(pilot.Catalog(*p), 'v1') for p in pairs}), len(pairs))
+
+    def test_split_prefix_seed_and_launch_verify_the_agent_leader(self):
+        catalog = pilot.Catalog('GC', 'Platform')
+        batch = pilot.batch_name(catalog, 'demo')
+        self.client.agents.extend([{'name': 'GC-' + a['name'], 'id': 'gc-' + a['id']}
+                                   for a in self.client.agents])
+        squad = {'name': 'Platform-Software Delivery Squad', 'id': 'platform-squad', 'leader_id': 'gc-lead'}
+        self.client.squads.append(squad)
+        cases = [c for c in CASES if c['id'] in ('P11', 'P12')]
+        with self.assertRaisesRegex(pilot.PilotError, 'leader'):
+            pilot.seed(self.client, batch, 'project-test', self.root, cases, True,
+                       catalog=pilot.Catalog('', 'Platform'))
+        self.assertFalse(self.client.issues)
+        with contextlib.redirect_stdout(io.StringIO()):
+            report = pilot.seed(self.client, batch, 'project-test', self.root, cases, True, catalog=catalog)
+        self.assertEqual(report[0]['agent_id'], 'gc-software-engineer')
+        self.assertEqual(report[0]['reviewer_id'], 'gc-test-code-review-engineer')
+        self.assertEqual(report[1]['squad_id'], 'platform-squad')
+        squad['leader_id'] = 'lead'
+        with self.assertRaisesRegex(pilot.PilotError, 'GC-Lead'):
+            pilot.launch(self.client, batch, 'project-test', 'P12', True, self.root, catalog=catalog)
+        self.assertEqual(self.client.issues[1]['status'], 'backlog')
+        squad['leader_id'] = 'gc-lead'
+        pilot.launch(self.client, batch, 'project-test', 'P12', True, self.root, catalog=catalog)
+        self.assertEqual(self.client.issues[1]['status'], 'todo')
 
     def test_ambiguous_pair_reviewer_stops_mixed_batch_before_writes(self):
         reviewer = next(a for a in self.client.agents if a['id'] == 'test-code-review-engineer')

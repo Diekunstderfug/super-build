@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import prepare
-from catalog import Catalog
+from catalog import Catalog, add_prefix_options
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -265,7 +265,7 @@ def main(args):
             raise InstallError(f'Cannot confirm identity of existing squad {squad_name}')
         # A custom base such as "dev-Delivery" under "blue" could otherwise
         # replace "blue-dev-Delivery" owned by a different installation.
-        if (args.catalog.prefix or args.squad_name is not None) and (
+        if (args.catalog.prefix or args.catalog.squad_prefix or args.squad_name is not None) and (
                 'lead' not in reuse_agents or str(squad_detail.get('leader_id')) != reuse_agents['lead']):
             raise InstallError(f'Cannot update {squad_name}: its leader does not match {specs["lead"][0]}')
         current_members = collection(cli(args, ['squad', 'member', 'list', squad_id]), 'members')
@@ -288,7 +288,8 @@ def main(args):
         if len(set(human_ids)) != len(human_ids):
             raise InstallError('Cannot safely update squad with duplicate human members')
     print(f'Profile: {args.profile or "CLI default"}\nWorkspace: {args.workspace_id}\nRuntime: {args.runtime_id}\nSquad: {squad_name}\nSquad workflow: {args.squad_profile}')
-    print(f'Installation prefix: {args.catalog.prefix or "(none)"}')
+    print(f'Agent and skill prefix: {args.catalog.prefix or "(none)"}')
+    print(f'Squad prefix: {args.catalog.squad_prefix or "(none)"}')
     print('Verify the effective server and account separately with multica config show and multica auth status.')
     print('Agents: ' + ', '.join(x[0] for x in specs.values()))
     print('Skills: ' + ', '.join(skill_names))
@@ -408,7 +409,7 @@ def parse_args():
     parser.add_argument('--runtime-id', required=True, help='Runtime ID for all reusable agents')
     parser.add_argument('--profile', help='Configured Multica CLI profile')
     parser.add_argument('--squad-profile', choices=(*prepare.SQUADS, 'all'), default='research-engineering', help='Workflow policy and squad membership')
-    parser.add_argument('--prefix', default='', help='Prefix for agents, squads and skills, e.g. team-a')
+    add_prefix_options(parser)
     parser.add_argument('--squad-name', '--name-prefix', dest='squad_name',
                         help='Custom squad base name only. Legacy --name-prefix is an alias for --squad-name.')
     parser.add_argument('--apply', action='store_true', help='Create objects after read-only preflight (default is preview)')
@@ -416,7 +417,7 @@ def parse_args():
     parser.add_argument('--reuse-existing', action='store_true', help='Reuse exactly compatible existing agents and skills; preserve additional agent skill bindings')
     parser.add_argument('--update-existing', action='store_true', help='Update matching agents, skills and squad in place, replacing managed skill bindings and squad agent roster')
     args = parser.parse_args()
-    args.catalog = Catalog(args.prefix)
+    args.catalog = Catalog(args.prefix, args.squad_prefix)
     return args
 
 

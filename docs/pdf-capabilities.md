@@ -15,6 +15,8 @@ Give the Paper Reviewer:
 
 A named skill is an instruction package. A Python library, command-line program, model, or rendering service is an execution dependency. Registering a skill does not by itself install those dependencies, enable image understanding, or verify that a remote Multica runtime can access the paper.
 
+Provision Docling, model assets, Poppler or Tesseract on the worker with [the optional dependency installer](skill-dependencies.md).
+
 ## Actual skill options
 
 | Option | Useful capability | Recommendation and boundary |

@@ -15,45 +15,49 @@ Add `--apply` after checking the target and preview. A member UUID is not a runt
 
 Select `research-engineering`, `open-research`, `analytics-engineering`, `software-delivery`, or `engineering-design` for one preset. Use `--squad-name NAME` for one customized squad; it cannot be combined with `all`. Every preset uses the shared nine-role pool from [the registry](../scripts/catalog.py). Membership means availability, not mandatory dispatch.
 
-| Preset | Default installed name |
-| --- | --- |
-| `research-engineering` | Engineering Practice Squad |
-| `open-research` | Open Research Squad |
-| `analytics-engineering` | Analytics Engineering Squad |
-| `software-delivery` | Software Delivery Squad |
-| `engineering-design` | Engineering Design Squad |
+Use the preset key in `squad_profiles` or `--squad-profile`. Select the full display name when assigning a Multica issue. The installation prefix applies to **every selected squad**.
+
+| Preset key | Default display name | Display name with `--prefix team-a` |
+| --- | --- | --- |
+| `research-engineering` | Engineering Practice Squad | `team-a-Engineering Practice Squad` |
+| `open-research` | Open Research Squad | `team-a-Open Research Squad` |
+| `analytics-engineering` | Analytics Engineering Squad | `team-a-Analytics Engineering Squad` |
+| `software-delivery` | Software Delivery Squad | `team-a-Software Delivery Squad` |
+| `engineering-design` | Engineering Design Squad | `team-a-Engineering Design Squad` |
 
 ## Shared server prefixes
 
-Choose one unique prefix per installation in a shared workspace. Use letters, digits and single hyphens. A final hyphen is optional. The longest generated skill name must fit 64 characters. Prefixes differing only by case share lowercase skill names, so reserve them as one team name. Use the same spelling for every operation.
+Use `prefix` for agents and skills. Squads inherit it by default. Set `squad_prefix` to control squad names independently. Either setting accepts letters, digits and single hyphens, with an optional final hyphen. The longest generated skill name must fit 64 characters. Prefixes differing only by case share lowercase skill names.
 
 ```toml
 [multica]
 prefix = "team-a"
+squad_prefix = "Platform"
 # Keep your workspace_id, runtime_id and selected squad_profiles here.
 ```
 
-| Target | With `team-a` |
+| Target | With `prefix = "team-a"` and `squad_prefix = "Platform"` |
 | --- | --- |
 | Agent | `team-a-Software Engineer` |
-| Squad | `team-a-Software Delivery Squad` |
+| Squad | `Platform-Software Delivery Squad`, led by `team-a-Lead` |
 | Skill and archive | `team-a-ub-review` and `team-a-ub-review.zip` |
-| Generated bundle | `build/multica/prefixes/team-a/` |
+| Generated bundle | `build/multica/prefixes/team-a.Platform/` |
 
-Set `prefix` in the configuration used for plan, apply and doctor. A command-line `--prefix` overrides that value for one invocation. For workspace configuration alone, preview this example and repeat with `--apply` after checking names and IDs.
+Keep both settings consistent for plan, apply and doctor. Each CLI flag overrides the corresponding configuration value for one invocation. Supply `squad_prefix = ""` or `--squad-prefix ""` to select unprefixed squads with prefixed agents. For workspace configuration alone, preview this example and repeat with `--apply` after checking names and IDs.
 
 ```bash
 python3 -B scripts/install_multica.py --workspace-id WORKSPACE_UUID \
-  --runtime-id RUNTIME_UUID --prefix team-a --squad-profile all --update-existing
+  --runtime-id RUNTIME_UUID --prefix team-a --squad-prefix Platform \
+  --squad-profile all --update-existing
 ```
 
-Use `python3 -B scripts/prepare.py --prefix team-a` for manual import. Use the same `--prefix` for pilot fixtures, seed and launch. The pilot scopes batch names and resolves the direct assignee, reviewer and squad in that installation. `--squad-name` and pilot `--squad-map` take **base names**. For example, `--squad-name Delivery` produces `team-a-Delivery`. Local profile keys, runtime overrides and native CLI skill directories remain unchanged. Workspace permissions still control access.
+Run `python3 -B scripts/prepare.py --prefix team-a --squad-prefix Platform` for manual import. Use both flags for pilot fixtures, seed and launch. `--squad-name` and pilot `--squad-map` take base names. For example, `--squad-name Delivery` with these flags selects `Platform-Delivery`. Different prefixes produce a directory with both values separated by a dot. An empty component is shown as `_`. Matching prefixes use one component as before.
 
-**Upgrading an existing server.** Omit the prefix to retain original unprefixed names. If only your agents and squads already have a prefix, supply it during update. The installer creates missing prefixed skills, verifies their content and binds those IDs to your agents. Global skills and other teams' objects remain in place. There is no fallback by suffix. A different prefix selects different targets and does not rename or transfer live work. Review the preview for unintended new objects.
+**Upgrading an existing server.** Copy the prefixes from the installed agent and squad names. Leave both settings absent for original unprefixed names. Missing skills are imported using the agent prefix and bound by ID. Review the preview for unintended new objects. To migrate a squad to a different prefix while preserving its ID, verify its ID and leader and [rename that squad explicitly](#existing-squad-names) before running the upgrade.
 
-For prefixed or custom squad updates the existing leader must match the selected Lead ID. A mismatched owner can indicate another installation with the same display name. Inspect the squad, profile and prefix before retrying. The pilot checks the prefixed leader too. For example, `--prefix team-a --batch v1` uses `team-a.v1` as the directory and ticket identity, distinct from the unprefixed batch `team-a-v1`.
+For prefixed or custom squad updates the existing leader must match the selected Lead ID. A mismatched owner can indicate another installation with the same display name. The pilot checks the leader against the agent prefix before assigning or launching a squad. The example above uses `team-a.Platform.v1` for `--batch v1`. The original shared-prefix configuration keeps `team-a.v1`.
 
-**CLI compatibility.** The lower-level installer keeps `--name-prefix` as the legacy alias of `--squad-name`. It only sets the squad's base name. Use `--prefix` to scope all three object types. Multica restricts [overwrites through skill import](https://multica.ai/docs/skills) to the skill creator. Run upgrades under the account that owns the prefixed skills.
+**CLI compatibility.** The lower-level installer keeps `--name-prefix` as the legacy alias of `--squad-name`. Use `--squad-prefix` to set a separate squad prefix. Multica restricts [overwrites through skill import](https://multica.ai/docs/skills) to the skill creator. Run upgrades under the account that owns the prefixed skills.
 
 ## Existing squad names
 

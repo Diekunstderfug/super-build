@@ -173,6 +173,41 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(after['skills'], before['skills'])
         self.assertTrue(all(item['name'].startswith('gc-') for item in after['skills']))
 
+    def test_separate_squad_prefix_reuses_agents_and_guards_upgrades(self):
+        initial = self.run_installer('--prefix', 'GC', '--apply')
+        self.assertEqual(initial.returncode, 0, initial.stderr)
+        before = self.state()
+        squad_args = ('--squad-profile', 'software-delivery', '--squad-prefix', 'Platform-',
+                      '--squad-name', 'Delivery')
+        result = self.run_installer('--prefix', 'GC', *squad_args, '--reuse-existing', '--apply')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        installed = self.state()
+        squad = installed['squads'][-1]
+        self.assertEqual(squad['name'], 'Platform-Delivery')
+        self.assertEqual(squad['leader_id'], next(a['id'] for a in before['agents'] if a['name'] == 'GC-Lead'))
+        self.assertEqual(installed['agents'], before['agents'])
+        self.assertEqual(installed['skills'], before['skills'])
+        self.assertIn('Platform-', squad['instructions'])
+        self.assertIn('GC-Lead', squad['instructions'])
+
+        # Even an unprefixed role selection cannot take over another team's squad.
+        for wrong in ('', 'Other'):
+            result = self.run_installer('--prefix', wrong, *squad_args, '--update-existing', '--apply')
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn('leader does not match', result.stderr)
+            self.assertEqual(self.state(), installed)
+
+        squad['instructions'] = 'stale'
+        self.db.write_text(json.dumps(installed))
+        result = self.run_installer('--prefix', 'GC', *squad_args, '--update-existing', '--apply')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        updated = self.state()
+        self.assertEqual(updated['squads'][:-1], before['squads'])
+        self.assertEqual(updated['squads'][-1]['id'], squad['id'])
+        self.assertIn('Platform-', updated['squads'][-1]['instructions'])
+        self.assertEqual(updated['skills'], before['skills'])
+        self.assertEqual(updated['agents'], before['agents'])
+
     def test_legacy_name_prefix_remains_a_literal_squad_name(self):
         result = self.run_installer('--name-prefix', 'ops', '--update-existing')
         self.assertEqual(result.returncode, 0, result.stderr)

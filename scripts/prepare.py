@@ -10,7 +10,7 @@ import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
-from catalog import Catalog, ROLES, SQUADS, SKILLS
+from catalog import Catalog, ROLES, SQUADS, SKILLS, add_prefix_options
 
 SQUAD_POLICY_COMMON = {
     profile: ("squads/research-common.md" if profile == "open-research" else "squads/common.md")
@@ -121,7 +121,7 @@ def prepare(root=ROOT, catalog=None):
     for profile in SQUADS:
         squad_common = read_text(root, SQUAD_POLICY_COMMON[profile])
         prompts[f"squads/{profile}.md"] = catalog.prompt(
-            squad_common + "\n\n" + read_text(root, f"squads/{profile}.md") + "\n"
+            squad_common + "\n\n" + read_text(root, f"squads/{profile}.md") + "\n", squad=True
         )
     # Preserve the original default path for existing manual installation steps.
     prompts["squad.md"] = prompts["squads/research-engineering.md"]
@@ -179,7 +179,8 @@ def prepare(root=ROOT, catalog=None):
 if __name__ == "__main__":
     try:
         parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument('--prefix', default='', help='Prefix for Multica agents, squads and skills')
-        prepare(catalog=Catalog(parser.parse_args().prefix))
+        add_prefix_options(parser)
+        args = parser.parse_args()
+        prepare(catalog=Catalog(args.prefix, args.squad_prefix))
     except (OSError, ValueError) as error:
         raise SystemExit(f"Preparation failed: {error}") from error

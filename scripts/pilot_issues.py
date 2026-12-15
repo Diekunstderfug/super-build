@@ -10,7 +10,7 @@ import subprocess
 import sys
 from typing import NamedTuple
 
-from catalog import Catalog, SQUADS
+from catalog import Catalog, SQUADS, add_prefix_options
 from pilot_cases import CASES, FIXTURES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -72,8 +72,7 @@ def marker(batch, case):
 def batch_name(catalog, batch):
     if not re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,47}', batch):
         raise PilotError('Batch must be a short letter-led identifier using letters, digits, _ or -')
-    # Neither component can contain a dot. Preserve existing unprefixed markers.
-    return f'{catalog.prefix}.{batch}' if catalog.prefix else batch
+    return f'{catalog.installation_key}.{batch}' if catalog.installation_key else batch
 
 
 class Target(NamedTuple):
@@ -103,13 +102,13 @@ def resolve_targets(client, cases, squad_names, catalog):
             name = catalog.squad_name(key, (squad_names or {}).get(key))
             squad = resolve('squad', name)
             target = Target('squad', str(squad['id']))
-            if catalog.prefix and name not in checked_squads:
+            if (catalog.prefix or catalog.squad_prefix) and name not in checked_squads:
                 leader = resolve('agent', catalog.agents['lead'][0])
                 if 'leader_id' not in squad:
                     squad = obj(client.call('squad', 'get', target.owner))
                 if (str(squad['id']) != target.owner or squad.get('name') != name
                         or str(squad.get('leader_id')) != str(leader['id'])):
-                    raise PilotError(f'Cannot confirm the prefixed leader of {name}')
+                    raise PilotError(f'Cannot confirm the expected leader {catalog.agents["lead"][0]} of {name}')
                 checked_squads.add(name)
         else:
             owner = str(resolve('agent', catalog.agents[case['agent']][0])['id'])
@@ -260,7 +259,7 @@ def main():
     parser.add_argument('--workspace-id')
     parser.add_argument('--project-id')
     parser.add_argument('--profile')
-    parser.add_argument('--prefix', default='', help='Use this installation prefix for targets and batch')
+    add_prefix_options(parser)
     parser.add_argument('--batch', default='pilot-v2')
     parser.add_argument('--workdir', type=Path)
     parser.add_argument('--cases', default=','.join(c['id'] for c in CASES))
@@ -272,7 +271,7 @@ def main():
     args = parser.parse_args()
     if args.list:
         print(json.dumps(CASES, indent=2)); return
-    catalog = Catalog(args.prefix)
+    catalog = Catalog(args.prefix, args.squad_prefix)
     args.batch = batch_name(catalog, args.batch)
     if args.init_fixtures:
         if not args.workdir or not args.workdir.is_absolute() or args.launch or args.apply:

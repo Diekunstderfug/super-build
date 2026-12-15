@@ -2,7 +2,7 @@
 
 A starter kit for engineering, research and analysis in Multica. Assign a fix to one engineer, add an independent reviewer or coordinate specialists across teams. The kit includes **9 agent roles, 12 method skills and 5 squad presets**. Multica runs the agents on your chosen runtime.
 
-[Install](#install-and-test-a-fresh-workspace) · [Upgrade](#upgrade-an-existing-installation) · [Try a task](#try-a-task) · [Review decisions](#review-decisions) · [Squad rosters](#squad-rosters) · [Download v1.1.0](https://github.com/gcgloven/multiagent-engineer-practices/releases/tag/v1.1.0) · [What changed](docs/releases/v1.1.0.md)
+[Install](#install-and-test-a-fresh-workspace) · [Upgrade](#upgrade-an-existing-installation) · [Optional dependencies](#optional-skill-dependencies) · [Try a task](#try-a-task) · [Review decisions](#review-decisions) · [Squad rosters](#squad-rosters) · [Latest release](https://github.com/gcgloven/multiagent-engineer-practices/releases/latest) · [Changelog](CHANGELOG.md)
 
 ## Quick overview
 
@@ -40,7 +40,7 @@ Assign **Software Engineer** and give the engineer the exact reviewer ID or a co
 
 ### Squad
 
-Assign **Engineering Design Squad**.
+Assign **Engineering Design Squad** using its installed display name, such as **Platform-Engineering Design Squad** when `squad_prefix = "Platform"`.
 
 > The API and import worker interpret file size limits differently. Have the owners agree on one rule, identify compatibility risks and propose a rollout with acceptance tests. Return the design for approval before implementation.
 
@@ -68,7 +68,7 @@ In the [worked example](docs/software-review-handoff.md#worked-handoff), two pat
 
 Already installed? Go to [Upgrade](#upgrade-an-existing-installation).
 
-On the Linux host that runs the agents, sign in as the runtime account and open the extracted [release](https://github.com/gcgloven/multiagent-engineer-practices/releases/tag/v1.1.0) or repository root. Use Git, Python 3.12+ with virtual environment support and an authenticated Multica CLI 0.7.1+.
+On the Linux host that runs the agents, sign in as the runtime account and open the repository root. Use Git, Python 3.12+ with virtual environment support and an authenticated Multica CLI 0.7.1+. If you downloaded a tagged release, follow the README shipped inside its source archive.
 
 ### Find the workspace and runtime
 
@@ -88,20 +88,21 @@ In `setup.local.toml`, fill in `workspace_id` and `runtime_id` under `[multica]`
 
 ### Shared servers
 
-Before planning, edit these two settings under the existing `[multica]` section. Choose your team's prefix or use `prefix = ""` for the original names.
+Set your own prefixes under the existing `[multica]` section before planning. Squads inherit `prefix` when `squad_prefix` is omitted. Set `squad_prefix` to the same value, a different value or `""` for unprefixed squads.
 
 ```toml
-prefix = "team-a"
+prefix = "GC"
+squad_prefix = "Platform"
 update_existing = false
 ```
 
-| With `team-a` | Example |
+| Installed object | Display name |
 | --- | --- |
-| Agent | `team-a-Software Engineer` |
-| Squad | `team-a-Software Delivery Squad` |
-| Skill | `team-a-ub-review` |
+| Agent | `GC-Software Engineer` |
+| Squad | `Platform-Software Delivery Squad`, led by `GC-Lead` |
+| Skill | `gc-ub-review` |
 
-Reserve one unique prefix per team. Skill names are lowercase, so `Team-A` and `team-a` share skill names. Reuse the same spelling for every operation. The installer, bundle generator and pilot tools accept `--prefix team-a`. The legacy `--name-prefix` option sets only a custom squad name.
+Choose prefixes that identify your installation in the shared workspace. Role and squad names keep the chosen case. Skills use lowercase. The setup, installer, bundle generator and pilot scripts accept `--prefix GC --squad-prefix Platform`.
 
 ### Preview and install
 
@@ -116,18 +117,29 @@ python3 -B scripts/setup.py --config setup.local.toml --apply
 python3 -B scripts/setup.py --config setup.local.toml --doctor
 ```
 
-Doctor checks the host and reads back the configuration. To test actual dispatch, start with [pilot P10](docs/new-workspace-pilot.md#pilot-solo-pair-and-squad) on disposable inputs. Use your prefix on every pilot command.
+Doctor checks the host and reads back the configuration, including the full squad names. Use both prefixes for the [pilot](docs/new-workspace-pilot.md#pilot-solo-pair-and-squad).
+
+### Optional skill dependencies
+
+The Linux workspace setup installs pinned quality tools and, by default, a PDF and numerical library pack. Use the separate installer on the worker host or a local workstation to add Docling, its models, Poppler or Tesseract on Windows, Ubuntu or macOS. Start with the preview and add `--apply` to install.
+
+```bash
+python3 scripts/install_skill_dependencies.py --docling --poppler --tesseract
+```
+
+On Windows use `py -3.12` in place of `python3`. See the [dependency guide](docs/skill-dependencies.md) for platform commands, model downloads and verification.
 
 ## Upgrade an existing installation
 
 Use the updated source with your **existing** `setup.local.toml`. Keep the workspace, runtime and selected squads. Run as the owner of the installed skills. Edit these settings under `[multica]` for a deliberate refresh.
 
 ```toml
-prefix = "team-a"
+prefix = "GC"
+squad_prefix = "Platform"
 update_existing = true
 ```
 
-Replace `team-a` with the installed prefix. **Keep `prefix = ""` for an unprefixed installation.** A different prefix selects a separate installation and leaves existing names in place.
+Use the prefixes already present in your installed names. For a shared prefix, omit `squad_prefix` or set both values to the same prefix. Use `prefix = ""` and omit `squad_prefix` for legacy unprefixed names. Changing a prefix selects different names. An upgrade uses exact matches and checks the Lead ID before changing a prefixed squad.
 
 ```bash
 python3 -B scripts/setup.py --config setup.local.toml --plan

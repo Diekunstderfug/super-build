@@ -2,10 +2,13 @@
 [multica]
 workspace_id = "REPLACE-WITH-NEW-WORKSPACE-UUID"
 runtime_id = "REPLACE-WITH-RUNTIME-UUID-FROM-THAT-WORKSPACE"
-# Use the same prefix for plan, apply, doctor and every refresh on a shared server.
-# "team-a" creates team-a-Lead, team-a-Software Delivery Squad and team-a-ub-review.
-# Empty keeps the original unprefixed workspace names.
+# Agents and skills use this prefix. "GC" selects GC-Lead and gc-ub-review.
+# Squads inherit it by default, e.g. GC-Software Delivery Squad.
 prefix = ""
+# Optional. Set the same value, a different value, or "" for unprefixed squads.
+# With prefix = "GC", this selects Platform-Software Delivery Squad led by GC-Lead.
+# squad_prefix = "Platform"
+# Keep both settings consistent for plan, apply, doctor and upgrades.
 # profile = "lan"
 squad_profiles = ["research-engineering", "open-research", "analytics-engineering", "software-delivery", "engineering-design"]
 update_existing = false

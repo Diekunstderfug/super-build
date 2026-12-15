@@ -13,16 +13,17 @@ import tomllib
 
 import bootstrap_tools
 import install_multica
-from catalog import Catalog, SPECS, SQUADS, SKILLS
+from catalog import Catalog, SPECS, SQUADS, SKILLS, add_prefix_options
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
-def config(path, prefix=None):
+def config(path, prefix=None, squad_prefix=None):
     data = tomllib.loads(path.read_text())
     multica = data.get('multica', {})
     host = data.get('host', {})
-    catalog = Catalog(multica.get('prefix', '') if prefix is None else prefix)
+    catalog = Catalog(multica.get('prefix', '') if prefix is None else prefix,
+                      multica.get('squad_prefix') if squad_prefix is None else squad_prefix)
     profiles = multica.get('squad_profiles', list(SQUADS))
     if not profiles or not isinstance(profiles, list) or set(profiles) - set(SQUADS) or len(profiles) != len(set(profiles)):
         raise ValueError('squad_profiles must name unique known squad profiles')
@@ -122,7 +123,8 @@ def verify_workspace(args, profiles):
 def snapshot_managed(args, profiles, destination):
     """Keep only fields needed to inspect/recover managed configuration changes."""
     catalog = args.catalog
-    snapshot = {'workspace': args.workspace_id, 'prefix': catalog.prefix, 'agents': [], 'skills': [], 'squads': []}
+    snapshot = {'workspace': args.workspace_id, 'prefix': catalog.prefix, 'squad_prefix': catalog.squad_prefix,
+                'agents': [], 'skills': [], 'squads': []}
     targets = {'agent': {value[0].casefold() for value in catalog.agents.values()},
                'skill': {name.casefold() for name in catalog.skills.values()},
                'squad': {catalog.squad_name(p).casefold() for p in profiles}}
@@ -149,16 +151,18 @@ def snapshot_managed(args, profiles, destination):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', type=Path, required=True)
-    parser.add_argument('--prefix', help='Override multica.prefix for this invocation')
+    add_prefix_options(parser, from_config=True)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--plan', action='store_true')
     mode.add_argument('--apply', action='store_true')
     mode.add_argument('--doctor', action='store_true')
     parser.add_argument('--host-only', action='store_true', help='Provision/check only this host, without contacting Multica')
     options = parser.parse_args()
-    data, args, profiles, tool_root, research = config(options.config, options.prefix)
+    data, args, profiles, tool_root, research = config(options.config, options.prefix, options.squad_prefix)
     native = native_plan(data)
+    naming = {'prefix': args.catalog.prefix, 'squad_prefix': args.catalog.squad_prefix}
     if not options.host_only:
+        naming['squad_names'] = {key: args.catalog.squad_name(key) for key in profiles}
         if not args.workspace_id or not args.runtime_id or 'REPLACE' in args.workspace_id + args.runtime_id:
             raise ValueError('Fill in the new workspace and runtime IDs in the configuration')
         required = {install_multica.runtime_for(args, role) for role in SPECS}
@@ -172,7 +176,7 @@ def main():
         if not options.host_only:
             verify_workspace(args, profiles)
             report['workspace'] = 'configuration-read-back-passed'
-            report['prefix'] = args.catalog.prefix
+            report.update(naming)
         print(json.dumps(report, indent=2)); return
     # Preview every selected workspace target before host or remote installation.
     if not options.host_only:
@@ -182,7 +186,7 @@ def main():
             install_multica.main(args)
     print(json.dumps({'tools': str(bootstrap_tools.target(tool_root, research)), 'research_pack': research,
                       'native_skills': [{'target': str(p), 'action': a} for _, p, a in native],
-                      'squads': profiles, 'prefix': args.catalog.prefix, 'apply': options.apply}, indent=2))
+                      'squads': profiles, **naming, 'apply': options.apply}, indent=2))
     if not options.apply:
         print('Plan only; no tools, native skills or Multica objects installed.'); return
     state_dir = ROOT / '.multica/setup'
@@ -190,7 +194,7 @@ def main():
     with (state_dir / 'apply.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         journal = state_dir / f'{time.time_ns()}.json'
-        state = {'workspace': args.workspace_id, 'prefix': args.catalog.prefix, 'steps': [], 'state': 'in-progress'}
+        state = {'workspace': args.workspace_id, **naming, 'steps': [], 'state': 'in-progress'}
 
         def record(step):
             state['steps'].append(step)

@@ -46,14 +46,27 @@ SKILLS = ('frame-problem', 'investigate-question', 'review-paper', 'extract-pape
           'ub-coding', 'ub-review', 'ub-design')
 
 
+def add_prefix_options(parser, *, from_config=False):
+    parser.add_argument('--prefix', default=None if from_config else '',
+                        help='Prefix for agents and skills. Squads inherit it unless configured separately.')
+    parser.add_argument('--squad-prefix', help='Override the squad prefix only. Pass an empty string for unprefixed squads.')
+
+
+def normalize_prefix(value, field):
+    if not isinstance(value, str) or (value and not re.fullmatch(r'[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-?', value)):
+        raise ValueError(f'{field} must use letters, digits and single hyphens, for example team-a')
+    return value.removesuffix('-')
+
+
 class Catalog:
     """Resolve installation names once. Local role and profile keys stay stable."""
 
-    def __init__(self, prefix=''):
-        if not isinstance(prefix, str) or (prefix and not re.fullmatch(r'[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-?', prefix)):
-            raise ValueError('Prefix must use letters, digits and single hyphens, for example team-a')
-        self.prefix = prefix.removesuffix('-')
+    def __init__(self, prefix='', squad_prefix=None):
+        self.prefix = normalize_prefix(prefix, 'Prefix')
+        self.squad_prefix = (self.prefix if squad_prefix is None
+                             else normalize_prefix(squad_prefix, 'Squad prefix'))
         self.label = self.prefix + '-' if self.prefix else ''
+        self.squad_label = self.squad_prefix + '-' if self.squad_prefix else ''
         self.skills = {key: self.label.lower() + key for key in SKILLS}
         if any(len(name) > 64 for name in self.skills.values()):
             raise ValueError('Prefix makes a skill name longer than 64 characters')
@@ -61,15 +74,20 @@ class Catalog:
             key: (self.label + name, [self.skills[skill] for skill in skills], description)
             for key, (name, skills, description) in SPECS.items()
         }
+        # Dots and underscores cannot occur in a prefix. Keep existing paths and
+        # pilot identities for unprefixed and single-prefix installations.
+        self.installation_key = self.prefix
+        if self.prefix != self.squad_prefix:
+            self.installation_key = f'{self.prefix or "_"}.{self.squad_prefix or "_"}'
         self.output = Path('build/multica')
-        if self.prefix:
-            self.output /= Path('prefixes') / self.prefix
+        if self.installation_key:
+            self.output /= Path('prefixes') / self.installation_key
 
     def squad_name(self, key, custom=None):
         name = SQUADS[key]['name'] if custom is None else custom
         if not name.strip():
             raise ValueError('Squad name must be nonempty')
-        return self.label + name
+        return self.squad_label + name
 
     def skill_references(self, text):
         """Rewrite method references without changing linked filenames or prose."""
@@ -77,10 +95,17 @@ class Catalog:
             return text
         return re.sub(r'`([a-z0-9-]+)`', lambda m: f'`{self.skills.get(m[1], m[1])}`', text)
 
-    def prompt(self, text):
-        if not self.prefix:
+    def prompt(self, text, *, squad=False):
+        # A shared agent can serve squads with different display prefixes.
+        # Keep the squad naming rule in the squad's instructions.
+        if not self.prefix and not (squad and self.squad_prefix):
             return text
-        return (f'In this workspace resolve role and squad names only with the exact prefix '
-                f'`{self.label}`. For example, use `{self.agents["test-code-review-engineer"][0]}` '
-                'for independent software review. Never fall back to another team.\n\n'
+        roles = f'the exact prefix `{self.label}`' if self.label else 'no prefix'
+        if squad:
+            squads = f'the exact prefix `{self.squad_label}`' if self.squad_label else 'no prefix'
+            route = f'Use {squads} for squad names. '
+        else:
+            route = 'Use the assigned squad and its verified roster. Squad names may have a different prefix. '
+        return (route + f'Use {roles} for role names, including `{self.agents["lead"][0]}` '
+                f'and `{self.agents["test-code-review-engineer"][0]}`. Never fall back to another team.\n\n'
                 + self.skill_references(text))

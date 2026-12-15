@@ -106,6 +106,39 @@ class PrepareTests(unittest.TestCase):
             with self.subTest(prefix=value), self.assertRaises(ValueError):
                 prepare.Catalog(value)
 
+    def test_squad_prefix_is_independent_and_preserves_shared_agent_files(self):
+        shared = prepare.Catalog('GC')
+        same = prepare.Catalog('GC-', 'GC')
+        split = prepare.Catalog('GC', 'Platform-')
+        with contextlib.redirect_stdout(io.StringIO()):
+            original = prepare.prepare(self.root, shared)
+            self.assertEqual(prepare.prepare(self.root, same), original)
+            separate = prepare.prepare(self.root, split)
+        self.assertEqual(shared.output, same.output)
+        self.assertEqual(split.output, Path('build/multica/prefixes/GC.Platform'))
+        self.assertEqual(original['skills'], separate['skills'])
+        self.assertIn('gc-ub-review', separate['skills'])
+        for key, profile in prepare.SQUADS.items():
+            self.assertEqual(separate['squads'][key]['name'], 'Platform-' + profile['name'])
+            self.assertEqual(original['squads'][key]['name'], 'GC-' + profile['name'])
+        for role in prepare.ROLES:
+            file = f'agents/{role}.md'
+            self.assertEqual(original['files'][file], separate['files'][file])
+        instructions = (self.root / split.output / 'squad.md').read_text()
+        self.assertIn('Platform-', instructions)
+        self.assertIn('GC-Lead', instructions)
+        self.assertNotIn('Platform-Lead', instructions)
+
+    def test_empty_and_invalid_squad_prefixes(self):
+        self.assertEqual(prepare.Catalog('GC', '').squad_name('open-research'), 'Open Research Squad')
+        only = prepare.Catalog('', 'Platform')
+        self.assertEqual(only.squad_name('open-research'), 'Platform-Open Research Squad')
+        self.assertEqual(only.agents['lead'][0], 'Lead')
+        self.assertEqual(only.skills['ub-review'], 'ub-review')
+        for value in ('..', '../other', 'x/y', '-', ' ', 'dev--test', 'a.b', 4):
+            with self.subTest(squad_prefix=value), self.assertRaises(ValueError):
+                prepare.Catalog('GC', value)
+
     def test_generated_prompts_separate_agent_contract_from_squad_policies(self):
         self.run_prepare()
         common = (self.root / "agents/common.md").read_text().strip()

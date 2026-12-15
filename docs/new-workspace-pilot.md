@@ -53,11 +53,11 @@ python3 -B scripts/install_multica.py --workspace-id NEW_WORKSPACE_UUID \
 
 Prepare a fresh batch of disposable inputs on the execution host. The [requests, fixtures and expectations](../scripts/pilot_cases.py) are public. Choose a new batch for each clean retest or changed case definition. Fixture preparation preserves prior work. The launcher rejects changed descriptions.
 
-On a shared server set `prefix` in the setup configuration and pass that same value to **every** pilot command, including fixture preparation. The example uses a Bash array so that an empty prefix retains the original names. The pilot prefixes the batch directory and identity, and resolves the exact installed owner and Pair reviewer. See [shared-server setup](multica-installation.md#shared-server-prefixes).
+On a shared server pass the same prefix settings used at setup to **every** pilot command, including fixture preparation. The pilot resolves the squad by `--squad-prefix` and agents by `--prefix`. Omit `--squad-prefix` to reuse the agent prefix. See [shared-server setup](multica-installation.md#shared-server-prefixes).
 
 ```bash
 PILOT_BATCH="generic-engineering-v2"
-PILOT_PREFIX=(--prefix "")  # For prefix = "team-a" use (--prefix team-a)
+PILOT_PREFIX=(--prefix "")  # Example with separate names: (--prefix team-a --squad-prefix Platform)
 PILOT_WORKDIR="$PWD/.multica/pilots"
 MULTICA_WORKSPACE_ID="NEW_WORKSPACE_UUID"
 MULTICA_PROJECT_ID="NEW_TEST_PROJECT_UUID"
@@ -83,7 +83,7 @@ The seeder resolves exact names before writing, checks existing issues including
 
 Read-back tolerates final newline and CRLF normalization. Changed descriptions, owners, Pair reviewer IDs, ambiguous targets or incomplete results stop recovery. Check the actual owner UUID and type (agent or squad), runs and saved report after an uncertain outcome.
 
-Use `--cases P01,P05` to seed a subset. For customized squad names, supply `--squad-map path/to/map.json` with **base names**. For example, `{"software-delivery":"Delivery"}` with `--prefix team-a` selects `team-a-Delivery`. The report records issue, owner and reviewer IDs plus expected outcomes. Grading expectations stay outside the agent request.
+Use `--cases P01,P05` to seed a subset. For customized squad names, supply `--squad-map path/to/map.json` with base names. For example, `{"software-delivery":"Delivery"}` with `--prefix team-a --squad-prefix Platform` selects `Platform-Delivery` and checks for `team-a-Lead`. The report records issue, owner and reviewer IDs plus expected outcomes. Grading expectations stay outside the agent request.
 
 | Case | Owner or squad | Main observation |
 | --- | --- | --- |
