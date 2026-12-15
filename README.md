@@ -1,118 +1,186 @@
 # Multica Engineer Practices
 
-A Multica starter for engineering, research and analysis. **Start with the smallest team that can deliver the required quality.** Nine reusable roles, twelve method skills and five squad presets support direct and coordinated work. Multica and the selected runtime execute the agents.
+A starter kit for engineering, research and analysis in Multica. Assign a fix to one engineer, add an independent reviewer or coordinate specialists across teams. The kit includes **9 agent roles, 12 method skills and 5 squad presets**. Multica runs the agents on your chosen runtime.
 
-[What changed in v1.1.0](docs/releases/v1.1.0.md) · [Choose a mode](#quick-overview) · [Review handoffs](docs/software-review-handoff.md) · [Setup](#install-and-test-a-fresh-workspace) · [Shared servers](#shared-servers) · [Pilots](docs/new-workspace-pilot.md)
+[Install](#install-and-test-a-fresh-workspace) · [Upgrade](#upgrade-an-existing-installation) · [Try a task](#try-a-task) · [Review decisions](#review-decisions) · [Squad rosters](#squad-rosters) · [Download v1.1.0](https://github.com/gcgloven/multiagent-engineer-practices/releases/tag/v1.1.0) · [What changed](docs/releases/v1.1.0.md)
 
 ## Quick overview
 
-| Mode | Who works and when |
-| --- | --- |
-| **Solo** | Assign Software Engineer directly for routine features, debugging, low-risk refactoring and local changes. The engineer implements, tests, self-reviews and finishes. |
-| **Pair** | Keep Software Engineer as owner and involve one independent Test & Code Review Engineer for substantive changes, integrations, correctness-sensitive behavior or requested review. |
-| **Squad** | Assign a squad when architecture, research dependencies or parallel workstreams need coordination. Lead selects the specialists who can resolve them. |
-
-For example, a preview label typo can finish Solo. If debugging reveals a shared parsing bug, the engineer brings one candidate to Pair. If the fix requires agreement across storage, API and analytics owners, Lead coordinates those decisions. Carry forward the current work, accepted evidence and remaining budget. Reduce participation when the dependency clears. A mode change grants no new authority.
-
-**A clean review can finish with zero findings.** Group reports about one defect under the same identity. Repair demonstrated failures together and recheck closure, affected regressions and unfinished obligations. Optional polish never extends the loop. A new real failure remains visible even at the one-cycle default limit. See the [worked handoff](docs/software-review-handoff.md#worked-handoff) and [routing diagram](docs/leader-loop.svg).
-
-## Who gets triggered?
-
-Use [direct assignment for Solo and Pair](integrations/multica/README.md#solo-and-pair). Selecting a squad as assignee starts its Lead when work is ready. This diagram shows the leader-managed Squad route.
+**Start with the smallest team that can meet the acceptance criteria.** You can begin in any mode. The arrows show when to bring in more people.
 
 ```mermaid
-sequenceDiagram
-    participant You
-    participant Lead
-    participant Worker as Specialist
-    participant Review as Reviewer
-
-    You->>Lead: Assign a ready task
-    Lead->>Worker: Roster mention + brief
-    Worker-->>Lead: Result comment wakes Lead
-    opt Independent review needed
-        Lead->>Review: Candidate + review scope
-        Review-->>Lead: Verdict comment wakes Lead
-    end
-    Lead-->>You: Result or next decision
+flowchart LR
+    S["Solo<br/>Software Engineer"] -->|Independent check needed| P["Pair<br/>Engineer + reviewer"]
+    P -->|Coordination needed| Q["Squad<br/>Lead + specialists"]
 ```
 
-**Backlog parks work.** Lead uses the exact roster mention, records its decision and ends the dispatch run. In the leader-managed route a worker returns a substantive result on the assigned issue. Lead acts on the new evidence. Check the configured collaboration mode and [Multica squad rules](https://multica.ai/docs/squads) before choosing a return path.
+| Mode | When to use it | Assign the issue to | Who owns the result |
+| --- | --- | --- | --- |
+| **Solo** | Routine features, debugging, local refactors and small fixes | Software Engineer | The engineer implements, tests, reviews the diff and finishes. |
+| **Pair** | Substantive changes, integrations, correctness-sensitive behavior or requested review | Software Engineer | The engineer owns the issue. An independent Test & Code Review Engineer gives the verdict. |
+| **Squad** | Architecture, research dependencies or parallel work that needs coordination | A [squad preset](#squad-rosters) | Lead selects specialists, resolves dependencies and combines their results. |
 
-Lead checks prior decisions, active work, authority and remaining resources before acting on a return. The [leader loop guide](docs/leader-loop.md) covers duplicate callbacks, repair limits and human checkpoints.
+When you change modes, carry forward the patch, accepted evidence, finding IDs and remaining budget. Step back down when the dependency clears. Changing modes grants no new authority.
 
-This follows the supervisor/subagent pattern described in [LangChain's Subagents guide](https://docs.langchain.com/oss/python/langchain/multi-agent/subagents): a coordinator selects specialists and integrates their results. This kit implements that coordination through Multica issues and agent runs; worker context and session persistence follow the configured runtime.
+## Try a task
 
-## What makes Lead select a role?
+Paste one of these examples into a Multica issue. On a shared server, choose the [prefixed assignee](#shared-servers) from your workspace.
 
-Lead selects from the current squad's roster. The question, required output, and consequence of getting it wrong determine which expertise is needed.
+### Solo
 
-| Role | Trigger for using it | Returns |
-| --- | --- | --- |
-| [Scout](agents/scout.md) | An unfamiliar topic, missing sources, or competing approaches. | A source map, options, and useful questions. |
-| [Paper Reviewer](agents/paper-reviewer.md) | A paper or scientific mechanism needs close examination. | A full critical review, evidence limits, and proposed experiments. |
-| [Analyst](agents/analyst.md) | Data or measurements need interpretation. | Reproducible analysis and qualified conclusions. |
-| [Product Manager](agents/product-manager.md) | Stakeholder needs, scope, or an explanation needs attention. | Clear requirements or a grounded explanation of the work. |
-| [Systems Engineer](agents/systems-engineer.md) | Behavior, architecture, interfaces, or state ownership needs a decision. | Design options, contracts, and a buildable approach. |
-| [Software Engineer](agents/software-engineer.md) | A specified change, prototype, or repair is authorized. | A candidate implementation and its checks. |
-| [Test & Code Review Engineer](agents/test-code-review-engineer.md) | Code and test effectiveness need independent assessment. | Findings, a scoped verdict, and closure checks. |
-| [Verifier](agents/verifier.md) | A scientific, measured-benefit, or consequential design claim needs independent assessment. | Evidence assessment, uncertainty, and applicability limits. |
+Assign **Software Engineer**.
 
-[Lead](agents/lead.md) owns routing, dependencies, the remaining budget, human decisions, and the integrated answer. Product Manager's explanation is optional and can be requested at any stage. A direct specialist request returns to you without requiring a squad. Independent assignments can run in parallel when ownership and outputs are distinct.
+> Correct the typo in the empty preview label. Keep nonempty labels unchanged. Check both cases and report the diff and test results.
 
-## Squad rosters
+### Pair
 
-A preset chooses the available team and its coordination policy. Start with the one that fits the task; a change of working mode can use an explicit handoff.
+Assign **Software Engineer** and give the engineer the exact reviewer ID or a configured review route.
 
-| Squad / preset | Team available alongside Lead |
+> Fix the size filter so it keeps values equal to the limit, including zero. Preserve input order and duplicates. Add boundary tests and request independent review on this issue. Allow one batch of repairs and a final check within 15 minutes.
+
+### Squad
+
+Assign **Engineering Design Squad**.
+
+> The API and import worker interpret file size limits differently. Have the owners agree on one rule, identify compatibility risks and propose a rollout with acceptance tests. Return the design for approval before implementation.
+
+### Who gets triggered?
+
+A ready Solo or Pair issue starts the engineer. In Pair, the engineer sends the candidate once through the [configured handoff or an authorized reviewer mention](integrations/multica/README.md#solo-and-pair). A name in plain text cannot dispatch a reviewer.
+
+A ready Squad issue starts Lead. In the [leader-managed workflow](docs/leader-loop.md), Lead mentions a specialist and ends the run. The result comment wakes Lead for the next decision. Backlog keeps work parked. Check your [Multica collaboration settings](https://multica.ai/docs/squads).
+
+## Review decisions
+
+**Zero findings is a valid PASS.** The reviewer checks the agreed behavior on the exact candidate and returns one verdict.
+
+| Verdict | What happens next |
 | --- | --- |
-| [Open Research Squad](squads/open-research.md) · `open-research` | Scout, Paper Reviewer, Analyst, and Verifier for questions, literature, and research evidence. Inquiry can finish with understanding or a valid negative result. |
-| [Engineering Design Squad](squads/engineering-design.md) · `engineering-design` | Systems Engineer and Verifier for behavior and design decisions; Product Manager and software specialists contribute when needed. |
-| [Analytics Engineering Squad](squads/analytics-engineering.md) · `analytics-engineering` | Analyst, Software Engineer, Test & Code Review Engineer, and Verifier for analysis and justified changes; Systems Engineer joins for consequential system choices. |
-| [Software Delivery Squad](squads/software-delivery.md) · `software-delivery` | Software Engineer and Test & Code Review Engineer for implementation and repairs; Systems Engineer, Product Manager, and Verifier join for distinct questions. |
-| [Engineering Practice Squad](squads/research-engineering.md) · `research-engineering` (default) | All eight specialists available for work that crosses research, analysis, design, and delivery. |
+| **PASS** | The evidence covers the required behavior. Finish the review. Optional polish and hypothetical future requirements stay out of the repair cycle. |
+| **FAIL** | Show the violated requirement, evidence, impact and a check that would demonstrate the fix. Group reports of the same defect under one finding ID. |
+| **BLOCKED** | Name the missing evidence, access or prerequisite, who can provide it and when the check can resume. A blocked check consumes no repair attempt. |
 
-The same agent identities can serve several squads. Runtime access and permissions still apply. Open Research uses its own [coordination policy](squads/research-common.md); engineering squads use [shared engineering coordination](squads/common.md). See [Research → Design → Delivery](docs/research-design-delivery.md) for handoffs.
+For a small task with repair authority, allow **one consolidated repair batch** by default. The included final review covers the fixes, affected regressions and unfinished checks. Reuse accepted evidence unless new facts invalidate it. If a failure remains, report it and obtain any required extension before another batch.
 
-## Shared servers
-
-Set `prefix = "team-a"` under `[multica]` in `setup.local.toml` **before the first plan**. Reuse it for refresh and doctor. This selects `team-a-Software Engineer`, `team-a-Software Delivery Squad` and `team-a-ub-review`. The lower-level installer, bundle generator and pilot utility accept `--prefix team-a`. A missing prefixed skill is created in that installation during an update. The installer never falls back to a global skill. Omit the prefix for the original names.
-
-Use `update_existing = true` for an intentional refresh. Inspect the preview first. Changing prefixes selects a separate installation. Use `--prefix` for the whole installation. The [legacy `--name-prefix` option](docs/multica-installation.md#shared-server-prefixes) only sets a custom squad name.
+In the [worked example](docs/software-review-handoff.md#worked-handoff), two patches fix the same boundary bug. One passes. The other sorts the results. The reviewer closes the original finding on both and flags the new order regression on the second.
 
 ## Install and test a fresh workspace
 
-Run on the machine and account that will execute the agents. Use Python 3.12 or newer for the full dependency pack and an authenticated Multica CLI 0.7.1 or newer.
+Already installed? Go to [Upgrade](#upgrade-an-existing-installation).
+
+On the Linux host that runs the agents, sign in as the runtime account and open the extracted [release](https://github.com/gcgloven/multiagent-engineer-practices/releases/tag/v1.1.0) or repository root. Use Git, Python 3.12+ with virtual environment support and an authenticated Multica CLI 0.7.1+.
+
+### Find the workspace and runtime
 
 ```bash
 multica auth status
 multica workspace list --full-id
-multica --workspace-id WORKSPACE_UUID runtime list --output json
-cp setup.example.toml setup.local.toml
 ```
 
-Replace `WORKSPACE_UUID` with the selected workspace ID. In `setup.local.toml`, set `multica.workspace_id` and `multica.runtime_id`. Add that runtime to `host.local_runtime_ids` only if it runs on this host. A workspace member ID is different from a runtime ID. For a named CLI connection, use the same profile for discovery and configuration.
+Replace `WORKSPACE_UUID` with the chosen workspace ID. Use the same CLI profile throughout if you have a named connection.
+
+```bash
+multica --workspace-id WORKSPACE_UUID runtime list --output json
+cp -i setup.example.toml setup.local.toml
+```
+
+In `setup.local.toml`, fill in `workspace_id` and `runtime_id` under `[multica]`. Under `[host]`, put the same runtime ID in `local_runtime_ids` only if it runs on this host. See the [setup guide](docs/new-workspace-pilot.md) for remote hosts and profiles.
+
+### Shared servers
+
+Before planning, edit these two settings under the existing `[multica]` section. Choose your team's prefix or use `prefix = ""` for the original names.
+
+```toml
+prefix = "team-a"
+update_existing = false
+```
+
+| With `team-a` | Example |
+| --- | --- |
+| Agent | `team-a-Software Engineer` |
+| Squad | `team-a-Software Delivery Squad` |
+| Skill | `team-a-ub-review` |
+
+Reserve one unique prefix per team. Skill names are lowercase, so `Team-A` and `team-a` share skill names. Reuse the same spelling for every operation. The installer, bundle generator and pilot tools accept `--prefix team-a`. The legacy `--name-prefix` option sets only a custom squad name.
+
+### Preview and install
 
 ```bash
 python3 -B scripts/setup.py --config setup.local.toml --plan
+```
+
+Check the workspace, runtime and planned names. Once they match, install the host tools and workspace configuration, then verify them.
+
+```bash
 python3 -B scripts/setup.py --config setup.local.toml --apply
 python3 -B scripts/setup.py --config setup.local.toml --doctor
 ```
 
-Setup provisions pinned host tools and configures the agents, methods, and squads. Doctor checks host/configuration readiness; observe actual agent routing separately. Follow the [complete setup and generic pilot guide](docs/new-workspace-pilot.md). For an existing installation, use the [refresh guide](docs/multica-installation.md); a deliberate refresh needs `update_existing=true`. The [manual configuration guide](integrations/multica/README.md) is also available.
+Doctor checks the host and reads back the configuration. To test actual dispatch, start with [pilot P10](docs/new-workspace-pilot.md#pilot-solo-pair-and-squad) on disposable inputs. Use your prefix on every pilot command.
 
-See Multica's [agent configuration](https://multica.ai/docs/agents-create), [skills](https://multica.ai/docs/skills), [squad setup](https://multica.ai/docs/squads) and [comment routing](https://multica.ai/docs/mentioning-agents).
+## Upgrade an existing installation
+
+Use the updated source with your **existing** `setup.local.toml`. Keep the workspace, runtime and selected squads. Run as the owner of the installed skills. Edit these settings under `[multica]` for a deliberate refresh.
+
+```toml
+prefix = "team-a"
+update_existing = true
+```
+
+Replace `team-a` with the installed prefix. **Keep `prefix = ""` for an unprefixed installation.** A different prefix selects a separate installation and leaves existing names in place.
+
+```bash
+python3 -B scripts/setup.py --config setup.local.toml --plan
+```
+
+Check the target IDs, Lead, skill bindings and squad membership before applying. Refresh can replace extra skill bindings and agent memberships. If only your agents and squads were prefixed, the update creates missing prefixed skills and binds their IDs. It never falls back to a global skill.
+
+```bash
+python3 -B scripts/setup.py --config setup.local.toml --apply
+python3 -B scripts/setup.py --config setup.local.toml --doctor
+```
+
+See the [upgrade guide](docs/multica-installation.md#shared-server-prefixes) for custom squad names and skill ownership. For manual setup, use the [Multica integration guide](integrations/multica/README.md).
+
+## What makes Lead select a role?
+
+[Lead](agents/lead.md) selects from the squad's roster based on the question and the evidence needed. You can also assign any specialist directly.
+
+| Specialist | Bring them in to |
+| --- | --- |
+| [Scout](agents/scout.md) | Map unfamiliar topics, sources and competing approaches. |
+| [Paper Reviewer](agents/paper-reviewer.md) | Assess a paper's methods, claims and limits. |
+| [Analyst](agents/analyst.md) | Interpret data and reproduce measurements. |
+| [Product Manager](agents/product-manager.md) | Clarify scope, user needs and success criteria. |
+| [Systems Engineer](agents/systems-engineer.md) | Decide architecture, interfaces and state ownership. |
+| [Software Engineer](agents/software-engineer.md) | Implement, debug, test and self-review a change. |
+| [Test & Code Review Engineer](agents/test-code-review-engineer.md) | Check code and test quality independently and verify repairs. |
+| [Verifier](agents/verifier.md) | Assess scientific, measurement or design evidence independently. |
+
+## Squad rosters
+
+Each preset includes Lead, who calls only the specialists needed for the task.
+
+| Squad and setup key | Best for | Available specialists |
+| --- | --- | --- |
+| [Software Delivery Squad](squads/software-delivery.md) · `software-delivery` | Implementation and repairs | Software Engineer, Test & Code Review Engineer, Systems Engineer, Product Manager, Verifier |
+| [Engineering Design Squad](squads/engineering-design.md) · `engineering-design` | Architecture and interface decisions | Systems Engineer, Product Manager, Verifier, Software Engineer, Test & Code Review Engineer |
+| [Analytics Engineering Squad](squads/analytics-engineering.md) · `analytics-engineering` | Changes driven by measurements | Analyst, Software Engineer, Test & Code Review Engineer, Verifier, Systems Engineer |
+| [Open Research Squad](squads/open-research.md) · `open-research` | Literature and research questions | Scout, Paper Reviewer, Analyst, Verifier |
+| [Engineering Practice Squad](squads/research-engineering.md) · `research-engineering` | Work across disciplines | All eight specialists |
+
+Open Research uses its own [inquiry policy](squads/research-common.md). The other presets share the [engineering policy](squads/common.md).
 
 ## Working depth and evidence
 
-Choose the requested outcome: a research answer, design proposal, bounded prototype, or accepted roadmap increment. A clear request carries its scope and authority. Substantial roadmap work follows the [working rules and human checkpoints](docs/workflow.md); a quick MVP uses the [compact brief](templates/quick-mvp.md). Implementation and review detail stay with the responsible task, and Lead returns the substantive result.
+A research answer, a design proposal and a production change need different evidence. Follow the [workflow and human checkpoints](docs/workflow.md) for roadmap work or use a [compact brief](templates/quick-mvp.md) for a bounded prototype. The engineer owns Solo and Pair delivery. Lead integrates Squad results.
 
-The twelve [method skills](docs/skill-design.md) support the roles with procedures and working resources. Tools must be available in the worker's runtime; see [PDF capabilities](docs/pdf-capabilities.md) and [validation limits](VALIDATION.md). Generic pilot cases are authored public examples. Their presence, or a successful import, does not establish that managed runs have passed them.
-
-Worked examples: [research to experiment](examples/research-to-mvp.md), [analytics to engineering](examples/analytics-to-engineering.md), and [existing code to reliable delivery](examples/code-to-reliable-delivery.md).
+- **Methods** — [Skill design](docs/skill-design.md), [PDF capabilities](docs/pdf-capabilities.md) and [research-to-delivery handoffs](docs/research-design-delivery.md).
+- **Examples** — [Research to experiment](examples/research-to-mvp.md), [analytics to engineering](examples/analytics-to-engineering.md) and [existing code to reliable delivery](examples/code-to-reliable-delivery.md).
+- **Validation** — [Offline checks and limits](VALIDATION.md) and [live pilot acceptance](docs/pilot-acceptance.md).
 
 ## Sources and public release
 
-[Multica Best Practices](https://github.com/it235/multica-best-practices) informs the separation of roles, skills and coordination. [HERO-Anti-OverDefense](https://github.com/wanshuiyin/HERO-Anti-OverDefense/blob/f15d9e074e59fe764fec6489c9aa1d6574831a75/RULES.md) informs the distinction between real defects and speculative work. See [design decisions](docs/design.md), the [adaptation crosswalk](docs/skill-design.md), [third-party notices](THIRD_PARTY_NOTICES.md) and [LICENSE](LICENSE).
+[Multica Best Practices](https://github.com/it235/multica-best-practices) informs the separation of roles, skills and coordination. Lead uses the [supervisor and specialist pattern](https://docs.langchain.com/oss/python/langchain/multi-agent/subagents) through Multica issues and callbacks. [HERO-Anti-OverDefense](https://github.com/wanshuiyin/HERO-Anti-OverDefense/blob/f15d9e074e59fe764fec6489c9aa1d6574831a75/RULES.md) informs the distinction between real defects and speculative work. See [design decisions](docs/design.md), the [adaptation crosswalk](docs/skill-design.md), [third-party notices](THIRD_PARTY_NOTICES.md) and [LICENSE](LICENSE).
 
 Use the [publication checklist](docs/publication.md) for the reviewed Git file set. Local configuration, runtime records, and historical project evidence stay in ignored paths. Contributions should follow [CONTRIBUTING.md](CONTRIBUTING.md).
