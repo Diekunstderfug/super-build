@@ -133,7 +133,9 @@ class PrepareTests(unittest.TestCase):
         bundle = self.root / "build/multica"
         self.assertEqual(len(SPECS), 10)
         self.assertEqual(len(prepare.SQUADS), 6)
-        self.assertEqual(len(prepare.SKILLS), 15)
+        packaged = json.loads((bundle / "bundle.json").read_text())["skills"]
+        self.assertIn("team-memory", packaged)
+        self.assertEqual(len(packaged), 16)
         instructions = {}
         for role, (_, skills, _) in SPECS.items():
             self.assertEqual(skills.count("multica-collab"), 1, role)

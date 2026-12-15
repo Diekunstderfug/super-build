@@ -15,6 +15,7 @@ Follow the active runtime brief and built-in `multica-platform` for supported ac
 | Dispatch, comment receipts or missed handoffs | [Dispatch once](references/coordination.md#dispatch-once) |
 | Lead activation, grouped callbacks, sub-issues, waits or steering | [Coordination](references/coordination.md) |
 | Returning a result, attaching evidence or updating a shared document | [Worker returns](references/coordination.md#return-work) |
+| Looking up project history or maintaining a shared lesson | [Team memory](references/coordination.md#team-memory) |
 | Checking a managed checkout, handing off a candidate, landing or reverting it | [Git and CLI reference](references/cli-primitives.md#managed-checkouts) |
 | Relaying an owner's instruction to a personal project | [Personal project steering](references/iteration.md#personal-project-steering) |
 | Advising or consuming an Advisor note | [Advisor](references/iteration.md#advisor) |

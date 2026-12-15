@@ -1,6 +1,6 @@
 # Super Build
 
-A deeply customized **Multica multi-agent workflow and autonomous RSI architecture** built with **10 agent roles, 6 squad presets, 15 skills, and native Multica `0.13.0+` collaboration and project-ops tooling** for open research, data analysis, system design, software delivery, and Key-Node autonomous recursive self-improvement (RSI).
+A deeply customized **Multica multi-agent workflow and autonomous RSI architecture** built with **10 agent roles, 6 squad presets, 16 skills, and native Multica `0.13.0+` collaboration and project-ops tooling** for open research, data analysis, system design, software delivery, and Key-Node autonomous recursive self-improvement (RSI).
 
 Give a clear task directly to a specialist, or assign a squad when work needs coordination: **Lead plans backward from outcomes, dispatches focused briefs, triages delta returns concurrently, and synthesizes decisions once.** Specialists remain squad-agnostic and contribute to a defined slice of the task.
 
@@ -14,7 +14,7 @@ This repository ships reusable agent profiles, skills, squad policies, determini
 | --- | --- |
 | What is it? | A Multica `0.13.0+` multi-agent engineering and autonomous RSI architecture supporting direct specialist runs and Leader-coordinated squads. |
 | What work does it cover? | Open research and paper review, data analysis, engineering design, software delivery, and Key-Node autonomous RSI iteration. |
-| What is included? | 10 agent roles, 6 squad presets, 15 skills (14 domain/method skills plus `multica-collab`), a fail-closed plain-text bundle compiler, fleet & project configurators, and worked examples. |
+| What is included? | 10 agent roles, 6 squad presets, 16 skills (14 methods plus `multica-collab` and `team-memory`), a fail-closed plain-text bundle compiler, fleet & project configurators, and worked examples. |
 | What is new in this architecture? | Planning-first Lead (`plan-work`), lossless 4-part delta returns with concurrent `preflight --triage`, Key-Node RSI loops (`rsi-loop` + `rsi-cycle`) with verified direct dev-branch landing, native `0.13.0+` collaboration helpers (`multica-collab`), direct UTF-8 packaging without `.zip`, and project-ops automation (`configure_project.py`). |
 | What do I need to run it? | Python 3.12+, an authenticated Multica CLI (`0.7.1+`, `0.13.0+` recommended), a target workspace, and a configured runtime. See [fresh-workspace setup](docs/new-workspace-pilot.md). |
 | How do I verify it? | Offline tests and `setup.py --doctor` validate packaging, scripts, and host readiness; a live workspace pilot is required to verify agent routing and behavior. See [validation limits](VALIDATION.md). |
@@ -32,7 +32,7 @@ Super Build separates agent capability, reusable methods, squad orchestration, a
 ```mermaid
 flowchart TD
     subgraph L1["1. Authoring & Plain-Text Packaging"]
-        SRC["agents/ (10) · squads/ (6) · skills/ (15)"]
+        SRC["agents/ (10) · squads/ (6) · skills/ (16)"]
         PREP["scripts/prepare.py · UTF-8 fail-closed validator"]
         BUNDLE["build/multica/*.md + bundle.json · SHA-256, no .zip"]
         SRC --> PREP --> BUNDLE
@@ -203,11 +203,12 @@ Official Multica references: [agent configuration](https://multica.ai/docs/agent
 
 Choose the requested outcome: a research answer, design proposal, bounded prototype, accepted roadmap increment, or Mandate-governed RSI cycle. A clear request carries its scope and authority. Substantial roadmap work follows the [working rules and human checkpoints](docs/workflow.md); a quick MVP uses the [compact brief](templates/quick-mvp.md). Implementation and review detail stay with the responsible task, and Lead returns the substantive result.
 
-### Skill catalog (15 skills)
+### Skill catalog (16 skills)
 
 | Domain | Skills | Role in the workflow |
 | --- | --- | --- |
-| Coordination & Runtime | [`plan-work`](skills/plan-work/SKILL.md) · [`multica-collab`](skills/multica-collab/SKILL.md) · [`rsi-cycle`](skills/rsi-cycle/SKILL.md) | Outcome-backward planning & evidence replanning; Multica `0.13.0+` `preflight --triage`, typed KV state, DAG sync, `multica doc` persistence, and worktree Git safety; Key-Node RSI iteration under an Immutable Mandate. |
+| Shared by all 10 roles | [`multica-collab`](skills/multica-collab/SKILL.md) · [`team-memory`](skills/team-memory/SKILL.md) | Multica coordination, state and Git delivery. Each role decides when to consult prior lessons. Lead decides whether to record lessons authorized for cross-project sharing in a designated workspace document. |
+| Planning & Iteration | [`plan-work`](skills/plan-work/SKILL.md) · [`rsi-cycle`](skills/rsi-cycle/SKILL.md) | Plan from outcomes, revise plans as evidence changes and run Key-Node RSI cycles under an Immutable Mandate. |
 | Discovery & Research | [`frame-problem`](skills/frame-problem/SKILL.md) · [`investigate-question`](skills/investigate-question/SKILL.md) · [`review-paper`](skills/review-paper/SKILL.md) · [`extract-paper-pdf`](skills/extract-paper-pdf/SKILL.md) | Problem framing and rival alternatives; source-grounded investigation; seven-section deep paper reviews; Docling PDF extraction with page provenance. |
 | Analysis & Experimentation | [`analyze-data`](skills/analyze-data/SKILL.md) · [`run-experiment`](skills/run-experiment/SKILL.md) | Reproducible quantitative analysis and confounding/sensitivity checks; exploratory and confirmatory experiment design with valid negative results. |
 | Design, Delivery & Quality | [`design-solution`](skills/design-solution/SKILL.md) · [`deliver-slice`](skills/deliver-slice/SKILL.md) · [`explain-work`](skills/explain-work/SKILL.md) · [`ub-coding`](skills/ub-coding/SKILL.md) · [`ub-review`](skills/ub-review/SKILL.md) · [`ub-design`](skills/ub-design/SKILL.md) | Buildable architecture and interfaces; end-to-end slice delivery and verified direct branch landing; audience-grounded explanations; scoped `ub-mode`-inspired coding, independent review (`crapper`/`dryer`/`mutator`), and domain-boundary design. |

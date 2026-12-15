@@ -1,16 +1,18 @@
 """Single registry for generated roles, skill bindings and squad membership."""
 
+SHARED_SKILLS = ('multica-collab', 'team-memory')
+
 SPECS = {
-    'lead': ('Lead', ['frame-problem', 'plan-work', 'rsi-cycle', 'multica-collab'], 'Coordinates specialist work and human decisions'),
-    'scout': ('Scout', ['investigate-question', 'frame-problem', 'multica-collab'], 'Explores questions and evidence'),
-    'paper-reviewer': ('Paper Reviewer', ['review-paper', 'extract-paper-pdf', 'investigate-question', 'multica-collab'], 'Reviews papers and literature'),
-    'analyst': ('Analyst', ['analyze-data', 'run-experiment', 'frame-problem', 'ub-coding', 'rsi-cycle', 'multica-collab'], 'Owns analysis and measurement contracts'),
-    'systems-engineer': ('Systems Engineer', ['design-solution', 'frame-problem', 'ub-design', 'rsi-cycle', 'multica-collab'], 'Owns domain models, architecture and system contracts'),
-    'software-engineer': ('Software Engineer', ['deliver-slice', 'run-experiment', 'ub-coding', 'multica-collab'], 'Implements authorized software and developer tests'),
-    'test-code-review-engineer': ('Test & Code Review Engineer', ['deliver-slice', 'ub-review', 'multica-collab'], 'Independently reviews software and test effectiveness'),
-    'verifier': ('Verifier', ['run-experiment', 'design-solution', 'multica-collab'], 'Independently assesses scientific, measurement and design evidence'),
-    'product-manager': ('Product Manager', ['frame-problem', 'explain-work', 'multica-collab'], 'Clarifies stakeholder needs, requirements and success measures'),
-    'advisor': ('Advisor', ['frame-problem', 'plan-work', 'rsi-cycle', 'multica-collab'], 'Independent second opinion on hypotheses, plans and stop-or-continue ROI'),
+    'lead': ('Lead', ['frame-problem', 'plan-work', 'rsi-cycle', *SHARED_SKILLS], 'Coordinates specialist work and human decisions'),
+    'scout': ('Scout', ['investigate-question', 'frame-problem', *SHARED_SKILLS], 'Explores questions and evidence'),
+    'paper-reviewer': ('Paper Reviewer', ['review-paper', 'extract-paper-pdf', 'investigate-question', *SHARED_SKILLS], 'Reviews papers and literature'),
+    'analyst': ('Analyst', ['analyze-data', 'run-experiment', 'frame-problem', 'ub-coding', 'rsi-cycle', *SHARED_SKILLS], 'Owns analysis and measurement contracts'),
+    'systems-engineer': ('Systems Engineer', ['design-solution', 'frame-problem', 'ub-design', 'rsi-cycle', *SHARED_SKILLS], 'Owns domain models, architecture and system contracts'),
+    'software-engineer': ('Software Engineer', ['deliver-slice', 'run-experiment', 'ub-coding', *SHARED_SKILLS], 'Implements authorized software and developer tests'),
+    'test-code-review-engineer': ('Test & Code Review Engineer', ['deliver-slice', 'ub-review', *SHARED_SKILLS], 'Independently reviews software and test effectiveness'),
+    'verifier': ('Verifier', ['run-experiment', 'design-solution', *SHARED_SKILLS], 'Independently assesses scientific, measurement and design evidence'),
+    'product-manager': ('Product Manager', ['frame-problem', 'explain-work', *SHARED_SKILLS], 'Clarifies stakeholder needs, requirements and success measures'),
+    'advisor': ('Advisor', ['frame-problem', 'plan-work', 'rsi-cycle', *SHARED_SKILLS], 'Independent second opinion on hypotheses, plans and stop-or-continue ROI'),
 }
 ROLES = tuple(SPECS)
 SQUADS = {
@@ -46,4 +48,4 @@ SQUADS = {
 }
 SKILLS = ('frame-problem', 'plan-work', 'investigate-question', 'review-paper', 'extract-paper-pdf', 'analyze-data',
           'run-experiment', 'deliver-slice', 'explain-work', 'design-solution',
-          'ub-coding', 'ub-review', 'ub-design', 'rsi-cycle', 'multica-collab')
+          'ub-coding', 'ub-review', 'ub-design', 'rsi-cycle', *SHARED_SKILLS)

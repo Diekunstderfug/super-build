@@ -300,6 +300,9 @@ class InstallerTests(unittest.TestCase):
         self.assertEqual(len(db['squads'][0]['members']), 9)
         planner_id = next(s['id'] for s in db['skills'] if s['name'] == 'plan-work')
         self.assertEqual([a['name'] for a in db['agents'] if planner_id in a['skills']], ['Lead', 'Advisor'])
+        memory_id, = [s['id'] for s in db['skills'] if s['name'] == 'team-memory']
+        for agent in db['agents']:
+            self.assertEqual(agent['skills'].count(memory_id), 1, agent['name'])
         self.assertTrue(all(s['content'] for s in db['skills']))
 
     def test_second_squad_reuses_pool_and_preserves_additional_bindings(self):
@@ -468,13 +471,13 @@ class InstallerTests(unittest.TestCase):
         current = self.state()
         legacy = json.loads(json.dumps(current))
         pm_id = next(a['id'] for a in legacy['agents'] if a['name'] == 'Product Manager')
-        new_skill_ids = {s['id'] for s in legacy['skills'] if s['name'] in ('explain-work', 'design-solution')}
+        new_skill_ids = {s['id'] for s in legacy['skills'] if s['name'] in ('explain-work', 'design-solution', 'team-memory')}
         legacy['agents'] = [a for a in legacy['agents'] if a['id'] != pm_id]
         legacy['skills'] = [s for s in legacy['skills'] if s['id'] not in new_skill_ids]
         for agent in legacy['agents']:
             agent['skills'] = [skill_id for skill_id in agent['skills'] if skill_id not in new_skill_ids]
         legacy['squads'][0]['members'] = [m for m in legacy['squads'][0]['members'] if m['member_id'] != pm_id]
-        self.assertEqual((len(legacy['agents']), len(legacy['skills'])), (9, len(SKILLS) - 2))
+        self.assertEqual((len(legacy['agents']), len(legacy['skills'])), (9, len(SKILLS) - 3))
 
         # Reuse cannot silently change an older prompt or add its new bindings.
         for defect in ('old-prompt', 'missing-new-bindings'):
@@ -501,7 +504,11 @@ class InstallerTests(unittest.TestCase):
             self.assertTrue(all(new_ids[name] == object_id for name, object_id in old_ids.items()))
         skills = {s['name']: s['id'] for s in after['skills']}
         agents = {a['name']: a for a in after['agents']}
-        self.assertEqual(set(agents['Product Manager']['skills']), {skills['frame-problem'], skills['explain-work'], skills['multica-collab']})
+        self.assertEqual(set(agents['Product Manager']['skills']), {
+            skills['frame-problem'], skills['explain-work'], skills['multica-collab'], skills['team-memory'],
+        })
+        for agent in after['agents']:
+            self.assertEqual(agent['skills'].count(skills['team-memory']), 1, agent['name'])
         for role in ('Systems Engineer', 'Verifier'):
             self.assertIn(skills['design-solution'], agents[role]['skills'])
         self.assertIn(agents['Product Manager']['id'], {m['member_id'] for m in after['squads'][0]['members']})

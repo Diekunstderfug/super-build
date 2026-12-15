@@ -1,6 +1,6 @@
 # Workflow and roles version 2
 
-Accepted specification for the ten-role, six-squad, fifteen-skill workflow (fourteen domain/method skills plus [multica-collab](../skills/multica-collab/SKILL.md)) paired with [catalog.py](../scripts/catalog.py), `scripts/configure_project.py` (`project.example.toml`), and [the fresh-workspace pilot guide](new-workspace-pilot.md). Human checkpoints and explicit limits are prompt policies. While `Multica 0.13.0+` enforces `--stage`/`--blocked-by` sub-issue barriers and managed-worktree `HEAD` ancestry, reviewer `PASS` gates and human approvals remain explicit workflow checks.
+This accepted specification covers the ten roles, six squads and sixteen skills in the [catalog](../scripts/catalog.py). See [the fresh-workspace pilot guide](new-workspace-pilot.md) for setup and project configuration with `scripts/configure_project.py` and `project.example.toml`. Human checkpoints and explicit limits are prompt policies. While `Multica 0.13.0+` enforces `--stage`/`--blocked-by` sub-issue barriers and managed-worktree `HEAD` ancestry, reviewer `PASS` gates and human approvals remain explicit workflow checks.
 
 | Role | Owns | Boundary |
 | --- | --- | --- |
@@ -38,13 +38,14 @@ Squads pin `--handoff-mode leader`. On squad-owned issues Multica supplies the m
 
 Respect explicit limits across assignments and restarts. Consolidate findings, repair in scope and verify affected regressions. After two failed attempts at the same defect, stop repeating that approach. Try a different method within scope or ask for the missing decision.
 
-| Method | Roles | Required behavior |
+| Method | Roles | Use |
 | --- | --- | --- |
 | `ub-coding` | Software Engineer; Analyst for maintained code | Meaningful behavior tests, small checked changes, root-cause repair, scoped refactoring. |
 | `ub-review` | Test & Code Review Engineer | Independent inspection, counterexamples, quality-evidence interpretation, actionable closure checks. |
 | `ub-design` | Systems Engineer | Domain boundaries, explicit state ownership, required idempotency, verifiable slices. |
 | `rsi-cycle` | Lead; Analyst; Systems Engineer; Advisor | Key-Node RSI iteration under an Immutable Mandate (`off`/`observe`/`auto`), verified direct landing, anti-drift guardrails. |
 | [multica-collab](../skills/multica-collab/SKILL.md) | All ten roles | On-demand Multica coordination, iteration state, typed metadata and Git delivery. The built-in `multica-platform` supplies native commands and permissions. |
+| [team-memory](../skills/team-memory/SKILL.md) | All ten roles | Each role decides whether to consult prior lessons. Lead decides whether to record a lesson the team may share across projects. |
 
 Adapted with attribution to pinned upstream `ub-mode`, `ub-coding` and `ub-review` (with `deliver-slice` and `rsi-cycle`) permit delegated post-`PASS` Git landing onto explicitly authorized dev/integration branches (`git push origin HEAD:<target_branch>` + `git ls-remote` readback without switching `HEAD` off the daemon's task branch or running `git stash` in `execution_mode = "worktree"`, tool-generated landing record and rollback plan, AGit v2/MR fallback only on branch protection or user request) while keeping `main`/`master`/production branches, cleanup, and scope expansion behind explicit authority. Quality profiles scale from `quick-MVP` (demo + correctness) to `standard` (+ coverage/complexity & duplication) and `rigorous` (+ targeted mutation & failure/integration checks), reporting unavailable required tools as gaps while keeping optional hardening optional.
 

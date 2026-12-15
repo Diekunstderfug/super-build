@@ -46,26 +46,31 @@ The CLI accepts `--instructions`, without an instruction-file flag; UI paste avo
 
 ## Add methods selectively
 
-Import the relevant **whole** `skills/<name>/` folder through **Skills → New skill → Import from local**, or sync the fifteen UTF-8 skill directories directly from `skills/<name>/` via the CLI (fourteen domain/method skills plus `multica-collab`, which complements Multica's built-in `multica-platform` skill without slug collision; `scripts/prepare.py` validates `skills/<name>/` into `build/multica/bundle.json` without generating `.zip` archives). Attach the synced skills in the agent's Skills tab. Suggested bindings (`scripts/catalog.py` binds `multica-collab` across all ten profiles):
+Import each complete `skills/<name>/` folder through **Skills → New skill → Import from local** or sync it via the CLI. The full [catalog](../../scripts/catalog.py) has sixteen skills and 49 role bindings.
 
-| Profile | Methods |
+In the **Skills** tab of each of the ten agents, attach both [multica-collab](../../skills/multica-collab/SKILL.md) and [team-memory](../../skills/team-memory/SKILL.md). Then attach the methods listed for that profile.
+
+| Profile | Additional methods |
 | --- | --- |
-| Lead | `frame-problem`, `plan-work`, `rsi-cycle`, `multica-collab`; specialists own detailed execution methods. |
-| Scout | `investigate-question`, `frame-problem`, `multica-collab`. |
-| Paper Reviewer | `review-paper`, `extract-paper-pdf`, `multica-collab`; `investigate-question` for broader literature work. |
-| Analyst | `analyze-data`, `run-experiment`, `frame-problem`, `ub-coding`, `rsi-cycle`, `multica-collab`. |
-| Product Manager | `frame-problem`, `explain-work`, `multica-collab`; product framing and optional source-grounded explanations. |
-| Systems Engineer | `design-solution`, `frame-problem`, `ub-design`, `rsi-cycle`, `multica-collab`. |
-| Software Engineer | `deliver-slice`, `run-experiment`, `ub-coding`, `multica-collab`. |
-| Test & Code Review Engineer | `deliver-slice`, `ub-review`, `multica-collab`. |
-| Verifier | `design-solution`, `run-experiment`, `multica-collab`; add `analyze-data` or `review-paper` for the domain being reviewed. Bind methods appropriate to actual review competence. |
-| Advisor | `frame-problem`, `plan-work`, `rsi-cycle`, `multica-collab`; independent low-frequency second opinion (`"weigh, don't blindly obey"`). |
+| Lead | `frame-problem`, `plan-work`, `rsi-cycle` |
+| Scout | `investigate-question`, `frame-problem` |
+| Paper Reviewer | `review-paper`, `extract-paper-pdf`, `investigate-question` |
+| Analyst | `analyze-data`, `run-experiment`, `frame-problem`, `ub-coding`, `rsi-cycle` |
+| Product Manager | `frame-problem`, `explain-work` |
+| Systems Engineer | `design-solution`, `frame-problem`, `ub-design`, `rsi-cycle` |
+| Software Engineer | `deliver-slice`, `run-experiment`, `ub-coding` |
+| Test & Code Review Engineer | `deliver-slice`, `ub-review` |
+| Verifier | `run-experiment`, `design-solution` |
+| Advisor | `frame-problem`, `plan-work`, `rsi-cycle` |
 
 Agents select methods from descriptions. Syncing a skill stores a workspace snapshot; repository edits do not automatically update it. Read back the synced `SKILL.md` body and supporting files with `multica skill get <skill-id> --with-content --output json`. See [skills](https://multica.ai/docs/skills) and the [method design guide](../../docs/skill-design.md).
 
-Manual CLI sync from the repository root (satisfying `Multica 0.13.0+`'s CWD file guard without `--allow-external-file`; `scripts/install_multica.py` and `scripts/setup.py` automate full directory diffing, `--base-revision` chaining, and read-back). To create a new skill and upload its supporting UTF-8 files:
+Run the following example from the repository root for a new installation. Use each skill's own frontmatter description. `team-memory` contains only `SKILL.md`. Use the ID returned for `multica-collab` and its successive revisions for all four supporting files.
 
 ```bash
+multica skill create --name team-memory \
+  --description "<description-from-SKILL.md-frontmatter>" \
+  --content-file skills/team-memory/SKILL.md --output json
 multica skill create --name multica-collab \
   --description "<description-from-SKILL.md-frontmatter>" \
   --content-file skills/multica-collab/SKILL.md --output json
@@ -81,7 +86,13 @@ multica skill files upsert <skill-id> --base-revision <next-rev> \
 multica skill files upsert <skill-id> --base-revision <next-rev> \
   --path scripts/multica_collab.py \
   --content-file skills/multica-collab/scripts/multica_collab.py --output json
-multica agent skills add <agent-id> --skill-ids <skill-id> --output json
+```
+
+For each of the ten agents, run both commands with the returned skill IDs. Repeat `agent skills add` for each additional method in the table after importing it.
+
+```bash
+multica agent skills add <agent-id> --skill-ids <team-memory-id> --output json
+multica agent skills add <agent-id> --skill-ids <multica-collab-id> --output json
 ```
 
 To refresh an existing skill safely against concurrent remote edits (skipping unchanged files and failing closed on revision drift):
@@ -97,9 +108,9 @@ multica skill files upsert <skill-id> --base-revision <next-rev> \
 multica skill files delete <skill-id> <obsolete-file-id> --base-revision <next-rev>
 ```
 
-Repeat creation and `skill files upsert` for every supporting file under `references/`, `templates/`, `assets/`, and `scripts/`, replacing `<skill-id>`, `<file-id>`, and `<rev>` with the inspected workspace IDs and integer `revision` values (`skill files delete` prints plain text and has no `--output` flag). Passing `--base-revision` causes `skill update`, `skill files upsert`, and `skill files delete` to fail closed on conflict if another operator or run saved the skill since `skill get`, rather than blindly overwriting remote changes. `agent skills add` preserves existing bindings; `set` replaces them.
+Create each missing skill once. Use `skill files upsert` for each new or changed supporting file. Substitute the workspace IDs and current integer `revision` values. Passing `--base-revision` makes updates, upserts and deletions stop on a conflicting edit. `skill files delete` prints plain text and has no `--output` flag. `agent skills add` preserves existing bindings. `set` replaces them.
 
-Each skill directory has `SKILL.md` (`<= 1 MiB`) at its root plus UTF-8 supporting files (`references/*.md`, `templates/*.md`, `assets/*.{md,json,csv,svg}`, and `scripts/*.{py,sh}`, `<= 512` files and `<= 8 MiB` total). Running `skill create --content-file` alone without `skill files upsert` omits those linked files. `build/multica/bundle.json` is a local SHA-256 inventory of generated prompts and validated skill files, not an importable Multica configuration schema.
+Each skill directory has `SKILL.md` (`<= 1 MiB`) at its root plus optional UTF-8 supporting files (`references/*.md`, `templates/*.md`, `assets/*.{md,json,csv,svg}`, and `scripts/*.{py,sh}`, `<= 512` files and `<= 8 MiB` total). Running `skill create --content-file` alone without `skill files upsert` omits those linked files. `build/multica/bundle.json` is a local SHA-256 inventory of generated prompts and validated skill files, not an importable Multica configuration schema.
 
 ## Equip the Paper Reviewer
 
@@ -123,9 +134,11 @@ Choose the [preset and roster](../../README.md#squad-rosters), then repeat membe
 
 Complete [project context](../../templates/project.md) in a private Multica project description or runtime-accessible file linked from each issue. Record actual agent/Lead/squad UUIDs, exact mention links, accessible workspace/evidence paths, and one return issue/thread. Direct specialists answer the requester; they can identify a useful handoff without automatically launching a squad. When coordinated work is requested, use the configured squad assignment/mention so the Lead receives its policy and roster. Calling Lead directly is suitable for framing and planning; coordination through that route also needs an explicit policy and roster. Never guess IDs or commit workspace configuration here.
 
+For [team memory](../../skills/multica-collab/references/coordination.md#team-memory), select one workspace document approved for cross-project sharing. Put its ID and Lead's editing scope in **Workspace Context** alongside any existing instructions. Keep the lessons in the document and the live ID out of this repository. The team reserves updates for Lead. Other workspace members can still read and edit the document, even if a private project links to it.
+
 ## How to use the collaboration skill
 
-All ten roles use one entry point, [multica-collab](../../skills/multica-collab/SKILL.md). Keep its three references and helper together. A standalone import needs all five files. Use the built-in `multica-platform` skill for current platform commands. Operators configure the project, while task agents work within that configuration.
+All ten roles use the same platform entry point, [multica-collab](../../skills/multica-collab/SKILL.md). Keep its three references and helper together. A standalone import needs all five files. Use the built-in `multica-platform` skill for current platform commands. Operators configure the project, while task agents work within that configuration.
 
 - [Coordination](../../skills/multica-collab/references/coordination.md) covers active project workflows, dispatch, threaded worker returns, evidence delivery, steering and conditional waits. Check the injected step before assigning a specialist. A native status handoff and an explicit mention can duplicate the assignment.
 - [Iteration](../../skills/multica-collab/references/iteration.md) covers Advisor notes, redline integrity, the experiment ledger and human decisions. Verify the latest decision before resuming. A delegated owner instruction can resume a [designated personal project](../../skills/multica-collab/references/iteration.md#personal-project-steering). Scheduled runs and task credentials cannot grant authority.

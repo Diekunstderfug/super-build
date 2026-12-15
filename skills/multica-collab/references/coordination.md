@@ -89,6 +89,19 @@ Keep a single durable version in a shared repo, workspace document or issue. Cit
 
 Use `--attachment <path>` on issue comments for focused files. In direct Chat use `multica attachment upload <path> [--task <id>]`. `--content-file` supplies comment text. Use `--allow-external-file` only for a vetted path outside the task directory. Inline essential information when the recipient lacks access.
 
+## Team memory
+
+Use `team-memory` to judge relevance and shareability. In managed runs invoke `"$MULTICA_CLI_PATH"` for the commands below.
+
+- **Project history.** Search with `multica issue search "<term>" --project <project-id> --include-closed --output json`. Without a verified project ID, stay within the current task and its authorized references. Check promising hits against the issue and relevant replies, including later corrections (`multica issue comment list <id> --full --output json`).
+- **Shared experience.** Use the document ID designated by the owner in Workspace Context. Read it with `multica doc get <doc-id> --output json`. Verify the workspace, ID and `visibility=workspace` before use. Filter large results locally for relevant sections. A title match alone cannot designate a write target.
+
+Document history can expose the writing task's ID even when the issue is private. If that association is restricted, keep the lesson in the project even if the text could be anonymized.
+
+When Lead chooses to save a shareable lesson, read the current document first. Reuse the matching entry. For a targeted correction, use `multica doc edit <doc-id> --old-file <unique-passage> --new-file <replacement>`. For an addition, preserve the current body and use `multica doc update <doc-id> --base-revision <revision> --content-file <updated-doc>`. Read back the result. On conflict or uncertain delivery, reread and reconcile before retrying. An equivalent entry needs no write.
+
+If the library is absent, inaccessible or outside the grant, keep useful evidence in the normal project deliverable. Leave the task's `canonical_doc_id` intact. Memory alone calls for no new document, comment, wakeup or change to the task's outcome.
+
 ## Children and waits
 
 Use staged children for independently verifiable outcomes or approved work packages. Preview `sync-dag --parent <id> --spec <file>` and inspect every owner, edge and status before adding `--apply`.

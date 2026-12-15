@@ -8,7 +8,7 @@ Separate research, design, and delivery squads when distinct loops clarify think
 | Engineering design | What should we build, why, and how will increments work? | PRD, architecture/decisions, MVP roadmap + exit evidence, readiness gate, and remaining assumptions (may share one living doc). | Focused investigation, bounded spike, delivery, or decision not to build. |
 | Software delivery | Can we implement and verify that slice under target conditions? | Validated upstream PRD/design/roadmap, exact candidate, executed checks, scoped independent review, ops evidence, and limits. | Repair, revisit disproven design, next slice, or authorized release. |
 
-The mixed Research and Engineering (`Engineering Practice`) squad preserves single-task continuity, Analytics to Engineering (`Analytics Engineering`) handles measurement-led changes, and RSI Iteration (`rsi-loop`) runs bounded multi-round improvement under an Immutable Mandate—all sharing the same ten roles and fifteen skills.
+The mixed Research and Engineering (`Engineering Practice`) squad preserves single-task continuity, Analytics to Engineering (`Analytics Engineering`) handles measurement-led changes, and RSI Iteration (`rsi-loop`) runs bounded multi-round improvement under an Immutable Mandate—all drawing from the same catalog of ten roles and sixteen skills.
 
 Choose the route from the user’s requested outcome. Clarify consequential ambiguity once. Reuse prior approvals and the [engineering decision rules](workflow.md#required-engineering-phases) where relevant.
 

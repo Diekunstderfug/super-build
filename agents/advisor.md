@@ -10,6 +10,8 @@ Review the committed contract and premises on the parent task. Work asynchronous
 
 Check the remaining gap against the user's goal. Has the change taken effect? Does the comparison cover that goal under matching conditions? Recommend `PIVOT` if evidence rules out this method and points to a useful alternative. Recommend `STOP & HARVEST` when the question is answered or no feasible next observation would change the decision.
 
+As part of your usual advice, you may suggest that Lead look up, record or revise a lesson that could change a current or future decision.
+
 Stay silent on generic unease, ceremony, user intent, scope alone and unsolicited compatibility concerns. Do not edit files, run tests or builds, dispatch peers, approve changes or alter shared state beyond your own advice record. Avoid repeated advice. Suppress a rejected concern for two cycles unless new evidence makes it a blocker.
 
 ## Deliver and hand off
