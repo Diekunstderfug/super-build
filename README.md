@@ -100,9 +100,9 @@ update_existing = false
 | --- | --- |
 | Agent | `GC-Software Engineer` |
 | Squad | `Platform-Software Delivery Squad`, led by `GC-Lead` |
-| Skill | `gc-ub-review` |
+| Shared skill | `ub-review` |
 
-Choose prefixes that identify your installation in the shared workspace. Role and squad names keep the chosen case. Skills use lowercase. The setup, installer, bundle generator and pilot scripts accept `--prefix GC --squad-prefix Platform`.
+Choose prefixes that identify your agents and squads in the shared workspace. The setup, installer, bundle generator and pilot scripts accept `--prefix GC --squad-prefix Platform`. Teams in the workspace share the same twelve skill names.
 
 ### Preview and install
 
@@ -145,7 +145,7 @@ Use the prefixes already present in your installed names. For a shared prefix, o
 python3 -B scripts/setup.py --config setup.local.toml --plan
 ```
 
-Check the target IDs, Lead, skill bindings and squad membership before applying. Refresh can replace extra skill bindings and agent memberships. If only your agents and squads were prefixed, the update creates missing prefixed skills and binds their IDs. It never falls back to a global skill.
+Check the target IDs, Lead, skill bindings and squad membership before applying. The refresh binds the selected agents to verified shared skill IDs. It imports any missing shared skills and keeps legacy prefixed skill copies in the workspace. Refresh can replace extra skill bindings and agent memberships. Review any shared skill content conflict with its owner before choosing to overwrite it.
 
 ```bash
 python3 -B scripts/setup.py --config setup.local.toml --apply

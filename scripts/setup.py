@@ -86,12 +86,12 @@ def verify_workspace(args, profiles):
     catalog = args.catalog
     manifest = install_multica.prepare_bundle(args)
     skill_items = install_multica.collection(install_multica.cli(args, ['skill', 'list']), 'skills')
-    skills = install_multica.matching_objects(skill_items, catalog.skills.values(), 'Skill')
+    skills = install_multica.matching_objects(skill_items, SKILLS, 'Skill')
     ids = {}
-    for name in catalog.skills.values():
-        if name not in skills:
+    for name in SKILLS:
+        if name.casefold() not in skills:
             raise ValueError(f'Missing skill: {name}')
-        ids[name] = install_multica.id_value(skills[name])
+        ids[name] = install_multica.id_value(skills[name.casefold()])
         install_multica.verify_skill(args, name, ids[name], manifest)
     agent_items = install_multica.collection(install_multica.cli(args, ['agent', 'list', '--include-archived']), 'agents')
     agents = install_multica.matching_objects(agent_items, [v[0] for v in catalog.agents.values()], 'Agent')
@@ -126,7 +126,7 @@ def snapshot_managed(args, profiles, destination):
     snapshot = {'workspace': args.workspace_id, 'prefix': catalog.prefix, 'squad_prefix': catalog.squad_prefix,
                 'agents': [], 'skills': [], 'squads': []}
     targets = {'agent': {value[0].casefold() for value in catalog.agents.values()},
-               'skill': {name.casefold() for name in catalog.skills.values()},
+               'skill': set(SKILLS),
                'squad': {catalog.squad_name(p).casefold() for p in profiles}}
     for kind, names in targets.items():
         items = install_multica.collection(install_multica.cli(args, [kind, 'list']), kind + 's')
@@ -152,6 +152,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--config', type=Path, required=True)
     add_prefix_options(parser, from_config=True)
+    parser.add_argument('--overwrite-skills', action='store_true',
+                        help='Replace differing shared skills after reviewing the workspace-wide impact')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--plan', action='store_true')
     mode.add_argument('--apply', action='store_true')
@@ -159,6 +161,7 @@ def main():
     parser.add_argument('--host-only', action='store_true', help='Provision/check only this host, without contacting Multica')
     options = parser.parse_args()
     data, args, profiles, tool_root, research = config(options.config, options.prefix, options.squad_prefix)
+    args.overwrite_skills = options.overwrite_skills
     native = native_plan(data)
     naming = {'prefix': args.catalog.prefix, 'squad_prefix': args.catalog.squad_prefix}
     if not options.host_only:
@@ -224,6 +227,8 @@ def main():
                     item.squad_profile = profile
                     item.apply = True
                     item.reuse_existing = bool(index and not item.update_existing)
+                    if item.reuse_existing:
+                        item.overwrite_skills = False
                     install_multica.main(item)
                     record({'squad': profile, 'state': 'configuration-read-back-passed'})
                 verify_workspace(args, profiles)

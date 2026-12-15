@@ -83,7 +83,7 @@ class PrepareTests(unittest.TestCase):
         self.assertTrue((self.root / "build/multica/skills/review-paper.zip").is_file())
         self.assertFalse((Path(self.temporary.name) / "build").exists())
 
-    def test_prefix_uses_separate_archives_and_keeps_local_sources_intact(self):
+    def test_prefix_keeps_identical_shared_archives(self):
         self.run_prepare()
         unprefixed = self.outputs()
         catalog = prepare.Catalog("Team-A-")
@@ -91,18 +91,20 @@ class PrepareTests(unittest.TestCase):
             manifest = prepare.prepare(self.root, catalog)
         directory = self.root / catalog.output
         self.assertEqual(manifest["squads"]["software-delivery"]["name"], "Team-A-Software Delivery Squad")
-        self.assertEqual(set(manifest["skills"]), {"team-a-" + key for key in prepare.SKILLS})
+        self.assertEqual(set(manifest["skills"]), set(prepare.SKILLS))
         for name, metadata in manifest["skills"].items():
-            with zipfile.ZipFile(directory / metadata["archive"]) as archive:
+            path = directory / metadata["archive"]
+            self.assertEqual(path.read_bytes(), unprefixed[f"build/multica/{metadata['archive']}"])
+            with zipfile.ZipFile(path) as archive:
                 self.assertEqual(archive.read("SKILL.md").splitlines()[1], f"name: {name}".encode())
-        with zipfile.ZipFile(directory / "skills/team-a-review-paper.zip") as archive:
-            self.assertIn(b"`team-a-extract-paper-pdf`", archive.read("references/pdf-dissection.md"))
+        with zipfile.ZipFile(directory / "skills/review-paper.zip") as archive:
+            self.assertIn(b"`extract-paper-pdf`", archive.read("references/pdf-dissection.md"))
         for path, data in unprefixed.items():
             self.assertEqual((self.root / path).read_bytes(), data)
         self.assertIn("name: ub-review\n", (self.root / "skills/ub-review/SKILL.md").read_text())
 
     def test_invalid_prefix_cannot_target_an_unrelated_path_or_name(self):
-        for value in ("..", "../other", "x/y", "-", " ", "dev--test", "x" * 64, 4):
+        for value in ("..", "../other", "x/y", "-", " ", "dev--test", 4):
             with self.subTest(prefix=value), self.assertRaises(ValueError):
                 prepare.Catalog(value)
 
@@ -117,7 +119,7 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual(shared.output, same.output)
         self.assertEqual(split.output, Path('build/multica/prefixes/GC.Platform'))
         self.assertEqual(original['skills'], separate['skills'])
-        self.assertIn('gc-ub-review', separate['skills'])
+        self.assertIn('ub-review', separate['skills'])
         for key, profile in prepare.SQUADS.items():
             self.assertEqual(separate['squads'][key]['name'], 'Platform-' + profile['name'])
             self.assertEqual(original['squads'][key]['name'], 'GC-' + profile['name'])
@@ -134,7 +136,7 @@ class PrepareTests(unittest.TestCase):
         only = prepare.Catalog('', 'Platform')
         self.assertEqual(only.squad_name('open-research'), 'Platform-Open Research Squad')
         self.assertEqual(only.agents['lead'][0], 'Lead')
-        self.assertEqual(only.skills['ub-review'], 'ub-review')
+        self.assertIn('ub-review', only.agents['test-code-review-engineer'][1])
         for value in ('..', '../other', 'x/y', '-', ' ', 'dev--test', 'a.b', 4):
             with self.subTest(squad_prefix=value), self.assertRaises(ValueError):
                 prepare.Catalog('GC', value)

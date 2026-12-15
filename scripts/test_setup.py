@@ -94,13 +94,13 @@ class SetupTests(unittest.TestCase):
     def test_separate_prefixes_scope_snapshot_refresh_and_doctor(self):
         self.config_file.write_text(self.config_file.read_text().replace(
             '[multica]', '[multica]\nprefix="ops"\nsquad_prefix="Platform"'))
-        foreign = {'name': 'ub-review', 'id': 'foreign', 'content': 'custom', 'files': []}
-        self.db.write_text(json.dumps({'skills': [foreign], 'agents': [], 'squads': [],
+        legacy = {'name': 'ops-ub-review', 'id': 'legacy', 'content': 'custom', 'files': []}
+        self.db.write_text(json.dumps({'skills': [legacy], 'agents': [], 'squads': [],
                                        'runtimes': [{'id': 'runtime-1'}], 'writes': 0}))
         with patch.object(setup.bootstrap_tools, 'install', return_value={'state': 'host-checked'}):
             self.invoke('--apply')
         installed = json.loads(self.db.read_text())
-        self.assertEqual(installed['skills'][0], foreign)
+        self.assertEqual(installed['skills'][0], legacy)
         self.assertEqual({s['name'] for s in installed['squads']},
                          {'Platform-Software Delivery Squad', 'Platform-Open Research Squad'})
         self.assertTrue(all(a['name'].startswith('ops-') for a in installed['agents']))
@@ -109,7 +109,7 @@ class SetupTests(unittest.TestCase):
         setup.snapshot_managed(args, profiles, path)
         snapshot = json.loads(path.read_text())
         self.assertEqual(len(snapshot['skills']), 12)
-        self.assertTrue(all(s['name'].startswith('ops-') for s in snapshot['skills']))
+        self.assertEqual({s['name'] for s in snapshot['skills']}, set(setup.SKILLS))
         self.assertEqual(snapshot['squad_prefix'], 'Platform')
         self.assertEqual({s['name'] for s in snapshot['squads']}, {s['name'] for s in installed['squads']})
         with patch.object(setup.bootstrap_tools, 'doctor', return_value={}):
@@ -117,9 +117,9 @@ class SetupTests(unittest.TestCase):
             self.assertEqual(report['squad_prefix'], 'Platform')
             self.assertEqual(report['squad_names'], {'software-delivery': 'Platform-Software Delivery Squad',
                                                      'open-research': 'Platform-Open Research Squad'})
-            installed['skills'] = [s for s in installed['skills'] if s['name'] != 'ops-ub-review']
+            installed['skills'] = [s for s in installed['skills'] if s['name'] != 'ub-review']
             self.db.write_text(json.dumps(installed))
-            with self.assertRaisesRegex(ValueError, 'Missing skill: ops-ub-review'):
+            with self.assertRaisesRegex(ValueError, 'Missing skill: ub-review'):
                 self.invoke('--doctor')
 
     def test_unmapped_remote_runtime_is_rejected(self):

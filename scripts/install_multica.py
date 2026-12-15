@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.dont_write_bytecode = True
 import prepare
-from catalog import Catalog, add_prefix_options
+from catalog import Catalog, SKILLS, add_prefix_options
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -167,7 +167,7 @@ def runtime_for(args, role):
 def main(args):
     profile = prepare.SQUADS[args.squad_profile]
     specs = args.catalog.agents
-    skill_names = args.catalog.skills.values()
+    skill_names = SKILLS
     squad_name = args.catalog.squad_name(args.squad_profile, args.squad_name)
     if not args.workspace_id.strip() or not args.runtime_id.strip() or not squad_name.strip():
         raise InstallError('Workspace ID, runtime ID, and squad name must be nonempty')
@@ -198,32 +198,26 @@ def main(args):
                   if label.casefold() in existing_agents and not args.reuse_existing and not args.update_existing]
     if squad_name.casefold() in existing_squads and not args.update_existing:
         collisions.append('squad: ' + squad_name)
-    collisions += [f'skill: {name}' for name in skill_names if name.casefold() in existing_skills
-                   and not args.overwrite_skills and not args.reuse_existing and not args.update_existing]
     if collisions:
         raise InstallError('Existing names found; no workspace changes made: ' + ', '.join(collisions))
     overwrite_targets = {}
     reuse_skills = {}
     for name in skill_names:
         item = existing_skills.get(name.casefold())
-        if item is not None:
-            if item['name'] != name:
-                raise InstallError(f'Existing skill name differs in case: {item["name"]}; cannot safely use {name}')
-            if args.reuse_existing:
-                reuse_skills[name] = id_value(item)
-                verify_skill(args, name, reuse_skills[name], manifest)
-            else:
-                overwrite_targets[name] = id_value(item)
-    # Confirm the exact ID and name even for an explicit overwrite. Only a
-    # content difference can be repaired by importing a replacement archive.
-    for name, skill_id in list(overwrite_targets.items()):
+        if item is None:
+            continue
+        if item['name'] != name:
+            raise InstallError(f'Existing skill name differs in case: {item["name"]}; cannot safely use {name}')
+        skill_id = id_value(item)
         try:
             verify_skill(args, name, skill_id, manifest)
-        except SkillChanged:
-            continue
-        if args.update_existing:
+        except SkillChanged as error:
+            if not args.overwrite_skills:
+                raise SkillChanged(f'{error}. Review the shared skill ({skill_id}) and use '
+                                   '--overwrite-skills for an intentional workspace-wide replacement.') from error
+            overwrite_targets[name] = skill_id
+        else:
             reuse_skills[name] = skill_id
-            del overwrite_targets[name]
     reuse_agents = {}
     unchanged_agents = set()
     original_bindings = {}
@@ -288,7 +282,7 @@ def main(args):
         if len(set(human_ids)) != len(human_ids):
             raise InstallError('Cannot safely update squad with duplicate human members')
     print(f'Profile: {args.profile or "CLI default"}\nWorkspace: {args.workspace_id}\nRuntime: {args.runtime_id}\nSquad: {squad_name}\nSquad workflow: {args.squad_profile}')
-    print(f'Agent and skill prefix: {args.catalog.prefix or "(none)"}')
+    print(f'Agent prefix: {args.catalog.prefix or "(none)"}')
     print(f'Squad prefix: {args.catalog.squad_prefix or "(none)"}')
     print('Verify the effective server and account separately with multica config show and multica auth status.')
     print('Agents: ' + ', '.join(x[0] for x in specs.values()))
@@ -297,9 +291,13 @@ def main(args):
         specs[stem][0] + (' (optional dispatch)' if stem in profile.get('optional_members', ()) else '')
         for stem in profile['members']
     ))
-    if args.reuse_existing and (reuse_agents or reuse_skills):
+    if args.reuse_existing and reuse_agents:
         print('Reuse verified agents: ' + (', '.join(specs[stem][0] for stem in reuse_agents) or 'none'))
-        print('Reuse verified skills: ' + (', '.join(reuse_skills) or 'none'))
+    if reuse_skills:
+        print('Reuse verified skills: ' + ', '.join(f'{name} ({skill_id})' for name, skill_id in reuse_skills.items()))
+    missing_skills = [name for name in skill_names if name not in reuse_skills and name not in overwrite_targets]
+    if missing_skills:
+        print('Create missing shared skills: ' + ', '.join(missing_skills))
     if overwrite_targets:
         print('Existing skills to overwrite (shared bindings may be affected): ' +
               ', '.join(f'{name} ({skill_id})' for name, skill_id in overwrite_targets.items()))

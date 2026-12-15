@@ -48,7 +48,7 @@ SKILLS = ('frame-problem', 'investigate-question', 'review-paper', 'extract-pape
 
 def add_prefix_options(parser, *, from_config=False):
     parser.add_argument('--prefix', default=None if from_config else '',
-                        help='Prefix for agents and skills. Squads inherit it unless configured separately.')
+                        help='Prefix for agents. Squads inherit it unless configured separately.')
     parser.add_argument('--squad-prefix', help='Override the squad prefix only. Pass an empty string for unprefixed squads.')
 
 
@@ -67,11 +67,8 @@ class Catalog:
                              else normalize_prefix(squad_prefix, 'Squad prefix'))
         self.label = self.prefix + '-' if self.prefix else ''
         self.squad_label = self.squad_prefix + '-' if self.squad_prefix else ''
-        self.skills = {key: self.label.lower() + key for key in SKILLS}
-        if any(len(name) > 64 for name in self.skills.values()):
-            raise ValueError('Prefix makes a skill name longer than 64 characters')
         self.agents = {
-            key: (self.label + name, [self.skills[skill] for skill in skills], description)
+            key: (self.label + name, skills, description)
             for key, (name, skills, description) in SPECS.items()
         }
         # Dots and underscores cannot occur in a prefix. Keep existing paths and
@@ -89,12 +86,6 @@ class Catalog:
             raise ValueError('Squad name must be nonempty')
         return self.squad_label + name
 
-    def skill_references(self, text):
-        """Rewrite method references without changing linked filenames or prose."""
-        if not self.prefix:
-            return text
-        return re.sub(r'`([a-z0-9-]+)`', lambda m: f'`{self.skills.get(m[1], m[1])}`', text)
-
     def prompt(self, text, *, squad=False):
         # A shared agent can serve squads with different display prefixes.
         # Keep the squad naming rule in the squad's instructions.
@@ -107,5 +98,6 @@ class Catalog:
         else:
             route = 'Use the assigned squad and its verified roster. Squad names may have a different prefix. '
         return (route + f'Use {roles} for role names, including `{self.agents["lead"][0]}` '
-                f'and `{self.agents["test-code-review-engineer"][0]}`. Never fall back to another team.\n\n'
-                + self.skill_references(text))
+                f'and `{self.agents["test-code-review-engineer"][0]}`. Use the verified roster for routing. '
+                'Use the shared skill names as written.\n\n'
+                + text)

@@ -1,5 +1,23 @@
 # Changelog
 
+## v1.2.1
+
+### Changed
+
+- **One skill library per workspace.** Agents and squads keep their configured prefixes. All teams use shared skills such as `ub-review` and `deliver-slice`. New installs reuse matching skill IDs and import missing skills under their common names.
+- **Upgrade existing installations in place.** With `update_existing = true`, setup keeps the selected agent and squad IDs and binds those agents to the shared library. Legacy prefixed skill copies remain available for agents that still use them.
+- **Shared skill updates are explicit.** If an existing skill with a common name has different content, setup stops before workspace writes. The skill creator can preview and approve a replacement with `--overwrite-skills`.
+
+### Upgrade from v1.2.0
+
+Keep the existing `prefix` and `squad_prefix` values. Set `update_existing = true` and run a plan before applying. Check the displayed squad name, Lead and shared skill IDs. [Installation and shared skill upgrades](https://github.com/gcgloven/multiagent-engineer-practices/blob/v1.2.1/docs/multica-installation.md#shared-server-prefixes)
+
+```bash
+python3 -B scripts/setup.py --config setup.local.toml --plan
+```
+
+Offline validation covered migration from v1.2.0, a second team reusing the same skill IDs and a conflicting shared skill stopping the upgrade before writes. [Full diff from v1.2.0](https://github.com/gcgloven/multiagent-engineer-practices/compare/v1.2.0...v1.2.1)
+
 ## v1.2.0
 
 ### Added

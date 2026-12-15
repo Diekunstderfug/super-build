@@ -45,7 +45,7 @@ The CLI accepts `--instructions`, without an instruction-file flag; UI paste avo
 
 ## Add methods selectively
 
-Import the relevant **whole** `skills/<name>/` folder through **Skills → New skill → Import from local**, or use the generated ZIP archives. Attach the imported skills in the agent's Skills tab. Suggested bindings:
+Use the shared skill names for every installation. Reuse an existing matching skill or import the relevant **whole** `skills/<name>/` folder through **Skills → New skill → Import from local**. For ZIP import, use the names listed in the current `bundle.json` under `skills`. Older generated folders can still contain prefixed archives. Attach the shared skills in the agent's Skills tab.
 
 | Profile | Methods |
 | --- | --- |

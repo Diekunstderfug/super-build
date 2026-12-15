@@ -27,7 +27,7 @@ Use the preset key in `squad_profiles` or `--squad-profile`. Select the full dis
 
 ## Shared server prefixes
 
-Use `prefix` for agents and skills. Squads inherit it by default. Set `squad_prefix` to control squad names independently. Either setting accepts letters, digits and single hyphens, with an optional final hyphen. The longest generated skill name must fit 64 characters. Prefixes differing only by case share lowercase skill names.
+Use `prefix` for agents. Squads inherit it by default. Set `squad_prefix` to control squad names independently. Either setting accepts letters, digits and single hyphens, with an optional final hyphen. All installations in the workspace use the same skill names and archives.
 
 ```toml
 [multica]
@@ -40,7 +40,7 @@ squad_prefix = "Platform"
 | --- | --- |
 | Agent | `team-a-Software Engineer` |
 | Squad | `Platform-Software Delivery Squad`, led by `team-a-Lead` |
-| Skill and archive | `team-a-ub-review` and `team-a-ub-review.zip` |
+| Shared skill and archive | `ub-review` and `ub-review.zip` |
 | Generated bundle | `build/multica/prefixes/team-a.Platform/` |
 
 Keep both settings consistent for plan, apply and doctor. Each CLI flag overrides the corresponding configuration value for one invocation. Supply `squad_prefix = ""` or `--squad-prefix ""` to select unprefixed squads with prefixed agents. For workspace configuration alone, preview this example and repeat with `--apply` after checking names and IDs.
@@ -53,11 +53,23 @@ python3 -B scripts/install_multica.py --workspace-id WORKSPACE_UUID \
 
 Run `python3 -B scripts/prepare.py --prefix team-a --squad-prefix Platform` for manual import. Use both flags for pilot fixtures, seed and launch. `--squad-name` and pilot `--squad-map` take base names. For example, `--squad-name Delivery` with these flags selects `Platform-Delivery`. Different prefixes produce a directory with both values separated by a dot. An empty component is shown as `_`. Matching prefixes use one component as before.
 
-**Upgrading an existing server.** Copy the prefixes from the installed agent and squad names. Leave both settings absent for original unprefixed names. Missing skills are imported using the agent prefix and bound by ID. Review the preview for unintended new objects. To migrate a squad to a different prefix while preserving its ID, verify its ID and leader and [rename that squad explicitly](#existing-squad-names) before running the upgrade.
+**Upgrading an existing server.** Copy the prefixes from the installed agent and squad names. Leave both settings absent for original unprefixed names. Update mode imports missing shared skills and replaces the selected agents' old bindings with the verified shared skill IDs. It keeps previous prefixed copies so existing consumers can continue to use them. To change a squad prefix while preserving its ID, verify its ID and leader and [rename that squad explicitly](#existing-squad-names) before running the upgrade.
 
 For prefixed or custom squad updates the existing leader must match the selected Lead ID. A mismatched owner can indicate another installation with the same display name. The pilot checks the leader against the agent prefix before assigning or launching a squad. The example above uses `team-a.Platform.v1` for `--batch v1`. The original shared-prefix configuration keeps `team-a.v1`.
 
-**CLI compatibility.** The lower-level installer keeps `--name-prefix` as the legacy alias of `--squad-name`. Use `--squad-prefix` to set a separate squad prefix. Multica restricts [overwrites through skill import](https://multica.ai/docs/skills) to the skill creator. Run upgrades under the account that owns the prefixed skills.
+**CLI compatibility.** The lower-level installer keeps `--name-prefix` as the legacy alias of `--squad-name`. Use `--squad-prefix` to set a separate squad prefix.
+
+### Update a shared skill
+
+Setup reuses a shared skill when its content and resource files match. A different version or a custom skill with the same name stops the update before any workspace writes. If a replacement is intended, review the affected consumers and run these commands with the skill creator's account. [Multica skill permissions](https://multica.ai/docs/skills)
+
+```bash
+python3 -B scripts/setup.py --config setup.local.toml --plan --overwrite-skills
+python3 -B scripts/setup.py --config setup.local.toml --apply --overwrite-skills
+python3 -B scripts/setup.py --config setup.local.toml --doctor
+```
+
+For an upgrade, keep `update_existing = true` in the configuration. The same `--overwrite-skills` flag is available in the lower-level installer. Preview shows the shared skill IDs selected for replacement.
 
 ## Existing squad names
 
@@ -73,7 +85,7 @@ Use the correct UUID and name for each preset, then inspect the list again. For 
 
 For a deliberate refresh, include `--update-existing` in both preview and apply. Unchanged content is reused; changed managed instructions, descriptions, runtimes, skill bindings and selected squad rosters are reconciled. Agent model/access settings and human members are preserved. Additional agent skill bindings and out-of-roster agent memberships are replaced. This can affect other squads sharing those agents. The generic legacy Engineer is not a managed target and is neither renamed nor deleted.
 
-Use `--reuse-existing` when adding a new squad from exactly compatible existing profiles without changing them. Additional agent skill bindings are preserved in reuse mode. Missing objects are created; incompatible objects or an existing target squad stop reuse. Do not use reuse as a migration of old profiles. Skill overwrite requires workspace ownership/permissions; `--overwrite-skills` is the explicit skill-only conflict option and cannot be combined with reuse.
+Use `--reuse-existing` when adding a new squad from exactly compatible existing agents. Existing shared skills are reused whenever their contents match. Agent reuse also preserves additional bindings. Missing objects are created. Incompatible agents or an existing target squad stop reuse. Use update mode to migrate legacy agents. The lower-level installer supports combining `--update-existing` with `--overwrite-skills` for an intentional refresh of both.
 
 The all-profile operation preflights every selected squad before its first workspace write. Installation is not atomic: interrupted writes can leave objects present without a returned ID. Inspect all planned names before retrying; the script does not blindly retry creation or automatically roll back.
 

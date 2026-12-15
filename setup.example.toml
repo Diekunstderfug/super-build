@@ -2,7 +2,7 @@
 [multica]
 workspace_id = "REPLACE-WITH-NEW-WORKSPACE-UUID"
 runtime_id = "REPLACE-WITH-RUNTIME-UUID-FROM-THAT-WORKSPACE"
-# Agents and skills use this prefix. "GC" selects GC-Lead and gc-ub-review.
+# Agents use this prefix. "GC" selects GC-Lead. Skills use common names such as ub-review.
 # Squads inherit it by default, e.g. GC-Software Delivery Squad.
 prefix = ""
 # Optional. Set the same value, a different value, or "" for unprefixed squads.

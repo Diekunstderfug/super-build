@@ -91,17 +91,12 @@ def digest(content):
     return hashlib.sha256(content).hexdigest()
 
 
-def installation_files(root, key, catalog):
+def installation_files(root, key):
     """Import uses SKILL.md for identity. Keep it in sync with the archive name."""
     files = skill_files(root, key)
     header = f"---\nname: {key}\n".encode()
     if not files["SKILL.md"].startswith(header):
         raise ValueError(f"Expected skill name {key} at the start of SKILL.md")
-    if catalog.prefix:
-        files["SKILL.md"] = files["SKILL.md"].replace(
-            header, f"---\nname: {catalog.skills[key]}\n".encode(), 1
-        )
-        files = {path: catalog.skill_references(data.decode()).encode() for path, data in files.items()}
     return files
 
 
@@ -140,8 +135,8 @@ def prepare(root=ROOT, catalog=None):
         },
         "skills": {},
     }
-    for key, name in catalog.skills.items():
-        files = installation_files(root, key, catalog)
+    for name in SKILLS:
+        files = installation_files(root, name)
         archive_name = f"skills/{name}.zip"
         outputs[archive_name] = make_archive(files)
         manifest["skills"][name] = {
