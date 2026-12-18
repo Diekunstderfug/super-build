@@ -2,7 +2,7 @@
 
 Complete once per project; link task-specific details from each issue.
 
-- Purpose and internal users/stakeholders.
+- Who uses the result, what should change for them, and what should the team handle without their supervision?
 - Problem frame, key unknowns, and useful stakeholder/system models (keeping provisional interpretations separate from adopted requirements).
 - Authoritative repository, branch/revision convention, `project resource` bindings (`local_directory` `execution_mode` `worktree` vs `in_place`, or `github_repo` URL/ref), working directory, and runtime-accessible evidence location.
 - Canonical PRD, design, roadmap or study record and artifact index. Give a tracked path or shared document ID and revision. Confirm each owner can read the evidence. Summarize decisive results in the conversation.
@@ -10,11 +10,13 @@ Complete once per project; link task-specific details from each issue.
 - Domain terms, units, invariants, interfaces, and compatibility constraints.
 - Available roles, squad and owner, active workflow and one completion route. Keep runtime IDs in local configuration. List allowed scheduled or webhook checks separately from human approvals. Direct specialists reply to the requester.
 - Operating target and acceptance evidence (`internal service`, `integrated pilot`, `live industrial operation`, or undecided for exploratory studies).
-- Authorized actions and named owners for scope changes, substantial resources, and release decisions.
+- Authorized actions, agreed updates and decisions reserved for people. Name the owners of scope changes, substantial resources, PR review, merging and release where applicable.
 - Data access, representative workloads, qualified reviewers and any explicit resource limits.
 - Learning checkpoints, research branches, and roadmap links from evidence to prototypes/delivery (keeping questions open when evidence warrants).
 
-For an optional [project log](../skills/team-memory/SKILL.md), put the actual link or ID, audience and editing scope in the Project Description. Choose a designated issue in the same project for private work. A workspace document remains visible to the workspace even when linked from a private project.
+Use the optional [project log](../skills/team-memory/SKILL.md) for decisions worth revisiting. Record why a choice served the goal and what evidence would change it. Keep current authority and checkpoints in the active brief.
+
+Put the log link or ID, audience and editing scope in the Project Description. Choose a designated issue in the same project for private work. A workspace document remains visible to the workspace even when linked from a private project.
 
 > Project log — `<document or issue ID>`. Lead may record and revise decisions, tradeoffs and verification results cleared for `<audience>`. When directly assigned `<scope>`, `<named specialist>` may update that part of the log.
 

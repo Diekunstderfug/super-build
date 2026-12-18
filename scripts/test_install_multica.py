@@ -197,7 +197,7 @@ elif a[:2] == ['squad', 'list']:
 elif a[:2] == ['squad', 'get']:
     out = next(x for x in d['squads'] if x['id'] == a[2])
 elif a[:2] == ['squad', 'create']:
-    sq = {'id': next_id('squads'), 'name': val('--name'), 'leader_id': val('--leader'), 'instructions': '', 'handoff_mode': 'direct', 'members': []}
+    sq = {'id': next_id('squads'), 'name': val('--name'), 'leader_id': val('--leader'), 'instructions': '', 'handoff_mode': 'leader', 'members': []}
     d['squads'].append(sq)
     out = sq
 elif a[:2] == ['squad', 'update']:
@@ -234,6 +234,8 @@ if os.getenv('TAMPER_SKILL') and a[:2] == ['skill', 'get']:
     out = {**out, 'content': 'wrong'}
 if os.getenv('TAMPER_SQUAD') and a[:2] == ['squad', 'get'] and d['writes'] > 0:
     out = {**out, 'leader_id': 'wrong'}
+if os.getenv('TAMPER_SQUAD_MODE') and a[:2] == ['squad', 'get']:
+    out = {**out, 'handoff_mode': 'leader'}
 if os.getenv('TAMPER_HUMAN') and a[:3] == ['squad', 'member', 'list'] and d['writes'] > int(os.getenv('TAMPER_AFTER', '0')):
     out = [m for m in out if m['member_type'] != 'member']
 
@@ -273,6 +275,7 @@ class InstallerTests(unittest.TestCase):
     def test_preview_is_read_only_and_isolated_from_real_repo(self):
         out = self.invoke()
         self.assertIn('Preview only', out)
+        self.assertIn('Squad handoff mode: direct', out)
         self.assertEqual(self.state()['writes'], 0)
         self.assertTrue((self.checkout / 'build' / 'multica' / 'bundle.json').is_file())
 
@@ -281,7 +284,7 @@ class InstallerTests(unittest.TestCase):
         self.assertIn('read-back passed', out)
         db = self.state()
         self.assertEqual((len(db['skills']), len(db['agents']), len(db['squads'])), (len(SKILLS), 10, 1))
-        self.assertEqual(db['squads'][0]['handoff_mode'], 'leader')
+        self.assertEqual(db['squads'][0]['handoff_mode'], 'direct')
 
         # Existing names fail closed without --update-existing
         with self.assertRaisesRegex(install_multica.InstallError, 'Existing names found'):
@@ -298,8 +301,14 @@ class InstallerTests(unittest.TestCase):
         db = self.state()
         self.assertEqual(len(db['squads']), len(SQUADS))
         by_name = {s['name']: s for s in db['squads']}
+        self.assertEqual({name: s['handoff_mode'] for name, s in by_name.items()},
+                         {profile['name']: 'direct' for profile in SQUADS.values()})
         self.assertEqual(len(by_name['Open Research Squad']['members']), 4)
         self.assertEqual(len(by_name['RSI Iteration Squad']['members']), 9)
+
+    def test_rejects_leader_mode_on_install_readback(self):
+        with self.assertRaisesRegex(install_multica.InstallError, 'handoff_mode'):
+            self.invoke('--apply', TAMPER_SQUAD_MODE='1')
 
     def test_update_preserves_human_members_and_detects_tampering(self):
         self.invoke('--apply')

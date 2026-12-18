@@ -6,7 +6,7 @@ For a CLI-assisted installation with separate preview and apply steps, see the [
 
 Configure the profiles and methods useful for your work. Single-owner work can go directly to a specialist; cross-specialty discovery, design, or delivery can go to the squad. Having ten available profiles does not require ten runs per task. Product Manager's explanation can be requested independently at any stage.
 
-**Validation:** commands checked against Multica CLI **0.13.0** (`0.13.0+` recommended for `--base-revision`-guarded direct skill-file sync, Squad Member Briefs, `--handoff-mode leader`, `issue wakeup` subcommands, and workspace-shared agent flags) and official documentation on **2026-11-29**. Validate the configured prompts and callbacks with a fresh runtime pilot in your own workspace. This is configuration guidance, not an executable harness.
+The tool baseline is Multica CLI 0.13.0+. See [the 0.17 dispatch review](../../docs/multica-0.17-dispatch.md) for version-specific behavior and limits. Verify the actual prompts and callbacks separately in an authorized pilot.
 
 ## Prepare and configure agents
 
@@ -122,13 +122,14 @@ Verify access to a representative digital paper, a difficult table/equation, and
 
 ```bash
 multica squad create --name "Engineering Practice" --leader <lead-agent-id> --output json
-multica squad update <squad-id> --handoff-mode leader --instructions "$(cat build/multica/squads/research-engineering.md)" --output json
+multica squad update <squad-id> --handoff-mode direct --instructions "$(cat build/multica/squads/research-engineering.md)" --output json
 multica squad member add <squad-id> --member-id <specialist-agent-id> \
   --type agent --role "Owns data exploration and evidence analysis" --output json
+multica squad get <squad-id> --output json
 multica squad briefs <squad-id> --output json
 ```
 
-Choose the [preset and roster](../../README.md#squad-rosters), then repeat member addition for its specialists using their existing agent IDs. Paste or pass the complete generated `build/multica/squads/<profile>.md` into that squad's Instructions and keep `--handoff-mode leader` (default on `squad create`, pinned on `squad update` by `install_multica.py`). Explicit routing mentions still select their own targets. The generated file already combines shared coordination with the selected loop. `build/multica/squad.md` is a compatibility copy of the default mixed profile. Do not paste only the source preset: its shared coordination is a separate source file.
+Choose the [preset and roster](../../README.md#squad-rosters), then repeat member addition for its specialists using their existing agent IDs. Paste or pass the complete generated `build/multica/squads/<profile>.md` into that squad's Instructions and keep `--handoff-mode direct` on `squad update` after creation and during refresh. Verify `handoff_mode=direct` and the intended `leader_id` on read-back. See [ADR-5](../../docs/adr/0005-direct-handoff.md). The generated file already combines shared coordination with the selected loop. `build/multica/squad.md` is a compatibility copy of the default mixed profile. Do not paste only the source preset: its shared coordination is a separate source file.
 
 **Squad Member Briefs vs child/direct assignments (`Multica 0.13.0+`):** on **squad-assigned issues**, Multica `0.13.0+` injects a Squad Member Brief (`multica squad briefs <squad-id>`) including squad instructions into any activated member, whereas **individually assigned child issues** (`--to-id <agent-id>`) and direct specialist runs do not receive squad instructions. Do not embed the whole squad policy in every agent; keep specialists squad-agnostic and have Lead send a concise brief (relevant terminology definitions, actual criteria, inputs, stop conditions, and return route) with each assignment. Multica supplies its own leader protocol: delegate, record an evaluation (`multica squad activity <issue-id> action|no_action|failed --reason "..."`), stop after dispatch, and leave the parent `in_progress` until overall delivery reaches `in_review`. Do not duplicate that machinery with a second scheduler. See [squads](https://multica.ai/docs/squads).
 
@@ -150,7 +151,7 @@ A leader invited onto another assignee's issue through a squad mention does not 
 ## Run a bounded pilot
 
 1. Read back each agent, its skill bindings, and the squad roster in the UI or with `agent get`, `agent skills list`, `squad get`, and `squad member list`, using `--output json`.
-2. Create a parked `backlog` issue with the question/objective, inputs, authority, resource envelope, and learning checkpoint or delivery acceptance boundary. Explain that the two-failed-repair rule concerns an identified defect, not discovery iterations. Set ownership using `multica issue assign <issue-id> --to-id <agent-or-squad-id> --no-start`.
-3. Inspect `multica issue runs <issue-id> --active --output json`. With no equivalent work active, launch the parked assignee once using `multica issue status <issue-id> todo`. Do not add a launch mention. Subsequent ownership/status bookkeeping uses `--no-start`. Assignment while still in `backlog` does not launch work. See [assignment behavior](https://multica.ai/docs/assigning-issues).
-4. For squad work, send one clear handoff per owner. Members report evidence, limitations, and useful next inquiry or decision; ordinary result comments can already wake the leader. Avoid acknowledgment mentions and repeated dispatches.
+2. State the objective, inputs, authority, resource envelope and checkpoint. The two-failed-repair rule applies to identified defects. For gated work, choose a confirmed parked status or remain unassigned without a workflow handoff. Verify the saved owner, status and active runs. On 0.17 `--no-start` suppresses only the current write.
+3. Once authorized, check `multica issue runs <issue-id> --active --output json`. If no equivalent work exists, promote the parked assignee to an auto-start step or assign the unassigned ticket once. Inspect `run_outcome`, owner and actual runs before trying another route. See [assignment behavior](https://multica.ai/docs/assigning-issues).
+4. After Lead dispatches the first step, a member can [hand off](../../skills/multica-collab/references/coordination.md#return-work) to one teammate in the same result comment. Return decisions, exceptions and completion to Lead without mentions.
 5. Read back runs and results. Check useful exploration, evidence quality, design reasoning, delivery acceptance, handoff value, and unnecessary turns before expanding. A successful run status alone is not acceptance. Pilot at least an open inquiry and a consequential engineering change so brevity is not mistaken for quality.

@@ -2,7 +2,7 @@
 
 Classify whether a task needs discovery, empirical validation, software delivery, or a combination before selecting an agent route. Start open inquiry with a provisional question and learning checkpoint; start delivery from an observable acceptance boundary. Keep the active question, artifacts, and evidence in one authoritative record via [the task template](../templates/task.md).
 
-Select the matching [squad roster](../README.md#squad-rosters) for recurring multi-agent work, or call a specialist directly (direct calls obey task scope and stop rules without starting squad coordination). Engineering handoffs apply [stable terminology](terminology.md) only where durable IDs help; Open Research keeps a natural task-specific structure. Deployable squad prompts carry this policy (`--handoff-mode leader` on `Multica 0.13.0+`, where **squad-assigned issues** inject a Squad Member Brief via `multica squad briefs <squad-id>`, while `--to-id` child issues and direct runs rely on a concise assignment brief); see the [leader loop](leader-loop.md) for event routing and repair accounting.
+Select the matching [squad roster](../README.md#squad-rosters) for recurring multi-agent work, or call a specialist directly (direct calls obey task scope and stop rules without starting squad coordination). Engineering handoffs apply [stable terminology](terminology.md) only where durable IDs help; Open Research keeps a natural task-specific structure. Deployable squad prompts carry this policy (`--handoff-mode direct` on `Multica 0.13.0+`, where **squad-assigned issues** inject a Squad Member Brief via `multica squad briefs <squad-id>`, while `--to-id` child issues and direct runs rely on a concise assignment brief); see the [leader loop](leader-loop.md) for event routing and repair accounting.
 
 ## Human-readable output and local documents
 
@@ -19,7 +19,7 @@ An explicit request to build or test a bounded demo authorizes that demo. A **qu
 For durable capabilities and integrations, check the [decisions that apply](../squads/common.md#human-decision-checkpoints). One request can authorize several steps. Ask only about unresolved choices or reserved checkpoints.
 
 1. **Scope and approach** — Explain the intended workflow, tradeoffs and exclusions. Resolve material ambiguities before committing to a direction.
-2. **Roadmap and backlog** — Use a numbered map for dependent milestones. Create live issues only when authorized. Keep draft children in `backlog`.
+2. **Roadmap and backlog** — Use a numbered map for dependent milestones. Create live issues only when authorized. [Keep drafts inactive](../skills/multica-collab/references/coordination.md#children-and-waits) until approved.
 3. **Implementation milestone** — Execute authorized work through its checks. Bring the integrated evidence to the next requested checkpoint.
 
 Silence, callbacks, elapsed time, assignments, `autopilot` triggers, explanation requests, and technical `PASS` never approve scope or execution. Record `decision | state | human source + timestamp | exact scope/revision | permitted next action | stop point` in the parent. Maintain PRD, architecture, and roadmap in one [living engineering brief](../templates/engineering-brief.md) stored as a repo-tracked doc or shared workspace `multica doc` (`doc get`/`doc edit`, cited by doc ID + revision; a dev task list never satisfies the first three phases, and `squads/common.md` tracks `Research` alongside these six engineering gates):

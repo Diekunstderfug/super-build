@@ -1077,20 +1077,41 @@ def cmd_land(client, args):
     }
 
 
+def _child_rows(response):
+    if isinstance(response, list):
+        return response
+    if (not isinstance(response, dict) or not isinstance(response.get("stages"), list)
+            or not isinstance(response.get("unstaged"), list)):
+        raise CollabError("Unrecognized issue children response")
+    rows = []
+    for group in response["stages"]:
+        if not isinstance(group, dict) or not isinstance(group.get("issues"), list):
+            raise CollabError("Invalid issue children stage")
+        if type(group.get("total")) is not int or group["total"] != len(group["issues"]):
+            raise CollabError("Incomplete issue children stage")
+        rows.extend(group["issues"])
+    rows.extend(response["unstaged"])
+    if type(response.get("total")) is not int or response["total"] != len(rows):
+        raise CollabError("Incomplete issue children response")
+    return rows
+
+
 def _summarize_children(children_raw):
-    if not isinstance(children_raw, list):
-        raise CollabError("Expected JSON array from issue children")
+    children = _child_rows(children_raw)
     status_counts = {}
     open_items = []
-    for child in children_raw:
-        if not isinstance(child, dict):
-            continue
+    seen = set()
+    for child in children:
+        child_id = child.get("id") if isinstance(child, dict) else None
+        if not isinstance(child_id, str) or not child_id.strip() or child_id in seen:
+            raise CollabError("Invalid or duplicate ID in issue children")
+        seen.add(child_id)
         status = child.get("status") or "unknown"
         status_counts[status] = status_counts.get(status, 0) + 1
-        if status not in ("done", "cancelled"):
+        if (child.get("status_category") or status) not in ("done", "cancelled"):
             open_items.append(
                 {
-                    "id": child.get("id"),
+                    "id": child_id,
                     "identifier": child.get("identifier"),
                     "title": child.get("title"),
                     "status": status,
@@ -1099,7 +1120,7 @@ def _summarize_children(children_raw):
                 }
             )
     return {
-        "total": len(children_raw),
+        "total": len(children),
         "status_counts": status_counts,
         "open_items": open_items,
     }
@@ -1129,22 +1150,19 @@ def cmd_preflight(client, args):
     if not isinstance(siblings_raw, list):
         raise CollabError("Expected JSON array from issue runs --siblings")
 
+    current_task_id = os.environ.get("MULTICA_TASK_ID")
     other_runs = []
     for row in siblings_raw:
         if not isinstance(row, dict):
             continue
-        row_issue_id = row.get("issue_id")
-        row_ident = row.get("issue_identifier")
-        is_same_issue = (row_issue_id == issue_uuid) or (
-            bool(issue_ident) and row_ident == issue_ident
-        )
-        if is_same_issue:
+        task_id = row.get("task_id") or row.get("id")
+        if current_task_id and task_id == current_task_id:
             continue
         other_runs.append(
             {
-                "task_id": row.get("task_id") or row.get("id"),
-                "issue_id": row_issue_id,
-                "issue_identifier": row_ident,
+                "task_id": task_id,
+                "issue_id": row.get("issue_id"),
+                "issue_identifier": row.get("issue_identifier"),
                 "issue_title": row.get("issue_title"),
                 "agent_id": row.get("agent_id"),
                 "status": row.get("status"),

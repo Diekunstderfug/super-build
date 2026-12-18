@@ -73,6 +73,9 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual(len(manifest["files"]), len(prepare.ROLES) + len(prepare.SQUADS) + 1)
         self.assertEqual(set(first), {*("build/multica/" + k for k in manifest["files"]), "build/multica/bundle.json"})
         self.assertEqual(set(manifest["squads"]), set(prepare.SQUADS))
+        for squad in manifest["squads"].values():
+            self.assertEqual(squad["leader"], "lead")
+            self.assertEqual(squad.get("handoff_mode"), "direct")
         for name, metadata in manifest["skills"].items():
             self.assertNotIn("archive", metadata)
             self.assertEqual(metadata["entrypoint"], "SKILL.md")

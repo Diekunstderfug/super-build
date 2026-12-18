@@ -1,14 +1,16 @@
 # Super Build
 
-A deeply customized **Multica multi-agent workflow and autonomous RSI architecture** built with **10 agent roles, 6 squad presets, 16 skills, and native Multica `0.13.0+` collaboration and project-ops tooling** for open research, data analysis, system design, software delivery, and Key-Node autonomous recursive self-improvement (RSI).
+Super Build helps you delegate research, data analysis, system design, software delivery and recursive self-improvement (RSI) on Multica. **[The goal](docs/design.md#project-goal) is to let you step away while the team coordinates the work and checks the result.**
 
-Give a clear task directly to a specialist, or assign a squad when work needs coordination: **Lead plans backward from outcomes, dispatches focused briefs, triages delta returns concurrently, and synthesizes decisions once.** Specialists remain squad-agnostic and contribute to a defined slice of the task.
+Give a clear task directly to a specialist, or assign a squad when work needs coordination. Lead plans backward from the outcome, delegates focused tasks and brings the evidence together on the parent issue. You choose the checkpoints and which decisions to keep, such as reviewing a pull request.
 
 This repository ships reusable agent profiles, skills, squad policies, deterministic runtime helpers, fleet/project setup tools, and worked examples. **Multica and the configured runtime execute agent runs**; this repository does not include a model or a hosted agent service. Originally derived from **Multica Engineer Practices**, Super Build retains its role separation and evidence discipline while introducing a substantially evolved architecture for Multica `0.13.0+` (see [Acknowledgments](#sources-acknowledgments-and-public-release)).
 
 [Quick overview](#quick-overview) · [Architecture](#architecture) · [Agent triggers](#who-gets-triggered) · [Role selection](#what-makes-lead-select-a-role) · [Squad rosters](#squad-rosters) · [Setup](#install-and-test-a-fresh-workspace) · [Working depth](#working-depth-and-evidence) · [Acknowledgments](#sources-acknowledgments-and-public-release)
 
 ## Quick overview
+
+See the [development priorities](docs/design.md#development-priorities), [Multica 0.17 dispatch review (中文)](docs/multica-0.17-dispatch.md) and [upstream stack and skill guide (中文)](docs/upstream-reference.md).
 
 | Question | Answer |
 | --- | --- |
@@ -27,6 +29,10 @@ This repository ships reusable agent profiles, skills, squad policies, determini
 
 [ADR-3 · 个人项目可以从外层会话指挥 Multica](docs/adr/0003-personal-project-steering.md) describes how an authorized client can steer a personal project while Lead owns execution.
 
+[ADR-4 · 全流程低打扰](docs/adr/0004-low-interruption.md) explains when a handoff needs human attention and how to check what actually reached the user.
+
+[ADR-5 · 受管小队统一使用成员直接交接](docs/adr/0005-direct-handoff.md) sets every managed squad to `direct` on creation and refresh. Lead assigns the first step and handles exceptions and final acceptance checks.
+
 Super Build separates agent capability, reusable methods, squad orchestration, and Multica `0.13.0+` runtime state across four explicit layers so prompts stay lean, workers stay portable, and durable state never vanishes across ephemeral worktrees.
 
 ```mermaid
@@ -39,7 +45,7 @@ flowchart TD
     end
 
     subgraph L2["2. Fleet & Project Provisioning"]
-        SETUP["scripts/setup.py + install_multica.py · runtime/model/thinking maps · leader mode"]
+        SETUP["scripts/setup.py + install_multica.py · runtime/model/thinking maps · direct handoffs"]
         PROJ["scripts/configure_project.py · worktree · github_repo · Mandate autopilots"]
         BUNDLE --> SETUP
     end
@@ -68,7 +74,7 @@ flowchart TD
 1. **Four-layer separation of concerns**
    - **Agents** (`agents/*.md`) define squad-agnostic specialty, judgment, and evidence standards—never hardcoding IDs, pipelines, or retry counters.
    - **Skills** (`skills/*/`) package reusable procedures, references, templates, and vetted deterministic helpers (`.py`/`.sh`).
-   - **Squads** (`squads/*.md`) own use-case loops, gates, repair decisions, and dispatch/return policy, compiled from shared policies (`squads/common.md` or `squads/research-common.md`) and pinned to `--handoff-mode leader` during setup and refresh.
+   - **Squads** (`squads/*.md`) own use-case loops, gates, repair decisions, and dispatch/return policy, compiled from shared policies (`squads/common.md` or `squads/research-common.md`) and set to [`--handoff-mode direct`](docs/adr/0005-direct-handoff.md) during setup and refresh.
    - **Issues & Docs** hold live task scope, criteria, authorization, and durable artifacts. Because Multica `0.13.0+` injects Squad Member Briefs (`multica squad briefs <squad-id>`) on **squad-assigned issues** but not on individually assigned child issues (`--to-id`) or direct runs, specialists remain squad-agnostic and each assignment carries only the missing context.
 
 2. **Planning-first Lead & lossless delta collaboration**
@@ -78,7 +84,7 @@ flowchart TD
 
 3. **Key-Node autonomous RSI iteration (`rsi-loop` + `rsi-cycle`)**
    - The [RSI method](skills/rsi-cycle/SKILL.md) records the objective, target branch, verification redlines, autonomy and stop conditions in one user-authorized **Immutable Mandate**. A clear request can supply all five. Multica records usage automatically. Only explicit resource limits apply.
-   - The [RSI squad](squads/rsi-loop.md) executes explicit tasks in `off`, checks with the user before another cycle in `observe` (default), and treats the requested rounds in `auto` as a ceiling (two if unspecified). Stop when the goal is met. Plain replies such as `继续吧` can resume a pending [decision](skills/rsi-cycle/templates/key-node-card.md). Expansion of scope needs its own authorization.
+   - The [RSI squad](squads/rsi-loop.md) executes explicit tasks in `off`, checks with the user before another cycle in `observe` (default), and treats the requested rounds in `auto` as a ceiling (two if unspecified). Stop when the goal is met. An authorized reply such as `继续吧` can resume an ordinary [decision message](skills/rsi-cycle/templates/key-node-card.md). For a native question, submit the answer on the card. Expansion of scope needs its own authorization.
    - A valid negative result can answer the question or justify an alternative within the same window. Invalid measurements and blocked runs leave the cycle open. Respect explicit stop rules and locked evaluation redlines. Direct landing on an authorized development or integration branch requires independent `PASS` and green required checks. Production and release targets need explicit human authority. See the [iteration procedure](skills/multica-collab/references/iteration.md) and [OMP Advisor notes](docs/omp-advisor.md).
 
 4. **Native Multica collaboration and plain-text packaging**
@@ -100,8 +106,8 @@ sequenceDiagram
 
     You->>Lead: Assign ready task (or signed Mandate)
     Lead->>Helper: preflight (state · open children · siblings · git)
-    Lead->>Worker: Roster mention + concise brief (or staged child)
-    Worker-->>Lead: Threaded 4-part delta reply (--parent) wakes Lead
+    Lead->>Worker: First step on the squad issue
+    Worker-->>Lead: Candidate and evidence for independent review
     Lead->>Lead: Check every grouped trigger
     alt Known partial results with no blocker
         Lead-->>Lead: Record no_action and exit
@@ -109,14 +115,19 @@ sequenceDiagram
         Lead->>Helper: preflight
         opt Independent review required
             Lead->>Review: Pinned candidate record + scoped criteria
-            Review-->>Lead: Verdict (PASS / FAIL / BLOCKED) wakes Lead
+            opt One authorized repair with a clear owner
+                Review->>Worker: Direct handoff with findings and closure checks
+                Worker-->>Lead: Repaired candidate and checks
+                Lead->>Review: Verify the new candidate
+            end
+            Review-->>Lead: Verdict and uncovered areas
         end
         Lead-->>You: Single parent synthesis or Key-Node card
     end
 ```
 
-- **Routing and stage gates.** `--handoff-mode leader` routes plain worker replies to Lead. Explicit agent or squad mentions can skip Lead, so workers return without peer mentions. Keep unapproved or verdict-gated children in `backlog`. Use `todo` only for stages explicitly authorized to advance. Verify independent `PASS` separately.
-- **Focused dispatch, threaded delta returns.** A ready squad assignment wakes Lead, which uses [`plan-work`](skills/plan-work/SKILL.md) to plan from outcomes before picking owners, dispatches each ready specialist with its exact roster mention and a concise brief, records its evaluation, and exits. Workers reply via `--parent <trigger-comment-id>` on comment-triggered runs, returning a 4-part internal delta (or full deliverable depth on user-facing outputs).
+- **Member handoffs.** [`direct`](docs/adr/0005-direct-handoff.md) lets a member pass a clear next step to one teammate on the same squad issue. An unaddressed result goes back to Lead for decisions, exceptions or completion. For [gated children](skills/multica-collab/references/coordination.md#children-and-waits), verify parking or keep the issue unassigned without a workflow handoff. New 0.17 workspaces allow `backlog` to auto-start by default.
+- **Focused dispatch, threaded delta returns.** A ready squad assignment wakes Lead, which uses [`plan-work`](skills/plan-work/SKILL.md) to plan from outcomes before picking owners, dispatches the first ready steps using exact roster mentions and concise briefs, records its evaluation, and exits. Workers reply via `--parent <trigger-comment-id>` on comment-triggered runs, returning a 4-part internal delta (or full deliverable depth on user-facing outputs).
 - **Fast-exit triage, bounded repair, and explicit human gates.** On re-entry, Lead checks every grouped callback, fast-exits (`no_action`) on non-blocking partial returns, acts immediately on `BLOCKER:` counterevidence, and synthesizes once when ready. Blocking review findings route only affected work back to its owner for bounded repair and closure checks; human checkpoints and Key Nodes resume only on explicit human approval (scheduled/webhook `autopilots` never count as human approval). See the [leader loop guide](docs/leader-loop.md) and official [Multica squad execution rules](https://multica.ai/docs/squads).
 
 This follows the supervisor/subagent pattern described in [LangChain's Subagents guide](https://docs.langchain.com/oss/python/langchain/multi-agent/subagents): a coordinator selects specialists and integrates their results. Super Build implements that coordination through Multica issues, metadata, wakeups, and callbacks; worker context and session persistence follow the configured runtime.
@@ -156,7 +167,7 @@ The same agent identities can serve several squads; runtime access and permissio
 
 ## Install and test a fresh workspace
 
-Run on the machine and account that will execute the agents. Use Python 3.12 or newer for the full dependency pack and an authenticated Multica CLI `0.13.0+` (for Squad Member Briefs, `--handoff-mode leader` pinning, `issue wakeup`, workspace-shared agent permissions, per-role model/thinking tuning, and project resources).
+Run on the machine and account that will execute the agents. Use Python 3.12 or newer for the full dependency pack and an authenticated Multica CLI `0.13.0+` (for Squad Member Briefs, `--handoff-mode direct` pinning, `issue wakeup`, workspace-shared agent permissions, per-role model/thinking tuning, and project resources).
 
 ### 1. Discover workspace & configure fleet (`setup.local.toml`)
 
@@ -180,7 +191,7 @@ python3 -B scripts/setup.py --config setup.local.toml --apply
 python3 -B scripts/setup.py --config setup.local.toml --doctor
 ```
 
-Setup compiles and validates plain-text prompts and UTF-8 skills via [`scripts/prepare.py`](scripts/prepare.py) (`build/multica/` + `bundle.json` SHA-256 inventory, no `.zip` archives), provisions pinned host tools, and syncs agents, skills, and squads with `--handoff-mode leader`. Doctor checks host and configuration readiness; observe live agent routing separately.
+Setup compiles and validates plain-text prompts and UTF-8 skills via [`scripts/prepare.py`](scripts/prepare.py) (`build/multica/` + `bundle.json` SHA-256 inventory, no `.zip` archives), provisions pinned host tools, and syncs agents, skills, and squads with `--handoff-mode direct`. Doctor checks host and configuration readiness; observe live agent routing separately.
 
 ### 3. Optionally provision project worktrees, repos, and autopilots (`0.13.0+`)
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Offline unit tests for skills/multica-collab against a stateful 0.13.0 fake CLI."""
+"""Offline tests for skills/multica-collab with legacy and grouped CLI responses."""
 
 from contextlib import contextmanager, redirect_stdout
 import fcntl
@@ -154,7 +154,7 @@ elif argv[:2] == ["issue", "children"]:
     if get_opt("--output", "table") != "json":
         sys.exit(6)
     parent = resolve_issue(argv[2])
-    out = [i for i in db["issues"].values() if i.get("parent_issue_id") == parent["id"]]
+    out = db.get("children_response", [i for i in db["issues"].values() if i.get("parent_issue_id") == parent["id"]])
 else:
     sys.stderr.write(f"unsupported fake command: {argv}\n")
     sys.exit(11)
@@ -332,7 +332,8 @@ class MulticaCollabTests(unittest.TestCase):
         repo = self._init_git_repo("pf-repo")
         (repo / "untracked.txt").write_text("x\n", encoding="utf-8")
 
-        proc, data = self._run_helper("preflight", "--issue", "MUL-1", "--repo", str(repo))
+        proc, data = self._run_helper("preflight", "--issue", "MUL-1", "--repo", str(repo),
+                                      env_extra={"MULTICA_TASK_ID": "run-self"})
         self.assertEqual(proc.returncode, 0, proc.stderr)
         # Compact single-line JSON by default
         self.assertEqual(len(proc.stdout.strip().splitlines()), 1)
@@ -356,6 +357,66 @@ class MulticaCollabTests(unittest.TestCase):
         self.assertNotIn("git_common_dir", data["git"])
         self.assertNotIn("language", data)
         self.assertNotIn("triage", data)
+
+    def test_preflight_keeps_other_runs_on_the_same_issue(self):
+        self._seed_parent_and_child()
+        db = self._read_db()
+        db["sibling_runs"].append({**db["sibling_runs"][0], "task_id": "run-peer", "agent_id": "agent-peer"})
+        self._write_db(db)
+        for current in ("run-self", ""):
+            with self.subTest(current=current):
+                proc, data = self._run_helper("preflight", "--issue", "MUL-1", "--no-git",
+                                              env_extra={"MULTICA_TASK_ID": current})
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                expected = ["run-self", "run-other", "run-peer"] if not current else ["run-other", "run-peer"]
+                self.assertEqual([r["task_id"] for r in data["sibling_runs"]["runs"]], expected)
+
+    def test_preflight_grouped_children_and_custom_terminal_statuses(self):
+        self._seed_parent_and_child()
+        db = self._read_db()
+        db["children_response"] = {
+            "total": 4,
+            "stages": [{"stage": 1, "total": 2, "done": 1, "issues": [
+                {"id": "a", "stage": 1, "status": "in_review"},
+                {"id": "b", "stage": 1, "status": "shipped", "status_category": "done"},
+            ]}],
+            "unstaged": [
+                {"id": "c", "status": "retired", "status_category": "cancelled"},
+                {"id": "d", "status": "todo"},
+            ],
+        }
+        self._write_db(db)
+        proc, data = self._run_helper("preflight", "--issue", "MUL-1", "--no-git")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(data["children"]["total"], 4)
+        self.assertEqual(data["children"]["status_counts"], {"in_review": 1, "shipped": 1, "retired": 1, "todo": 1})
+        self.assertEqual([(c["id"], c["stage"]) for c in data["children"]["open_items"]], [("a", 1), ("d", None)])
+
+        db["children_response"] = {"total": 0, "stages": [], "unstaged": []}
+        self._write_db(db)
+        proc, data = self._run_helper("preflight", "--issue", "MUL-1", "--no-git")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(data["children"], {"total": 0, "status_counts": {}, "open_items": []})
+
+    def test_preflight_rejects_incomplete_or_ambiguous_children(self):
+        self._seed_parent_and_child()
+        db = self._read_db()
+        for malformed in [
+            {},
+            {"total": 1, "stages": [], "unstaged": []},
+            {"total": 0, "stages": [{}], "unstaged": []},
+            {"total": 1, "stages": [{"stage": 2, "total": 2, "issues": [{"id": "a"}]}], "unstaged": []},
+            {"total": 2, "stages": [], "unstaged": [{"id": "a"}, {"id": "a"}]},
+            [None],
+            [{"id": ""}],
+        ]:
+            with self.subTest(response=malformed):
+                db["children_response"] = malformed
+                self._write_db(db)
+                proc, data = self._run_helper("preflight", "--issue", "MUL-1", "--no-git")
+                self.assertEqual(proc.returncode, 1, proc.stderr)
+                self.assertIn("issue children", proc.stderr)
+                self.assertIsNone(data)
 
     def test_preflight_unborn_detached_non_git_and_read_retry(self):
         unborn = self._init_git_repo("unborn-repo", with_commit=False)

@@ -150,9 +150,14 @@ class SetupTests(unittest.TestCase):
         self.invoke('--remote-only', '--apply')
         self.invoke('--remote-only', '--doctor')
 
-        # Drift in squad handoff_mode, agent permissions, model, and runtime concurrency caught by --doctor
+        # A manual switch back to the platform default is drift even with the same leader.
         db = json.loads(self.db.read_text())
-        db['squads'][0]['handoff_mode'] = 'direct'
+        db['squads'][0]['handoff_mode'] = 'leader'
+        self.db.write_text(json.dumps(db))
+        with self.assertRaisesRegex(ValueError, 'Software Delivery Squad.*handoff_mode.*direct'):
+            self.invoke('--remote-only', '--doctor')
+        self.assertEqual(json.loads(self.db.read_text()), db)
+
         db['agents'][0]['permission_mode'] = 'private'
         db['agents'][0]['invocation_targets'] = []
         db['runtimes'][0]['max_concurrent_tasks'] = 9
@@ -164,6 +169,7 @@ class SetupTests(unittest.TestCase):
         self.invoke('--remote-only', '--apply')
         new_snaps = set((setup.ROOT / '.multica/setup').glob('*.before.json')) - snaps_before
         self.assertEqual(len(new_snaps), 1)
+        self.assertEqual(json.loads(self.db.read_text())['squads'][0]['handoff_mode'], 'direct')
         self.invoke('--remote-only', '--doctor')
 
     def test_single_remote_runtime_mismatching_daemon_id_is_not_treated_as_local(self):

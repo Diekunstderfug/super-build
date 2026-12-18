@@ -2,11 +2,13 @@
 
 Keep small development tasks and their review in one issue so a human can decide from a single record without reconstructing run history. Independent review checks a self-tested candidate; it never replaces author diagnosis, local design, and regression testing.
 
+When the user reserves PR review, Lead presents the PR link, exact candidate, independent verdict, remaining risk and unchecked items together at the agreed review point. Keep approval to merge and release separate. Before relying on PR wakeups, [check the native link](multica-0.17-dispatch.md).
+
 ## Default sequence and stop boundary
 
 1. **Software Engineer** implements accepted behavior, self-reviews the diff, changed journey, and failure paths, and returns one candidate with executed checks and known gaps (ordinary edit/test loops stay inside this run).
 2. **Test & Code Review Engineer** completes the agreed reviewable scope and returns one consolidated findings batch—or, if a broken prerequisite halts testing, lists every unchecked area and resumption condition without claiming full review.
-3. **Software Engineer** (when needed) repairs substantiated blockers by shared cause, checks affected behavior, and preserves finding IDs and candidate history.
+3. **Software Engineer** (when needed) takes a [direct handoff](adr/0005-direct-handoff.md) from a sole reviewer for an authorized fix or waits for Lead to reconcile parallel findings, then repairs substantiated blockers by shared cause, checks affected behavior, and preserves finding IDs and candidate history.
 4. **Test & Code Review Engineer** verifies closure and affected regressions, widening scope only for documented new evidence (recording why) and reporting serious new defects even when a stop applies.
 5. **Lead** delegates [landing](../skills/multica-collab/references/cli-primitives.md#commit-handoff) to **Software Engineer** for an explicitly authorized dev or milestone integration branch once independent review and required checks pass. Push only the exact reviewed commit, which may itself be a merge commit. Never merge during landing or force a push. Verify the remote with `git ls-remote` and keep the tool-captured prior and landed revisions in the ledger with a recovery plan.
 

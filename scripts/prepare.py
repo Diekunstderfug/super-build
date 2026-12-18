@@ -7,7 +7,7 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
-from catalog import ROLES, SQUADS, SKILLS
+from catalog import ROLES, SQUADS, SKILLS, SQUAD_HANDOFF_MODE
 
 SQUAD_POLICY_COMMON = {
     profile: ("squads/research-common.md" if profile == "open-research" else "squads/common.md")
@@ -205,7 +205,12 @@ def prepare(root=ROOT):
         "format": "local-instruction-bundle-v3",
         "description": "Local file inventory; not a Multica import schema.",
         "squads": {
-            profile: {**metadata, "instructions": f"squads/{profile}.md", "leader": "lead"}
+            profile: {
+                **metadata,
+                "instructions": f"squads/{profile}.md",
+                "leader": "lead",
+                "handoff_mode": SQUAD_HANDOFF_MODE,
+            }
             for profile, metadata in SQUADS.items()
         },
         "files": {

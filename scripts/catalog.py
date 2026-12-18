@@ -15,6 +15,7 @@ SPECS = {
     'advisor': ('Advisor', ['frame-problem', 'plan-work', 'rsi-cycle', *SHARED_SKILLS], 'Independent second opinion on hypotheses, plans and stop-or-continue ROI'),
 }
 ROLES = tuple(SPECS)
+SQUAD_HANDOFF_MODE = 'direct'
 SQUADS = {
     'research-engineering': {
         'name': 'Engineering Practice Squad',

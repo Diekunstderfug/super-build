@@ -22,7 +22,7 @@ Keep the authorized Mandate and evidence in one durable location. Lead records k
 - **Check redlines**: before landing on a locked Mandate, run `check-redlines --issue <id> --repo <dir> --require-configured`. Children inherit the parent lock. Missing, changed, symlinked or extra files under locked paths fail verification.
 - **Update locked redlines**: only after explicit human approval of the redline change, pass `--allow-redline-update` with the full updated set of `--redline-path` arguments and `--repo`.
 
-On a pause, post one localized card to the parent. Unless the active workflow sets a different review step, use `multica issue status <parent> in_review --no-start`, leave the next cycle unqueued, and confirm a [human reply route](coordination.md#children-and-waits). An autopilot may only perform signed work within its bounds.
+On a pause, leave the next cycle unqueued. Use one localized card on the parent. For a [native question](coordination.md#children-and-waits), include the decision context in the question, leave status unchanged and resume only on a submitted answer. For an ordinary Key-Node comment, confirm the human reply route and use `multica issue status <parent> in_review --no-start` unless the active workflow sets another review step. An autopilot may only perform signed work within its bounds.
 
 Judge continuation from the decision maker's identity (`author_type=member`), timing, and full reply rather than a fixed password. Accept clear continuation in ordinary language (such as `继续吧`, `按计划继续`, or `Go ahead and try option B`). Questions, pauses, scheduled runs, webhooks, pins, and ambiguous replies leave work parked. A routine continuation never expands limits, target branch, or release authority.
 

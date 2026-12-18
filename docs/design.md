@@ -1,8 +1,31 @@
 # Design decisions and sources
 
+## Project goal
+
+**A user should be able to describe the outcome and boundaries, step away, and return to a result they can assess without reconstructing the team's work.** This applies from the first research question through delivery and autonomous iteration.
+
+The team owns routine coordination, investigation, independent checks and repairs within its authority. Ask for the user's attention at agreed checkpoints, when a decision or unresolved blocker needs their help, and when delivering the result. Respect requests for closer involvement. A specialist answers directly. For squad work, Lead brings the outcome, decisive evidence, remaining uncertainty and any decision together on the parent.
+
+Judge [low interruption](adr/0004-low-interruption.md) by what actually reaches the user, including automatic notifications. Preserve the depth requested, the search for contrary evidence, independent review and human authority. A well-supported negative result can finish an inquiry.
+
 [ADR-1 · 自主系统的边界、反馈与停止判断](adr/0001-autonomous-work.md) records how RSI and unattended tasks use feedback to continue, change course, pause or finish.
 
 [ADR-2](adr/0002-model-evaluation.md) separates review of model decisions from code tests. [ADR-3](adr/0003-personal-project-steering.md) defines the boundary between the owner's external session and the Multica execution loop.
+
+## Development priorities
+
+Build a team the user can trust with an open question or a delivery goal. The user sets the outcome, risk limits and review points. Multica schedules work. Lead decides what evidence would change the plan. Specialists own the depth of their work, independent reviewers test the claims, and Advisor raises consequential objections without holding up routine work. Use Python for checks with a definite answer, including candidate identity, recorded authority and state transitions.
+
+| Order | Improve | Evidence of progress |
+| --- | --- | --- |
+| P0 | Restore [reliable dispatch on Multica 0.17](multica-0.17-dispatch.md) and safe resumption. | Pending work stays idle through dependency changes. Each authorized assignment reaches the intended owner once. Retries respect pauses, current evidence and the exact candidate under review. |
+| P1 | Reduce interruptions throughout the task. | One deliverable stays on one issue through implementation, review and repair. The user gets the requested PR handoff and any real decision in time. Check both unnecessary alerts and missed decisions in the [inbox scenarios](pilot-acceptance.md#human-attention). |
+| P2 | Improve Lead's judgment on each return. | Lead can explain which unmet outcome warrants another step, reuse unaffected evidence, change a failing approach or finish with a supported negative result. |
+| P3 | Preserve the reasons behind decisions. | A later task can find the evidence, failed approaches and conditions for revisiting a decision in the project log. Only authorized, reusable lessons reach workspace memory. |
+| P4 | Improve methods where work repeatedly falls short. | Try an [existing method](upstream-reference.md) on a representative failure and a contrasting case. Keep it if it improves the result without weakening expert depth or review. |
+| P5 | Tune runtime cost and latency. | Compare equivalent tasks using Multica run history. Remove repeated reads, duplicate runs and avoidable waits while preserving quality and independent checks. |
+
+Review changes against five outcomes together. Did the result meet the request? How much did the user have to read, decide or relay? Did the team correct its own course? Can someone verify the decisive evidence? Could the next task reuse what was learned? Start with existing issues, documents, skills and run history. Add infrastructure only when a recurring failure demonstrates a need.
 
 ## Intended users and first release
 

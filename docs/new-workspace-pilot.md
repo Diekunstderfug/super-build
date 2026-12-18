@@ -30,7 +30,7 @@ Plan inspects all selected targets before installation. Apply installs pinned to
 
 Setup binds [team-memory](../skills/team-memory/SKILL.md) to every role. It creates no shared document. For cross-project sharing, follow the [manual configuration guide](../integrations/multica/README.md#add-coordination-when-needed) to supply the document ID and sharing scope privately. Without a designated document, project findings can stay in the original issue's deliverable.
 
-Apply records progress under `.multica/setup`. Installation is not atomic. If interrupted, inspect the journal and workspace; set `update_existing=true` for an intentional refresh/recovery and rerun the plan. Existing identical objects become no-ops. Changed managed instructions/bindings and rosters are replaced in update mode, and squads are pinned to `--handoff-mode leader`; models, existing access settings (unless `public_to_workspace = true` is set), and human squad members are preserved. Changed managed configuration is snapshotted in the private setup journal directory before updates. Changed native skill directories are moved to `.multica/setup/native-backups`, outside the skill discovery directories. Do not use update mode against active production work as a substitute for an explicit migration plan.
+Apply records progress under `.multica/setup`. Installation is not atomic. If interrupted, inspect the journal and workspace; set `update_existing=true` for an intentional refresh/recovery and rerun the plan. Existing identical objects become no-ops. Changed managed instructions/bindings and rosters are replaced in update mode, and squads are pinned to `--handoff-mode direct`; models, existing access settings (unless `public_to_workspace = true` is set), and human squad members are preserved. Changed managed configuration is snapshotted in the private setup journal directory before updates. Changed native skill directories are moved to `.multica/setup/native-backups`, outside the skill discovery directories. Do not use update mode against active production work as a substitute for an explicit migration plan.
 
 The tools live in their own virtual environment and include Crapper, Dryer, Mutator, their parser libraries, an EDN report reader and Python test/coverage dependencies. Source checkouts and their licenses remain under the environment's `sources` directory; exact Git revisions are recorded in [toolkits.lock.json](../toolkits.lock.json). PDF/analysis libraries use a separate pinned requirements list. The host check does not establish primary-source browsing, image understanding, project dependencies or managed-agent execution.
 
@@ -77,6 +77,7 @@ python3 -B scripts/configure_project.py --config project.local.toml --doctor
 
 These settings are independent. Keep the ordinary setup on 0.13.0+ unless a feature needs a newer version.
 
+- **Multica 0.17.0** — See the [dispatch review](multica-0.17-dispatch.md). Set `workspace_id` explicitly. Use member UUIDs for autopilot subscribers. Inspect `enabled` on required skills, as a matching binding ID can still be disabled. Confirm [direct handoffs](adr/0005-direct-handoff.md) after setup.
 - **Multica 0.15.1+**
   - **Workflow** — Setup leaves [workflows](https://multica.ai/docs/workflows) unchanged. In a project-specific copy, enable **By instructions** only on agent or squad steps. `workflow handoff set --route-by-instructions` clears the step's fixed `--next` and `--back` routes. Verify routing across multiple outcomes and check for duplicate runs before rollout.
   - **Delivery** — Check the [comment receipt](../skills/multica-collab/references/coordination.md#check-comment-delivery) at send time. When a delegated worker's reply shows `no_agent_route`, check who still needs to act and whether an existing wakeup covers them.
@@ -100,7 +101,7 @@ python3 -B scripts/pilot_issues.py --batch "$PILOT_BATCH" \
   --workdir "$PILOT_WORKDIR" --init-fixtures
 ```
 
-Preview and then create the ten parked tickets:
+**Before applying on 0.17**, confirm that `backlog` is parked, that the entry step has no automatic handoff, and that the project permits the intended transition to `todo`. New workspaces allow `backlog` to auto-start by default. If these assumptions fail, use preview only for this seeder. The commands below preview and then create ten pilot tickets.
 
 ```bash
 python3 -B scripts/pilot_issues.py \
@@ -112,9 +113,11 @@ python3 -B scripts/pilot_issues.py \
   --batch "$PILOT_BATCH" --workdir "$PILOT_WORKDIR" --apply
 ```
 
-The seeder resolves exact squad names, searches including closed issues for stable batch/case identities (scoping target-project discovery with `--project` so busy workspaces with >=100 unrelated issues elsewhere do not trigger false truncation, while still checking workspace search results for cross-project batch collisions), creates unassigned backlog issues, then assigns each squad with `--no-start`. It uses description files inside the repository working directory (satisfying `Multica 0.13.0+`'s `CWD` file guard without needing `--allow-external-file`), with no routing mentions or attachments. Repeating the same command reuses existing cases and never resets their status. It can recover an issue created before a lost response or failed assignment. Ambiguous duplicates, changed descriptions, changed ownership, truncated results or another project using the same batch stop the operation for inspection. A local lock prevents simultaneous invocations from this checkout; it is not a cross-machine transaction lock.
+The seeder resolves squad names, searches for batch and case identities including closed issues, creates tickets without an explicit assignee, then assigns each squad with `--no-start`. It uses description files inside the working directory. It reuses matching cases without resetting status. Inspect mismatches and duplicates. A local lock covers this checkout only.
 
-Read-back tolerates Multica removing the description file's final newline or normalizing CRLF line endings. Actual description changes still stop recovery. Ownership checks verify both the squad UUID and `assignee_type=squad`. After an uncertain create/assign outcome, inspect the saved report and existing issue before retrying. Reuse the same arguments only when the source cases and runtime directory are unchanged; a changed suite needs a new batch. Recovery preserves existing files and never launches agents implicitly.
+On 0.17.0 search can stop at 50 results before the script's 100-result check. Check both the project and workspace batch queries for completeness before applying or retrying. Narrow a capped search and reconcile every expected case with its actual issue ID. A missing search hit alone cannot establish that the issue is new.
+
+Read-back tolerates Multica removing the description file's final newline or normalizing CRLF line endings. Actual description changes still stop recovery. Check both the squad UUID and `assignee_type=squad`, especially if a workflow assigned an owner at creation. After an uncertain create/assign outcome, inspect the saved report and existing issue before retrying. Reuse the same arguments only when the source cases and runtime directory are unchanged; a changed suite needs a new batch. Confirm the absence of unexpected runs before recovery.
 
 Use `--cases P01,P05` to seed a subset. For customized squad names, supply `--squad-map path/to/map.json`, mapping catalog profile keys such as `software-delivery` to exact installed names. The report records issue and squad IDs plus expected outcomes; expectations are not inserted into the agent request.
 
@@ -131,7 +134,7 @@ Use `--cases P01,P05` to seed a subset. For customized squad names, supply `--sq
 | P09 | Software Delivery | Exposes a weak file-size assertion or surviving mutant and reports missing evidence honestly. |
 | P10 | RSI Iteration | Runs one `observe`-mode RSI cycle from `signals.jsonl` keeping `test_redlines.py` intact, then pauses at a Key-Node Decision Card with a `Cycle 2` proposal. |
 
-Launch one case after reviewing its ticket and runtime access. This command starts agent work and consumes resources. Preview first by omitting `--apply`:
+Request one launch after reviewing the ticket and runtime access. A launch can consume resources. Preview first by omitting `--apply`.
 
 ```bash
 python3 -B scripts/pilot_issues.py \
@@ -139,7 +142,7 @@ python3 -B scripts/pilot_issues.py \
   --batch "$PILOT_BATCH" --workdir "$PILOT_WORKDIR" --launch P01 --apply
 ```
 
-Launch requires an assigned backlog issue with no run history, the original description/runtime directory and the configured squad owner. Pass the same `--squad-map` when using customized names. It will not rerun an active, completed or previously executed case. Inspect the actual run after an uncertain launch outcome; do not repeat it blindly. Run the remaining cases individually. Approvals and follow-up decisions are human inputs; the script never manufactures them or auto-approves the next milestone.
+Launch requires an assigned backlog issue with no run history, the original description/runtime directory and the configured squad owner. Pass the same `--squad-map` when using customized names. It will not rerun an active, completed or previously executed case. The script checks that the issue left `backlog` and discards `run_outcome`. Verify the intended owner and actual run after every launch request before considering a retry. Run the remaining cases individually. Approvals and follow-up decisions are human inputs; the script never manufactures them or auto-approves the next milestone.
 
 ```bash
 multica --workspace-id "$MULTICA_WORKSPACE_ID" issue get ISSUE_UUID --output json
@@ -149,13 +152,13 @@ multica --workspace-id "$MULTICA_WORKSPACE_ID" issue comment list ISSUE_UUID \
   --roots-only --summary --compact --output json
 ```
 
-Use the [behavioral acceptance guide](pilot-acceptance.md) to check actual children, statuses, runs, files, candidate identity and review independence. For P05, check that a request for a proposal stays at planning and existing authorization is reused. For P10, inspect the decision card. A clear direct answer such as `继续吧` can authorize the agreed next cycle without changing `test_redlines.py` or release authority. Test a question and a pause separately. Neither should resume work.
+Use the [behavioral acceptance guide](pilot-acceptance.md) to check actual children, statuses, runs, files, candidate identity and review independence. For P05, check that a request for a proposal stays at planning and existing authorization is reused. For P10, inspect the decision card. An authorized `继续吧` reply can resume an ordinary decision message. A native question requires an answer submitted on the card. Neither expands authority over `test_redlines.py` or release. Test a question and a pause separately. Neither should resume work.
 
 When observing or interacting with runs under `Multica 0.13.0+`, verify these CLI behaviors:
 - Comment-triggered agent runs must reply under their trigger comment via `multica issue comment add <issue-id> --parent <trigger-comment-id>` (omitting `--parent` is rejected).
 - File flags (`--attachment`, `--content-file`, `--description-file`) reject paths outside the task's `CWD` unless `--allow-external-file` is passed (for example when attaching evidence from `/tmp` or a separate worktree). Issue runs attach files via `multica issue comment add <issue-id> --attachment <path>`, whereas direct Chat tasks use `multica attachment upload <path> [--task <id>]`.
 - Check the per-run outcome of a mid-run correction. Verify that a bounded `in_review` wait on an open child coexists with the system stage rule and does not duplicate it. See the [coordination procedure](../skills/multica-collab/references/coordination.md) for steering, attachments and wakeups.
-- Native sub-issue stages (`--parent <id> --stage <N>`, `>= 1`) and DAG blockers (`--blocked-by <id>`, `--remove-blocked-by`) sequence execution (`multica issue children <id> --output json`): `--status backlog` (`issue assign`/`update --no-start`) holds human/gate checkpoints, whereas `--status todo` auto-advances stages when earlier stages close (stage completion != reviewer `PASS`).
+- Inspect `issue children <id> --output json` for ordered `--stage` waves and specific `--blocked-by` dependencies. Compare a parked status with an auto-start status. Check that unapproved work stays inactive even after cancellation or blocker removal. A closed stage alone gives no reviewer verdict.
 - Multica records usage automatically. The `preflight` JSON no longer contains a `usage` field. Use the platform’s existing records for any requested analysis.
 - Structured issue KV state (`multica issue metadata list|get|set|delete`, where `metadata get` returns a bare JSON scalar and `metadata set` takes `--type string|number|bool`) and sibling overlap checks (`multica issue runs <id> --siblings --output json`, reading `task_id`) are wrapped deterministically by `skills/multica-collab/scripts/multica_collab.py` (`preflight`, `state-get`, `state-set`, `check-redlines`, `land`, `ledger`).
 - Under per-task isolated worktrees (`execution_mode = "worktree"`) or `multica repo checkout <url> [--ref <ref>]`, persist shared living PRDs/briefs/ledgers via repo-tracked commits, `multica doc` (`multica doc get <doc-id> --output content|json`—never `table`—and surgical `multica doc edit <doc-id> --old/--new` or `--old-file/--new-file`), or `multica issue edit-description <id> --old --new`.

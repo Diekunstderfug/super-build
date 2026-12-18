@@ -1,6 +1,6 @@
 # Copy to setup.local.toml. Run on the actual daemon host/service account.
-# Optional: omit workspace_id, runtime_id, or host.local_runtime_ids to auto-discover
-# from `multica config show` and `multica daemon status` when unambiguous.
+# Set workspace_id explicitly on Multica 0.17.0. Runtime and local host IDs
+# can be discovered from the daemon when unambiguous.
 # You can also add `project_id`, `[[resources]]`, and `[[autopilots]]` in this same file
 # and pass it to `scripts/configure_project.py --config setup.local.toml`.
 # Pass `--update-existing` to `scripts/setup.py` to refresh without editing this file.
@@ -8,6 +8,8 @@
 workspace_id = "REPLACE-WITH-NEW-WORKSPACE-UUID"
 runtime_id = "REPLACE-WITH-RUNTIME-UUID-FROM-THAT-WORKSPACE"
 # profile = "lan"
+# Creation and refresh set handoff_mode=direct for every selected squad (ADR-5).
+# scripts/catalog.py defines this policy for both installer entry points.
 squad_profiles = ["research-engineering", "open-research", "analytics-engineering", "software-delivery", "engineering-design", "rsi-loop"]
 update_existing = false
 # Set true in shared team workspaces (Multica 0.13.0+) so every workspace member can invoke managed agents (--permission-mode public_to --public-to-workspace); false keeps Multica's owner-private default.

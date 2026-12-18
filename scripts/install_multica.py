@@ -15,7 +15,7 @@ import sys
 sys.dont_write_bytecode = True
 import _multica_cli as mcli
 import prepare
-from catalog import SPECS
+from catalog import SPECS, SQUAD_HANDOFF_MODE
 
 ROOT = Path(__file__).resolve().parents[1]
 BUNDLE = ROOT / 'build' / 'multica'
@@ -482,7 +482,7 @@ def _squad_needs_update(profile_key, target_name, squad_detail, current_members,
     if not lead_id or any(stem not in agent_ids for stem in profile['members']):
         return True
     if (squad_detail.get('instructions') != instructions or squad_detail.get('name') != target_name
-            or str(squad_detail.get('leader_id', '')) != lead_id or squad_detail.get('handoff_mode') != 'leader'):
+            or str(squad_detail.get('leader_id', '')) != lead_id or squad_detail.get('handoff_mode') != SQUAD_HANDOFF_MODE):
         return True
     selected_ids = {agent_ids[stem] for stem in ('lead', *profile['members'])}
     agent_members = [m for m in current_members if m.get('member_type') == 'agent']
@@ -505,14 +505,14 @@ def _sync_squad(args, profile_key, target_name, squad_entry, agents, manifest):
         squad_id = id_value(squad)
         print(f'Created squad {target_name}: {squad_id}', flush=True)
     instructions = (BUNDLE / manifest['squads'][profile_key]['instructions']).read_text(encoding='utf-8')
-    update_cmd = ['squad', 'update', squad_id, '--instructions', instructions, '--handoff-mode', 'leader']
+    update_cmd = ['squad', 'update', squad_id, '--instructions', instructions, '--handoff-mode', SQUAD_HANDOFF_MODE]
     if updating:
         update_cmd += ['--name', target_name, '--leader', agents['lead']]
     if (not updating
             or instructions != squad_detail.get('instructions')
             or target_name != squad_detail.get('name')
             or agents['lead'] != str(squad_detail.get('leader_id', ''))
-            or squad_detail.get('handoff_mode') != 'leader'):
+            or squad_detail.get('handoff_mode') != SQUAD_HANDOFF_MODE):
         cli(args, update_cmd)
     if updating:
         selected_ids = {agents[stem] for stem in ('lead', *profile['members'])}
@@ -529,7 +529,7 @@ def _sync_squad(args, profile_key, target_name, squad_entry, agents, manifest):
             cli(args, ['squad', 'member', 'set-role', squad_id, '--member-id', agents[stem], '--member-type', 'agent', '--role', role])
     detail = object_response(cli(args, ['squad', 'get', squad_id]), 'squad')
     if (id_value(detail) != squad_id or detail.get('name') != target_name or detail.get('instructions') != instructions
-            or str(detail.get('leader_id', '')) != agents['lead'] or detail.get('handoff_mode') != 'leader'):
+            or str(detail.get('leader_id', '')) != agents['lead'] or detail.get('handoff_mode') != SQUAD_HANDOFF_MODE):
         raise InstallError(f'Cannot verify squad {target_name} identity, instructions, leader, and handoff_mode')
     members = collection(cli(args, ['squad', 'member', 'list', squad_id]), 'members')
     agent_members = [m for m in members if m.get('member_type') == 'agent']
@@ -694,7 +694,10 @@ def plan_workspace(args, profiles, *, manifest=None, check_only=False):
         snapshot['squads'].append(saved_sq)
         if _squad_needs_update(profile_key, target_name, detail, members, all_existing_agents, manifest):
             squads_to_update.append((profile_key, target_name, (squad_id, detail, members)))
-            drifts.append(f'Squad configuration differs: {target_name}')
+            drift = f'Squad configuration differs: {target_name}'
+            if detail.get('handoff_mode') != SQUAD_HANDOFF_MODE:
+                drift += f' (handoff_mode={detail.get("handoff_mode")!r}, expected {SQUAD_HANDOFF_MODE})'
+            drifts.append(drift)
         else:
             squads_unchanged.append((profile_key, target_name, (squad_id, detail, members)))
 
@@ -742,7 +745,7 @@ def print_plan(plan):
     if getattr(args, 'public_to_workspace', False):
         print('Agent permissions: public_to (--public-to-workspace)')
     print('Squads: ' + ', '.join(f'{name} ({key})' for key, name in plan['squad_targets']))
-    print('Squad handoff mode: leader')
+    print(f'Squad handoff mode: {SQUAD_HANDOFF_MODE}')
     print(
         f'Plan summary: skills create={len(plan["skills_to_create"])} update={len(plan["skills_to_update"])} unchanged={len(plan["skills_unchanged"])}; '
         f'agents create={len(plan["agents_to_create"])} update={len(plan["agents_to_update"])} unchanged={len(plan["agents_unchanged"])}; '

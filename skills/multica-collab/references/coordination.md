@@ -21,15 +21,15 @@ Lead keeps the step open until the delegated work returns for verification. Chan
 For status and assignment writes, use `--output json`. Check the actual owner and `run_outcome` target. A saved status alone cannot confirm a start.
 
 - Reuse queued or coalesced work. Report blocked runs with the reason.
-- For `deferred`, check `reason_code` and the request. Preserve backlog and `--no-start` holds. Verify what an `already_active` run covers.
+- For `deferred`, check `reason_code` and the request. Respect parked statuses and deliberate start suppression. Verify what an `already_active` run covers.
 - For missing or unexpected receipts, inspect ownership, dependencies and runs before acting.
 
 ## Dispatch once
 
 1. Check the [workflow](#follow-the-project-workflow) and reuse equivalent active work. Without a native handoff, prefer the squad-owned parent for one hypothesis, independent probes or a build, review and landing sequence.
-2. Group ready workers in one comment with exact roster links. Members receive the squad brief on squad-owned issues. For direct runs and individually assigned children, add only missing constraints and the return route.
+2. Lead groups the first ready steps of independent assignments in one comment with exact roster links. Members follow the [return and handoff rules](#return-work) in the squad's own issue. For direct runs and individually assigned children, add only missing constraints and the return route.
 3. Use `multica issue comment add <id> … --output json` and [check delivery](#check-comment-delivery) this turn.
-4. Keep one [dispatch index](cli-primitives.md#issue-state) per issue (`dispatch_comment_id`, `expected_returns`, `last_processed_comment_id`). Retain the original `dispatch_comment_id` and count distinct required workers excluding Advisor in `expected_returns`. Reconcile replies before replacing the index. Update `last_processed_comment_id` only after handling the evidence.
+4. Lead owns the [dispatch index](cli-primitives.md#issue-state) for this issue (`dispatch_comment_id`, `expected_returns`, `last_processed_comment_id`). Preserve the original dispatch through direct handoffs. Count distinct required workers excluding Advisor. Trace nested replies and changed owners before replacing the index. Advance the cursor only after processing the evidence.
 5. On a leader turn, record `multica squad activity <current-issue> action|no_action|failed --reason "..."` and stop after dispatch. If recording fails and you haven't commented this turn, post the outcome once.
 
 Without a workflow, keep the parent `in_progress` until ready for `in_review`. Reserve `done` for the human or authorized integration.
@@ -44,6 +44,7 @@ Check the write response immediately. A comment ID confirms storage only. Neithe
 | --- | --- |
 | Explicit mention | Match each intended `(target_type, target_id)` in `trigger_outcomes`, using the squad ID for squads. Leave `queued`, `coalesced`, `deferred` and `steered` alone and verify the eventual result. |
 | Unintended recipient | Flag the misroute and resolve overlapping ownership before dispatching again. |
+| `blocked` with `handed_to_leader` | A handoff limit redirected the request. Check the Lead route and runs. Leave the comment intact. |
 | `blocked` | Check the roster first, especially for `invocation_not_allowed`. For a genuine refusal, report the affected work and `reason_code` without repeating the mention or changing permissions. If all mentions were blocked, check for fallback to Lead. |
 | `no_agent_route: true` on a delegated worker's new comment | No mention or squad rule triggered an agent. A thread reply alone may not wake the delegator. If action remains, check separate wakeups and the return route. |
 | Missing or unfamiliar outcome, absent flag or replay | Delivery is uncertain. Implicit squad returns have no target entry. Check the thread, runs and wakeups before acting. A new run uses a different idempotency key. |
@@ -53,7 +54,7 @@ If no route covers a required action, escalate with the comment ID and decision 
 Fix a confirmed bad link only if the handoff is still missing. Editing can cancel active runs and retrigger every recipient. Recheck the corrected target in `trigger_outcomes`.
 
 - If anyone else received the comment, leave it intact. Add **one** reply in the same thread with only the corrected mention.
-- If the sole recipient was missed, read the current body and revision with `issue comment list <id> --thread <comment-id> --full --output json`. Fix the link with `issue comment update <comment-id> --expected-revision <n> --content-file <file> --output json`. On conflict, reread and preserve concurrent edits.
+- Only edit a sole missed target after ruling out implicit delivery, including fallback to Lead. Read the current body and revision with `issue comment list <id> --thread <comment-id> --full --output json`. Fix the link with `issue comment update <comment-id> --expected-revision <n> --content-file <file> --output json`. On conflict, reread and preserve concurrent edits.
 
 ## Handle grouped callbacks
 
@@ -65,7 +66,13 @@ Use `preflight --issue <id> [--no-git]` for current metadata (including `advisor
 
 ## Return work
 
-In `leader` mode, plain replies can wake Lead. Omit peer mentions because explicit agent or squad mentions can bypass Lead. Keep acknowledgments, plans and progress off the thread. Send blockers, material corrections and decision requests immediately. For asynchronous Advisor reviews use the [Advisor procedure](iteration.md#advisor).
+Follow the current member brief. On the squad's own issue in `direct` mode, use one result reply for both evidence and routing.
+
+- For one clear authorized next step, check the workflow, thread and active runs. If nobody has taken it, include exactly one teammate's roster link, the next action, evidence location and limits. Check the receipt and stop. Leave the dispatch index with Lead.
+- A reviewer can return confirmed in-scope defects directly to the author for repair when no other verdict or decision is pending. Preserve the finding, attempt count and closure check. Authors return candidates without requesting their own review. Lead or the workflow arranges independent verification.
+- For a blocker, uncertain ownership, parallel results needing reconciliation, a reserved decision or completion, reply without mentions so Lead can act. In `leader` mode, return to Lead the same way. A human-only mention in `direct` mode can leave the team waiting for that person. Reserve it for an agreed human handoff.
+
+Keep acknowledgments, plans and progress off the thread. Send blockers, material corrections and decision requests immediately. For asynchronous Advisor reviews use the [Advisor procedure](iteration.md#advisor).
 
 Send one four-part result per assigned thread. Each required reviewer posts their own final verdict as soon as it is ready. Include decisive evidence and attach long details in the same comment. End a complete, unblocked return with `BLOCKER: none`.
 
@@ -97,20 +104,14 @@ If a destination is absent, inaccessible or outside the grant, keep evidence in 
 
 ## Children and waits
 
-Use staged children for independently verifiable outcomes or approved work packages with native Multica commands:
+Keep one delivery, its review and repairs on one issue. Split authorized, independently verifiable outputs and explain why they are independent. Use `--parent <id> --stage <N>` for ordered waves, `--blocked-by <id>` for a specific dependency. Keep dependencies acyclic. A cancellation can release work without a passing verdict. An open `in_review` child keeps the stage open.
 
-```bash
-multica issue create --title "Define contract" --parent "$parent" --stage 1 --status todo --output json
-multica issue create --title "Deliver slice" --parent "$parent" --stage 2 --blocked-by "$c1" --status backlog --output json
-multica issue assign "$c2" --to-id "$owner_id" --no-start --output json
-```
-
-Keep dependencies acyclic. Create gated children with `--status backlog`, and use `--no-start` on assignment or update (creation has no `--no-start` flag). Only pre-authorized `todo` stages may start automatically.
+Check the brief's parked statuses and the project workflow. New 0.17 workspaces auto-start assigned `backlog` work by default. For gated children use a confirmed parked status or keep them unassigned in a step with no automatic handoff. If neither is possible, keep the proposal on the parent. On 0.17 `issue create --no-start` suppresses just that write. Later unblocks can still start assigned work. Read back ownership, status, receipts and active runs. On approval promote the parked child or assign the unassigned child once.
 
 Inspect `multica issue wakeup list <id> --output json` and reuse system stage and dependency rules. `create` adds a rule. `update <id> <wakeup-id>` replaces and re-enables that one rule. Use one condition per rule. Set a deadline and check creation succeeded.
 
 - Open child stopping for review — `multica issue wakeup create <parent> --until-issue <child> --until-issue-state in_review --expires-in <duration> --on-timeout wake`. Closed-child waits count both `done` and `cancelled` through the selected stage.
 - Linked GitHub PR — inspect `multica issue pull-requests <id>` first. `--until-pr checks` waits for a newly finished check on any linked PR. Recheck the intended PR, exact candidate and all required results. Use `--until-pr merged` or `--until-pr conflicts` for those events.
-- Human decision — reuse the ordinary reply route. If another signal is needed, use `--event comment.created` or `--event comment.created,issue.status_changed` with `--filter-actor-type member --filter-actor-id <user-id>` for a designated user. `--parent <comment-id>` keeps the response in the thread. Verify authority separately.
+- Human decision — when the brief offers `issue question ask`, use it for a material decision only the person can make. Use the same `--parent` as the reply. A successful question is the reply. Leave status unchanged and end the turn without another comment, wait or poll. Only a submitted answer resumes the question. Verify the respondent's authority and scope. For ordinary decision messages, reuse the reply route. If a separate wakeup is needed, bound it and use `--event comment.created --filter-actor-type member --filter-actor-id <user-id>` for the designated user.
 - Mid-run correction — target a different eligible run with `--steer <run-id>` after checking `can_supplement` in `issue runs <id> --active --output json`. Check actual delivery before assuming it took effect. On 0.14.3+ attachments are supported.
 - Scheduled checks — inside `every` or `cron` runs with nothing to report, finish with `multica issue wakeup checkin <id> <wakeup-id> --note "No change"`. Prefer a condition when an observable event can wake the owner.
