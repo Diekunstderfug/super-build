@@ -15,8 +15,8 @@ This repository ships reusable agent profiles, skills, squad policies, determini
 | What is it? | A Multica `0.13.0+` multi-agent engineering and autonomous RSI architecture supporting direct specialist runs and Leader-coordinated squads. |
 | What work does it cover? | Open research and paper review, data analysis, engineering design, software delivery, and Key-Node autonomous RSI iteration. |
 | What is included? | 10 agent roles, 6 squad presets, 16 skills (14 methods plus `multica-collab` and `team-memory`), a fail-closed plain-text bundle compiler, fleet & project configurators, and worked examples. |
-| What is new in this architecture? | Planning-first Lead (`plan-work`), lossless 4-part delta returns with concurrent `preflight --triage`, Key-Node RSI loops (`rsi-loop` + `rsi-cycle`) with verified direct dev-branch landing, native `0.13.0+` collaboration helpers (`multica-collab`), direct UTF-8 packaging without `.zip`, and project-ops automation (`configure_project.py`). |
-| What do I need to run it? | Python 3.12+, an authenticated Multica CLI (`0.7.1+`, `0.13.0+` recommended), a target workspace, and a configured runtime. See [fresh-workspace setup](docs/new-workspace-pilot.md). |
+| What is new in this architecture? | Planning-first Lead (`plan-work`), lossless 4-part delta returns with compact `preflight`, Key-Node RSI loops (`rsi-loop` + `rsi-cycle`) with verified direct dev-branch landing, native `0.13.0+` collaboration helpers (`multica-collab`), direct UTF-8 packaging without `.zip`, and project-ops automation (`configure_project.py`). |
+| What do I need to run it? | Python 3.12+, an authenticated Multica CLI `0.13.0+`, a target workspace, and a configured runtime. See [fresh-workspace setup](docs/new-workspace-pilot.md). |
 | How do I verify it? | Offline tests and `setup.py --doctor` validate packaging, scripts, and host readiness; a live workspace pilot is required to verify agent routing and behavior. See [validation limits](VALIDATION.md). |
 
 ## Architecture
@@ -53,7 +53,7 @@ flowchart TD
     end
 
     subgraph L4["4. Multica 0.13.0+ Runtime Collaboration"]
-        HELPER["multica-collab · preflight --triage · typed state-get/set · acyclic sync-dag"]
+        HELPER["multica-collab · preflight · typed state-get/set · check-redlines · safe land/ledger"]
         STATE["Persistent State & Git Hygiene · multica doc · issue metadata · worktree safety"]
         HELPER --> STATE
     end
@@ -99,14 +99,14 @@ sequenceDiagram
     participant Review as Reviewer
 
     You->>Lead: Assign ready task (or signed Mandate)
-    Lead->>Helper: preflight --triage (state · children · siblings)
+    Lead->>Helper: preflight (state · open children · siblings · git)
     Lead->>Worker: Roster mention + concise brief (or staged child)
     Worker-->>Lead: Threaded 4-part delta reply (--parent) wakes Lead
     Lead->>Lead: Check every grouped trigger
     alt Known partial results with no blocker
         Lead-->>Lead: Record no_action and exit
     else Reconcile blockers, corrections or completed work
-        Lead->>Helper: preflight --triage
+        Lead->>Helper: preflight
         opt Independent review required
             Lead->>Review: Pinned candidate record + scoped criteria
             Review-->>Lead: Verdict (PASS / FAIL / BLOCKED) wakes Lead
@@ -156,7 +156,7 @@ The same agent identities can serve several squads; runtime access and permissio
 
 ## Install and test a fresh workspace
 
-Run on the machine and account that will execute the agents. Use Python 3.12 or newer for the full dependency pack and an authenticated Multica CLI `0.7.1+` (`0.13.0+` recommended for Squad Member Briefs, `--handoff-mode leader` pinning, `issue wakeup`, workspace-shared agent permissions, per-role model/thinking tuning, and project resources).
+Run on the machine and account that will execute the agents. Use Python 3.12 or newer for the full dependency pack and an authenticated Multica CLI `0.13.0+` (for Squad Member Briefs, `--handoff-mode leader` pinning, `issue wakeup`, workspace-shared agent permissions, per-role model/thinking tuning, and project resources).
 
 ### 1. Discover workspace & configure fleet (`setup.local.toml`)
 
@@ -224,7 +224,7 @@ See [skill design](docs/skill-design.md) for package structure and resource vali
 
 Super Build originated as a fork of **Multica Engineer Practices** (originally authored by **White Wolf Bay / `gcgloven`** and the Multica Engineer Practices contributors, MIT-licensed — see [LICENSE](LICENSE)). We are deeply grateful to the original project for establishing the core philosophy that still anchors this repository: clean separation between squad-agnostic roles, composable method skills, selectable squad policies, independent review boundaries, and disciplined validation honesty.
 
-Building on that foundation, Super Build introduces deep in-house architectural extensions—including planning-first Lead orchestration (`plan-work`), lossless 4-part delta collaboration and concurrent `preflight --triage`, the Key-Node autonomous RSI loop (`rsi-loop` + `rsi-cycle`) with verified direct branch landing, the native Multica `0.13.0+` collaboration layer (`multica-collab`), direct plain-text UTF-8 packaging without `.zip` archives, heterogeneous fleet tuning, and project-ops provisioning (`configure_project.py`).
+Building on that foundation, Super Build introduces deep in-house architectural extensions—including planning-first Lead orchestration (`plan-work`), lossless 4-part delta collaboration and compact `preflight`, the Key-Node autonomous RSI loop (`rsi-loop` + `rsi-cycle`) with verified direct branch landing, the native Multica `0.13.0+` collaboration layer (`multica-collab`), direct plain-text UTF-8 packaging without `.zip` archives, heterogeneous fleet tuning, and project-ops provisioning (`configure_project.py`).
 
 ### Upstream inspirations & attribution
 

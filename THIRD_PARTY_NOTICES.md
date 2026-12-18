@@ -87,7 +87,7 @@ The optional host bootstrap fetches Crapper, Dryer and Mutator at the exact revi
 
 ## gstack — Garry Tan
 
-The headless `PreToolUse` guardrail pattern (`multica_collab.py guard-hook`, combining destructive shell/Git command interception with edit-path boundary locks and `hookSpecificOutput.permissionDecision`) is adapted in original Python from concepts in [garrytan/gstack](https://github.com/garrytan/gstack) ([MIT license](https://github.com/garrytan/gstack/blob/main/LICENSE), checked 2026-12-06; specifically the `/careful` and `/freeze` guardrail patterns, converted from interactive `"ask"` / single-directory allowlist to headless `"deny"` + locked-redline denylist for Multica daemon runs). No source code or runtime dependencies (such as Bun) from `gstack` are copied into this repository.
+The headless `PreToolUse` guardrail pattern (which in earlier revisions of this repository lived under `multica_collab.py guard-hook`, combining destructive shell/Git command interception with edit-path boundary locks and `hookSpecificOutput.permissionDecision`) was adapted in original Python from concepts in [garrytan/gstack](https://github.com/garrytan/gstack) ([MIT license](https://github.com/garrytan/gstack/blob/main/LICENSE), checked 2026-12-06; specifically the `/careful` and `/freeze` guardrail patterns, converted from interactive `"ask"` / single-directory allowlist to headless `"deny"` + locked-redline denylist for Multica daemon runs). No source code or runtime dependencies (such as Bun) from `gstack` are copied into this repository.
 
 MIT License
 

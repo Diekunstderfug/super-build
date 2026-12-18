@@ -1,8 +1,9 @@
-# Copy to project.local.toml (`*.local.toml` is gitignored).
+# Copy to project.local.toml (`*.local.toml` is gitignored), or append [[resources]] / [[autopilots]]
+# and `project_id` directly to your `setup.local.toml` (workspace_id is auto-discovered if omitted).
 # Run from an authenticated workspace member session on the operator/daemon host:
 #   python3 -B scripts/configure_project.py --config project.local.toml --plan
 #   python3 -B scripts/configure_project.py --config project.local.toml --apply
-#   python3 -B scripts/configure_project.py --config project.local.toml --doctor
+# (`--apply` verifies post-write read-back automatically; use `--doctor` for standalone drift checks.)
 
 [multica]
 workspace_id = "REPLACE-WITH-WORKSPACE-UUID"

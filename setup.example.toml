@@ -1,4 +1,9 @@
 # Copy to setup.local.toml. Run on the actual daemon host/service account.
+# Optional: omit workspace_id, runtime_id, or host.local_runtime_ids to auto-discover
+# from `multica config show` and `multica daemon status` when unambiguous.
+# You can also add `project_id`, `[[resources]]`, and `[[autopilots]]` in this same file
+# and pass it to `scripts/configure_project.py --config setup.local.toml`.
+# Pass `--update-existing` to `scripts/setup.py` to refresh without editing this file.
 [multica]
 workspace_id = "REPLACE-WITH-NEW-WORKSPACE-UUID"
 runtime_id = "REPLACE-WITH-RUNTIME-UUID-FROM-THAT-WORKSPACE"

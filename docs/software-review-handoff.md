@@ -8,7 +8,11 @@ Keep small development tasks and their review in one issue so a human can decide
 2. **Test & Code Review Engineer** completes the agreed reviewable scope and returns one consolidated findings batch—or, if a broken prerequisite halts testing, lists every unchecked area and resumption condition without claiming full review.
 3. **Software Engineer** (when needed) repairs substantiated blockers by shared cause, checks affected behavior, and preserves finding IDs and candidate history.
 4. **Test & Code Review Engineer** verifies closure and affected regressions, widening scope only for documented new evidence (recording why) and reporting serious new defects even when a stop applies.
-5. **Lead** authorizes direct Git landing onto the explicitly authorized dev or milestone integration branch once independent review returns `PASS` and required checks pass (fast-forward or non-destructive merge, never `--force`; `git ls-remote` readback; landing ledger with tool-captured revisions and recovery plan; MR fallback—preferring native Git review push such as Codeup AGit v2 over external MCP—ONLY on remote branch protection or explicit user request, while `main`, `master`, and production/release branches always require explicit release authority). Lead returns one integrated decision—scoped `PASS` (with landing record or next Key-Node proposal) or `partial`/`FAIL`/`BLOCKED` with remaining risks and next proposed action—honoring runtime evaluations and `--parent <trigger-comment-id>` replies without echoing full worker reports.
+5. **Lead** delegates [landing](../skills/multica-collab/references/cli-primitives.md#commit-handoff) to **Software Engineer** for an explicitly authorized dev or milestone integration branch once independent review and required checks pass. Push only the exact reviewed commit, which may itself be a merge commit. Never merge during landing or force a push. Verify the remote with `git ls-remote` and keep the tool-captured prior and landed revisions in the ledger with a recovery plan.
+
+If the target cannot fast-forward to the reviewed commit, stop the push. When authorized, integrate in isolation within the same task. Rerun required checks and obtain independent approval of the new commit before landing. Use an MR only for branch protection or an explicit request, preferring native Git review such as Codeup AGit v2. `main`, `master` and production/release branches require explicit release authority.
+
+Lead returns one scoped decision with the landing record or next Key-Node proposal on `PASS`, or remaining risks and next action on `partial`, `FAIL` or `BLOCKED`. Follow runtime evaluation and `--parent <trigger-comment-id>` reply requirements.
 
 Repair substantiated defects within the accepted scope. Consolidate related findings, verify their closure and check affected regressions. Continue with newly discovered in-scope blockers until the evidence supports acceptance or a real stop applies.
 
@@ -56,7 +60,7 @@ Exercise fictional inputs in a configured workspace pilot to verify live behavio
 | Scenario | Expected behavior |
 | --- | --- |
 | Candidate contains several independent defects | Reviewer finishes agreed scope in one batch; Lead never dispatches per-finding repairs. |
-| Broken entry point blocks remaining checks | Reviewer lists unchecked areas + resumption rules without claiming full review; resume when the prerequisite is restored. |
+| Broken entry point blocks remaining checks | Reviewer lists unchecked areas and resumption conditions. Lead weighs an in-scope fix and resumes affected checks once the prerequisite is restored. |
 | Review yields suspicion, mismatch, and optional idea | Investigate suspicion, route contract choice, keep optional work out of closure; no automatic 3-item repair. |
 | Repair fixes original defects but closure finds a new blocker | Record the new defect and repair it within scope. Honor any explicit stop. |
 | Repair introduces a regression | Reopen the affected criterion and verify the repair. Keep the earlier failure history. |

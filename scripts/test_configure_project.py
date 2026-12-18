@@ -44,6 +44,9 @@ profile = None
 if args[:1] == ['--profile']:
     profile = args[1]
     args = args[2:]
+if args[:2] == ['config', 'show']:
+    print(json.dumps({'workspace_id': 'workspace-1'}))
+    sys.exit(0)
 if args[:1] != ['--workspace-id'] or args[1] != 'workspace-1':
     sys.exit(8)
 args = args[2:]
@@ -405,7 +408,7 @@ class ConfigureProjectTests(unittest.TestCase):
         self.fake_root.mkdir()
         self.addCleanup(patch.stopall)
         patch.object(configure_project, 'ROOT', self.fake_root).start()
-        patch.object(configure_project, 'READ_RETRY_DELAYS', (0.0, 0.0)).start()
+        patch.object(configure_project.mcli, 'READ_RETRY_DELAYS', (0.0, 0.0)).start()
 
         fake_bin = self.folder / 'multica'
         fake_bin.write_text(FAKE_MULTICA, encoding='utf-8')
@@ -447,6 +450,17 @@ class ConfigureProjectTests(unittest.TestCase):
         with self.assertRaisesRegex(ProjectConfigError, 'REPLACE'):
             self.invoke('--plan')
         self.assertFalse(self.db_path.exists())
+
+    def test_unified_setup_toml_and_workspace_auto_discovery(self):
+        self.write_config(
+            '[multica]\nproject_id = "project-1"\nruntime_id = "runtime-1"\nupdate_existing = true\n'
+            '[host]\nresearch = false\n'
+            '[[resources]]\ntype = "local_directory"\nlocal_path = "/srv/repo"\n'
+        )
+        out, _ = self.invoke('--apply')
+        payload = json.loads(out)
+        self.assertEqual(payload['workspace_id'], 'workspace-1')
+        self.assertEqual(payload['read_back'], 'verified')
 
     def test_config_validation_errors(self):
         header = '[multica]\nworkspace_id = "workspace-1"\nproject_id = "project-1"\n'
@@ -506,13 +520,18 @@ class ConfigureProjectTests(unittest.TestCase):
                 '[[autopilots.triggers.event_filters]]\nevent = "push"\n',
                 'schedule trigger .* cannot specify event_filters',
             ),
-            # Invalid 4-field cron
+            # Missing or invalid 4-field cron on schedule
+            (
+                header + '[[autopilots]]\ntitle = "A"\nmode = "create_issue"\nsquad = "RSI Iteration Squad"\n'
+                '[[autopilots.triggers]]\nkind = "schedule"\n',
+                '5-field cron',
+            ),
             (
                 header + '[[autopilots]]\ntitle = "A"\nmode = "create_issue"\nsquad = "RSI Iteration Squad"\n'
                 '[[autopilots.triggers]]\nkind = "schedule"\ncron = "0 2 * *"\n',
                 '5-field cron',
             ),
-            # Webhook with cron / timezone / empty event_filters
+            # Webhook with cron / timezone / empty event_filters / non-scalar filter values
             (
                 header + '[[autopilots]]\ntitle = "A"\nmode = "create_issue"\nsquad = "RSI Iteration Squad"\n'
                 '[[autopilots.triggers]]\nkind = "webhook"\ncron = "0 2 * * *"\n',
@@ -527,6 +546,40 @@ class ConfigureProjectTests(unittest.TestCase):
                 header + '[[autopilots]]\ntitle = "A"\nmode = "create_issue"\nsquad = "RSI Iteration Squad"\n'
                 '[[autopilots.triggers]]\nkind = "webhook"\nevent_filters = []\n',
                 'non-empty list',
+            ),
+            (
+                header + '[[autopilots]]\ntitle = "A"\nmode = "create_issue"\nsquad = "RSI Iteration Squad"\n'
+                '[[autopilots.triggers]]\nkind = "webhook"\n'
+                '[[autopilots.triggers.event_filters]]\nevent = "push"\nactions = [123]\n',
+                'event_filters\\[1\\]\\.actions',
+            ),
+            (
+                header + '[[autopilots]]\ntitle = "A"\nmode = "create_issue"\nsquad = "RSI Iteration Squad"\n'
+                '[[autopilots.triggers]]\nkind = "webhook"\n'
+                '[[autopilots.triggers.event_filters]]\nevent = "push"\n'
+                '[[autopilots.triggers.event_filters.conditions]]\npath = 42\nop = "eq"\nvalue = "main"\n',
+                'condition\\.path',
+            ),
+            (
+                header + '[[autopilots]]\ntitle = "A"\nmode = "create_issue"\nsquad = "RSI Iteration Squad"\n'
+                '[[autopilots.triggers]]\nkind = "webhook"\n'
+                '[[autopilots.triggers.event_filters]]\nevent = "push"\n'
+                '[[autopilots.triggers.event_filters.conditions]]\npath = "ref"\nop = "in"\nvalues = []\n',
+                'non-empty list of JSON scalars',
+            ),
+            (
+                header + '[[autopilots]]\ntitle = "A"\nmode = "create_issue"\nsquad = "RSI Iteration Squad"\n'
+                '[[autopilots.triggers]]\nkind = "webhook"\n'
+                '[[autopilots.triggers.event_filters]]\nevent = "push"\n'
+                '[[autopilots.triggers.event_filters.conditions]]\npath = "ref"\nop = "in"\nvalues = false\n',
+                'non-empty list of JSON scalars',
+            ),
+            (
+                header + '[[autopilots]]\ntitle = "A"\nmode = "create_issue"\nsquad = "RSI Iteration Squad"\n'
+                '[[autopilots.triggers]]\nkind = "webhook"\n'
+                '[[autopilots.triggers.event_filters]]\nevent = "push"\n'
+                '[[autopilots.triggers.event_filters.conditions]]\npath = "ref"\nop = "eq"\nvalue = { a = 1 }\n',
+                'JSON scalar',
             ),
             # Duplicate trigger labels (case-insensitive)
             (

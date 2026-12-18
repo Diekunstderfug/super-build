@@ -34,9 +34,9 @@ Follow the active runtime brief and built-in `multica-platform` for supported ac
 
 Use `python3 -B <skill_dir>/scripts/multica_collab.py` for the [bundled helper](scripts/multica_collab.py). Set `$helper` to the installed script path in the examples. Commands accept optional `--workspace-id` and `--profile` before the subcommand. The collaboration baseline is Multica 0.13.0.
 
-- Before dispatch and overlapping writes, run `preflight --issue <id>`. Add `--repo <dir>` for code work or `--no-git` for inquiry. Add `--triage` when reconciling worker returns. Reuse the result within this decision.
+- Before dispatch and overlapping writes, run `preflight --issue <id>`. Add `--repo <dir>` for code work or `--no-git` for inquiry. Reuse the result within this decision.
 - Use `state-get --issue <id> [--key <key>]` and `state-set --issue <id> --set key=value` for [typed state](references/cli-primitives.md#issue-state). Keep full revisions and digests in machine records. Pass them between commands by tool.
-- For approved staged work, preview `sync-dag` before applying. For shared Git changes, run `check-redlines` when configured and verify the exact reviewed candidate before `land`.
+- For shared Git changes, run `check-redlines` when configured and verify the exact reviewed candidate before `land`. Use `ledger list|add` for cross-worktree RSI experiment history.
 
 ## Version differences
 

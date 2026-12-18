@@ -483,71 +483,79 @@ class PrepareTests(unittest.TestCase):
         original_entry = entrypoint.read_bytes()
         header = b"---\nname: explain-work\ndescription: Explain work clearly.\n---\n# Exact\n"
 
-        # 1) SKILL.md > 1 MiB (1,048,576 bytes) must fail closed.
-        entrypoint.write_bytes(header + b"a" * prepare.MAX_SKILL_ENTRYPOINT_BYTES)
+        # Patch limits to small values so boundary checks run fast without writing 17+ MiB to disk.
+        orig_limits = (prepare.MAX_SKILL_ENTRYPOINT_BYTES, prepare.MAX_SKILL_FILES, prepare.MAX_SKILL_TOTAL_BYTES)
+        prepare.MAX_SKILL_ENTRYPOINT_BYTES = 8192
+        prepare.MAX_SKILL_FILES = 10
+        prepare.MAX_SKILL_TOTAL_BYTES = 131_072
         try:
-            with self.assertRaisesRegex(ValueError, str(prepare.MAX_SKILL_ENTRYPOINT_BYTES)):
-                self.run_prepare()
-            self.assertEqual(before, self.outputs())
-        finally:
-            entrypoint.write_bytes(original_entry)
+            # 1) SKILL.md > MAX_SKILL_ENTRYPOINT_BYTES must fail closed.
+            entrypoint.write_bytes(header + b"a" * prepare.MAX_SKILL_ENTRYPOINT_BYTES)
+            try:
+                with self.assertRaisesRegex(ValueError, str(prepare.MAX_SKILL_ENTRYPOINT_BYTES)):
+                    self.run_prepare()
+                self.assertEqual(before, self.outputs())
+            finally:
+                entrypoint.write_bytes(original_entry)
 
-        # 2) > 512 total files in one skill directory must fail closed.
-        existing_count = len([p for p in skill.rglob("*") if p.is_file()])
-        extra_refs = [
-            skill / "references" / f"extra-{index:03d}.md"
-            for index in range(prepare.MAX_SKILL_FILES + 1 - existing_count)
-        ]
-        for path in extra_refs:
-            path.write_bytes(b"# Extra\n")
-        try:
-            with self.assertRaisesRegex(ValueError, str(prepare.MAX_SKILL_FILES)):
-                self.run_prepare()
-            self.assertEqual(before, self.outputs())
-        finally:
+            # 2) > MAX_SKILL_FILES total files in one skill directory must fail closed.
+            existing_count = len([p for p in skill.rglob("*") if p.is_file()])
+            extra_refs = [
+                skill / "references" / f"extra-{index:03d}.md"
+                for index in range(prepare.MAX_SKILL_FILES + 1 - existing_count)
+            ]
             for path in extra_refs:
-                path.unlink()
+                path.write_bytes(b"# Extra\n")
+            try:
+                with self.assertRaisesRegex(ValueError, str(prepare.MAX_SKILL_FILES)):
+                    self.run_prepare()
+                self.assertEqual(before, self.outputs())
+            finally:
+                for path in extra_refs:
+                    path.unlink()
 
-        # 3) > 8 MiB (8,388,608 bytes) total uncompressed bytes must fail closed.
-        assets_dir = skill / "assets"
-        created_assets = not assets_dir.exists()
-        assets_dir.mkdir(exist_ok=True)
-        chunk = b'{"data":"' + (b"x" * 1_000_000) + b'"}\n'
-        chunks = [assets_dir / f"part-{index}.json" for index in range(9)]
-        for path in chunks:
-            path.write_bytes(chunk)
-        try:
-            with self.assertRaisesRegex(ValueError, str(prepare.MAX_SKILL_TOTAL_BYTES)):
-                self.run_prepare()
-            self.assertEqual(before, self.outputs())
-        finally:
+            # 3) > MAX_SKILL_TOTAL_BYTES total uncompressed bytes must fail closed.
+            assets_dir = skill / "assets"
+            created_assets = not assets_dir.exists()
+            assets_dir.mkdir(exist_ok=True)
+            chunk = b'{"data":"' + (b"x" * 40_000) + b'"}\n'
+            chunks = [assets_dir / f"part-{index}.json" for index in range(4)]
             for path in chunks:
-                path.unlink()
-            if created_assets:
-                assets_dir.rmdir()
+                path.write_bytes(chunk)
+            try:
+                with self.assertRaisesRegex(ValueError, str(prepare.MAX_SKILL_TOTAL_BYTES)):
+                    self.run_prepare()
+                self.assertEqual(before, self.outputs())
+            finally:
+                for path in chunks:
+                    path.unlink()
+                if created_assets:
+                    assets_dir.rmdir()
 
-        # Exact boundaries (1 MiB SKILL.md, 512 files, 8 MiB total) remain valid.
-        lead.write_bytes(original_lead)
-        entrypoint.write_bytes(header + b"b" * (prepare.MAX_SKILL_ENTRYPOINT_BYTES - len(header)))
-        exact_refs = [
-            skill / "references" / f"bound-{index:03d}.md"
-            for index in range(prepare.MAX_SKILL_FILES - existing_count)
-        ]
-        for path in exact_refs:
-            path.write_bytes(b"# Ok\n")
-        current_bytes = sum(p.stat().st_size for p in skill.rglob("*") if p.is_file())
-        exact_refs[-1].write_bytes(b"# Ok\n" + b"c" * (prepare.MAX_SKILL_TOTAL_BYTES - current_bytes))
-        try:
-            self.run_prepare()
-            manifest = json.loads((self.root / "build/multica/bundle.json").read_text(encoding="utf-8"))
-            files = manifest["skills"]["explain-work"]["files"]
-            self.assertEqual(len(files), prepare.MAX_SKILL_FILES)
-            self.assertEqual(files["SKILL.md"]["bytes"], prepare.MAX_SKILL_ENTRYPOINT_BYTES)
-            self.assertEqual(sum(item["bytes"] for item in files.values()), prepare.MAX_SKILL_TOTAL_BYTES)
-        finally:
-            entrypoint.write_bytes(original_entry)
+            # Exact boundaries remain valid.
+            lead.write_bytes(original_lead)
+            entrypoint.write_bytes(header + b"b" * (prepare.MAX_SKILL_ENTRYPOINT_BYTES - len(header)))
+            exact_refs = [
+                skill / "references" / f"bound-{index:03d}.md"
+                for index in range(prepare.MAX_SKILL_FILES - existing_count)
+            ]
             for path in exact_refs:
-                path.unlink()
+                path.write_bytes(b"# Ok\n")
+            current_bytes = sum(p.stat().st_size for p in skill.rglob("*") if p.is_file())
+            exact_refs[-1].write_bytes(b"# Ok\n" + b"c" * (prepare.MAX_SKILL_TOTAL_BYTES - current_bytes))
+            try:
+                self.run_prepare()
+                manifest = json.loads((self.root / "build/multica/bundle.json").read_text(encoding="utf-8"))
+                files = manifest["skills"]["explain-work"]["files"]
+                self.assertEqual(len(files), prepare.MAX_SKILL_FILES)
+                self.assertEqual(files["SKILL.md"]["bytes"], prepare.MAX_SKILL_ENTRYPOINT_BYTES)
+                self.assertEqual(sum(item["bytes"] for item in files.values()), prepare.MAX_SKILL_TOTAL_BYTES)
+            finally:
+                entrypoint.write_bytes(original_entry)
+                for path in exact_refs:
+                    path.unlink()
+        finally:
+            prepare.MAX_SKILL_ENTRYPOINT_BYTES, prepare.MAX_SKILL_FILES, prepare.MAX_SKILL_TOTAL_BYTES = orig_limits
 
 
 if __name__ == "__main__":

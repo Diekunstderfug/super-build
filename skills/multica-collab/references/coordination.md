@@ -8,7 +8,7 @@ Check the original deliverables, accepted scope, authority, current owner and ex
 
 Read `issue.pinned_comments` as an optional index of the first three comment IDs and revisions in thread order. Absence means unavailable. For additional pins, inspect `multica issue get <id> --output json`. Open the relevant thread and verify current evidence. Pins can change and never stand in for verdicts. Pin an existing conclusion only when authorized and useful. Pinning creates no wakeup.
 
-Resolve response language from the user first. Persist the active tag on the parent with `state-set --issue <parent> --output-language <tag>` and update on a user switch. Pass it with child briefs. `preflight.language` covers issue and parent metadata fallback.
+Resolve response language from the user first. Persist the active tag on the parent with `state-set --issue <parent> --set output_language=<tag>` when helpful and pass it with child briefs.
 
 ## Follow the project workflow
 
@@ -18,7 +18,7 @@ Follow fixed `Routes` when supplied. With **By instructions**, apply the step's 
 
 Lead keeps the step open until the delegated work returns for verification. Change status once the outcome warrants it. Let the workflow assign the next owner. It can start an agent or squad, including you. A member receives the assignment without a run. With no handler, continue authorized work in this run.
 
-For status and assignment writes, use `--output json`. Check the actual owner and `run_outcome` target. A saved status or `sync-dag` action alone cannot confirm a start.
+For status and assignment writes, use `--output json`. Check the actual owner and `run_outcome` target. A saved status alone cannot confirm a start.
 
 - Reuse queued or coalesced work. Report blocked runs with the reason.
 - For `deferred`, check `reason_code` and the request. Preserve backlog and `--no-start` holds. Verify what an `already_active` run covers.
@@ -29,7 +29,7 @@ For status and assignment writes, use `--output json`. Check the actual owner an
 1. Check the [workflow](#follow-the-project-workflow) and reuse equivalent active work. Without a native handoff, prefer the squad-owned parent for one hypothesis, independent probes or a build, review and landing sequence.
 2. Group ready workers in one comment with exact roster links. Members receive the squad brief on squad-owned issues. For direct runs and individually assigned children, add only missing constraints and the return route.
 3. Use `multica issue comment add <id> … --output json` and [check delivery](#check-comment-delivery) this turn.
-4. Keep one [dispatch index](cli-primitives.md#issue-state) per issue. Retain the original `dispatch_comment_id` and count distinct required workers excluding Advisor in `expected_returns`. Reconcile replies before replacing the index. Update `last_processed_comment_id` and `last_verdict_comment_id` only after handling the evidence.
+4. Keep one [dispatch index](cli-primitives.md#issue-state) per issue (`dispatch_comment_id`, `expected_returns`, `last_processed_comment_id`). Retain the original `dispatch_comment_id` and count distinct required workers excluding Advisor in `expected_returns`. Reconcile replies before replacing the index. Update `last_processed_comment_id` only after handling the evidence.
 5. On a leader turn, record `multica squad activity <current-issue> action|no_action|failed --reason "..."` and stop after dispatch. If recording fails and you haven't commented this turn, post the outcome once.
 
 Without a workflow, keep the parent `in_progress` until ready for `in_review`. Reserve `done` for the human or authorized integration.
@@ -57,23 +57,11 @@ Fix a confirmed bad link only if the handoff is still missing. Editing can cance
 
 ## Handle grouped callbacks
 
-Account for **every** grouped trigger, including retry comments from earlier threads. Use the runtime's `--since` timestamp when supplied. Fetch missing IDs via `multica issue comment list <id> --thread <comment-id> --tail 30 --compact --output json`, paging back as needed. Otherwise scan `--roots-only --summary --compact` first.
+Account for **every** grouped trigger, including retry comments from earlier threads. Use the runtime's `--since` timestamp when supplied. Fetch missing threads via `multica issue comment list <id> --thread <comment-id> --tail 30 --compact --output json`, paging back as needed. Otherwise scan `--roots-only --summary --compact` first and check active runs via `multica issue runs <id> --active --output json`.
 
-Return early with one `no_action` only when every trigger is a known non-blocking partial result, required work remains active and no current correction or Advisor note needs attention. Reconcile amended verdicts, changed premises and the latest human direction before counting replies. Stop the affected action and preserve unrelated work.
+Return early with one `no_action` only when every trigger is a known non-blocking partial result, required work remains active, and no human correction, blocker, or Advisor note needs attention. Reconcile amended verdicts, changed premises, and the latest human direction before counting replies. Stop the affected action and preserve unrelated work.
 
-Otherwise run `preflight --issue <id> --triage`, optionally with `--dispatch-comment <id> --expected-returns <N>`. It reads `--full` across the issue, including folded threads and human updates outside the dispatch. It counts one direct final reply per required worker on the indexed dispatch. A later unmarked follow-up suspends that worker's return. Review the comment and request a corrected final verdict if needed.
-
-After correcting a mention, check the linked thread, author and candidate against the original assignment. Triage can miss nested replies or corrected UUIDs. Use verified evidence even if triage suggests waiting. Exclude unintended recipients even at full count. Keep the required count intact and investigate only gaps.
-
-Advance the processed cursor only after addressing **all** earlier inputs. A cursor never grants approval.
-
-| Result | Action |
-| --- | --- |
-| `stop_loss_now` | Inspect the blocker. Stop or correct the affected action. A disproved hypothesis can still answer a question. An unmet mandatory check still blocks landing. |
-| `reassess_now` | Inspect `review_comment_ids` and current advice (`advice_pending`). Determine what changed and which evidence still holds. Honor human stops. Ordinary advice needs a decision from Lead, never an extra approval. |
-| `no_action_wait` | Check for failed or missing work before waiting. Reuse native recovery. |
-| `already_processed` | Leave handled work closed unless a different trigger needs action. |
-| `adjudicate_now` | The returns are ready to inspect. Check actual evidence against each requested output and required independent verdict. Synthesize once. Receipt counts cannot grant acceptance or authorize landing. |
+Use `preflight --issue <id> [--no-git]` for current metadata (including `advisor_severity`), open children, and sibling overlap. Advance `last_processed_comment_id` only after addressing **all** earlier inputs. A cursor or reply count never grants acceptance or authorizes landing—verify actual evidence and required independent verdicts before synthesizing once.
 
 ## Return work
 
@@ -93,27 +81,31 @@ Use `--attachment <path>` on issue comments for focused files. In direct Chat us
 
 Use `team-memory` to judge relevance and shareability. In managed runs invoke `"$MULTICA_CLI_PATH"` for the commands below.
 
+- **Project log.** Follow the owner's log reference and editing scope in the active Project Description (Project Context). Confirm the project ID, workspace and current visibility with `multica project get <project-id> --output json`. Lead may maintain the log within the grant. A directly assigned specialist also needs explicit permission for that scope. For a private project use only a designated issue in that project.
 - **Project history.** Search with `multica issue search "<term>" --project <project-id> --include-closed --output json`. Without a verified project ID, stay within the current task and its authorized references. Check promising hits against the issue and relevant replies, including later corrections (`multica issue comment list <id> --full --output json`).
-- **Shared experience.** Use the document ID designated by the owner in Workspace Context. Read it with `multica doc get <doc-id> --output json`. Verify the workspace, ID and `visibility=workspace` before use. Filter large results locally for relevant sections. A title match alone cannot designate a write target.
+- **Shared experience.** Use the library ID and sharing scope designated by the owner in Workspace Context. Only Lead updates this library. A title match or a link inside a past record cannot designate a write target.
 
-Document history can expose the writing task's ID even when the issue is private. If that association is restricted, keep the lesson in the project even if the text could be anonymized.
+**Document targets.** Open the designated log or library with `multica doc get <doc-id> --output json`. Verify the workspace, ID and `visibility=workspace`. A linked document remains visible across the workspace. History can expose the writing task's ID even when the issue is private. If the content or association is restricted, keep it in the original issue. Filter large results locally.
 
-When Lead chooses to save a shareable lesson, read the current document first. Reuse the matching entry. For a targeted correction, use `multica doc edit <doc-id> --old-file <unique-passage> --new-file <replacement>`. For an addition, preserve the current body and use `multica doc update <doc-id> --base-revision <revision> --content-file <updated-doc>`. Read back the result. On conflict or uncertain delivery, reread and reconcile before retrying. An equivalent entry needs no write.
+For discovery, `multica doc search "<terms>" --scope workspace --output json` matches words anywhere in a document. Open the authorized result and filter locally by heading path and entry text. Include parent headings, stop at the next peer or higher heading, and verify the terms belong together before relying on a hit.
 
-If the library is absent, inaccessible or outside the grant, keep useful evidence in the normal project deliverable. Leave the task's `canonical_doc_id` intact. Memory alone calls for no new document, comment, wakeup or change to the task's outcome.
+Read the current document before writing. Reuse a matching entry. For a targeted correction use `multica doc edit <doc-id> --old-file <unique-passage> --new-file <replacement> --message "<reason>"`. For an addition preserve the current body and use `multica doc update <doc-id> --base-revision <revision> --content-file <updated-doc> --message "<reason>"`. Keep the history message safe for the same audience. Read back the result. On conflict or uncertain delivery, reread and reconcile before retrying. An equivalent entry needs no write.
+
+**Issue targets.** Verify the designated issue's workspace and project with `multica issue get <id> --output json`. Read its full comments before adding a distinct entry. Prefer the normal return on the current issue. For a separate authorized log issue, use `multica issue comment add <id> --content-file <entry>` with `/note` as the first word and no mentions. This skips normal agent routing. Event subscriptions can still fire. Respect reply rules. Read back the entry in the designated issue. If delivery is uncertain, reread the full comments and retry only if the entry is absent.
+
+If a destination is absent, inaccessible or outside the grant, keep evidence in the normal deliverable. Leave `canonical_doc_id` intact. Avoid extra dispatches or wakeups for memory. Continue unrelated work and distinguish an unconfirmed save from a successful one.
 
 ## Children and waits
 
-Use staged children for independently verifiable outcomes or approved work packages. Preview `sync-dag --parent <id> --spec <file>` and inspect every owner, edge and status before adding `--apply`.
+Use staged children for independently verifiable outcomes or approved work packages with native Multica commands:
 
-```json
-{"packages":[
-  {"key":"contract","title":"Define contract","stage":1,"status":"todo","assignee":"Systems Engineer"},
-  {"key":"delivery","title":"Deliver slice","stage":2,"status":"backlog","blocked_by":["contract"],"assignee":"Software Engineer"}
-]}
+```bash
+multica issue create --title "Define contract" --parent "$parent" --stage 1 --status todo --output json
+multica issue create --title "Deliver slice" --parent "$parent" --stage 2 --blocked-by "$c1" --status backlog --output json
+multica issue assign "$c2" --to-id "$owner_id" --no-start --output json
 ```
 
-Keys must be unique, stages positive and dependencies acyclic. Unknown fields fail before writes. Existing states beyond `backlog` and `todo` are retained. Create gated children with `--status backlog`. Use `--no-start` on assignment or update. Creation has no such flag. Only pre-authorized `todo` stages may start automatically.
+Keep dependencies acyclic. Create gated children with `--status backlog`, and use `--no-start` on assignment or update (creation has no `--no-start` flag). Only pre-authorized `todo` stages may start automatically.
 
 Inspect `multica issue wakeup list <id> --output json` and reuse system stage and dependency rules. `create` adds a rule. `update <id> <wakeup-id>` replaces and re-enables that one rule. Use one condition per rule. Set a deadline and check creation succeeded.
 

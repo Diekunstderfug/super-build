@@ -309,31 +309,55 @@ class PilotTests(unittest.TestCase):
                 self.seed(True)
             self.assertFalse(any(c[:2] == ('issue', 'create') for c in self.client.calls))
 
-    def test_legacy_0_7_1_omits_project_flag_and_enforces_workspace_truncation(self):
-        for legacy_version in [(0, 7, 1), (0, 12, 9)]:
-            with self.subTest(version=legacy_version):
-                self.client = FakeClient(version=legacy_version)
-                self.seed(True)
-                searches = [c for c in self.client.calls if c[:2] == ('issue', 'search')]
-                self.assertEqual(searches, [('issue', 'search', 'fresh-v5', '--include-closed', '--limit', '100')])
-                self.client.issues.extend(
-                    dict(id=f'noise-{i}', title=f'Unrelated fresh-v5 {i}', description='fresh-v5',
-                         project_id='other-project', workspace_id=self.client.workspace,
-                         status='done', assignee_id=None, assignee_type=None)
-                    for i in range(100)
-                )
-                with self.assertRaisesRegex(pilot.PilotError, 'truncated'):
-                    self.seed(True)
-
-    def test_client_parses_and_validates_cli_version(self):
-        with patch('pilot_issues.subprocess.run') as run_mock:
+    def test_client_requires_cli_0_13_0(self):
+        with patch('_multica_cli.subprocess.run') as run_mock:
             run_mock.return_value = subprocess.CompletedProcess(['multica', 'version'], 0, 'multica 0.13.0 (commit: abc)\n', '')
             self.assertEqual(pilot.Client('ws-test').version, (0, 13, 0))
-            run_mock.return_value = subprocess.CompletedProcess(['multica', 'version'], 0, 'multica 0.7.1\n', '')
-            self.assertEqual(pilot.Client('ws-test').version, (0, 7, 1))
-            run_mock.return_value = subprocess.CompletedProcess(['multica', 'version'], 0, 'multica 0.7.0\n', '')
-            with self.assertRaisesRegex(pilot.PilotError, '0.7.1 or newer'):
+            run_mock.return_value = subprocess.CompletedProcess(['multica', 'version'], 0, 'multica 0.12.9\n', '')
+            with self.assertRaisesRegex(pilot.PilotError, '0.13.0 or newer'):
                 pilot.Client('ws-test')
+
+    def test_unrelated_search_hits_skip_issue_get_and_seed_auto_inits_fixtures(self):
+        self.client.issues = [
+            dict(id=f'noise-{i}', title=f'Unrelated ticket {i}', description='mentions fresh-v5 casually',
+                 project_id='other-project', workspace_id=self.client.workspace,
+                 status='done', assignee_id=None, assignee_type=None)
+            for i in range(15)
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            workdir = Path(tmp)
+            with contextlib.redirect_stdout(io.StringIO()):
+                pilot.seed(self.client, 'fresh-v5', 'project-test', workdir, [CASES[0]], True, auto_init_fixtures=True)
+            gets = [c for c in self.client.calls if c[:2] == ('issue', 'get') and c[2].startswith('noise-')]
+            self.assertEqual(gets, [])
+            self.assertTrue((workdir / 'fresh-v5' / 'README.md').is_file())
+
+    def test_explicit_workdir_never_auto_inits_and_truncated_snippets_are_inspected(self):
+        self.assertTrue(pilot._maybe_pilot_candidate('fresh-v5', {'title': 'Renamed', 'description': 'Long intro...'}))
+        self.assertTrue(pilot._maybe_pilot_candidate('fresh-v5', {'title': 'Renamed', 'description': 'Long intro…'}))
+        self.assertFalse(pilot._maybe_pilot_candidate('fresh-v5', {'title': 'Renamed', 'description': 'Complete unrelated body'}))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            explicit_workdir = Path(tmp) / 'remote-pilots'
+            fake_client = FakeClient()
+            with patch.object(pilot, 'Client', return_value=fake_client), \
+                 patch.object(sys, 'argv', [
+                     'pilot_issues.py', '--workspace-id', 'ws-1', '--project-id', 'project-test',
+                     '--batch', 'fresh-v5', '--cases', CASES[0]['id'], '--workdir', str(explicit_workdir), '--apply',
+                 ]), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                pilot.main()
+            self.assertFalse(explicit_workdir.exists())
+
+            fake_client2 = FakeClient()
+            with patch.object(pilot, 'Client', return_value=fake_client2), \
+                 patch.object(sys, 'argv', [
+                     'pilot_issues.py', '--workspace-id', 'ws-1', '--project-id', 'project-test',
+                     '--batch', 'fresh-v6', '--cases', CASES[0]['id'], '--apply',
+                 ]), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                pilot.main()
+            self.assertTrue((self.root / '.multica' / 'pilots' / 'fresh-v6' / 'README.md').is_file())
 
 
 if __name__ == '__main__':

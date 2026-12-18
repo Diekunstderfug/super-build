@@ -13,8 +13,8 @@ Use the installed `multica-platform` references and command help for native opti
 
 | Domain | Keys & explicit `--type` |
 | --- | --- |
-| Slice / squad coordination | `phase` (`string`), `output_language` (`string`, e.g. `zh-CN` / `en`, inherited by child issues), `candidate_sha` and `reviewed_sha` (`string`), `repair_cycles_used` (`number`), `canonical_doc_id` (`string`), `dispatch_comment_id` (`string`), `expected_returns` (`number`), `last_processed_comment_id` (`string`), `last_verdict_comment_id` (`string`) |
-| RSI Mandate & loop state | `autonomy_mode` (`string`: `off\|observe\|auto`), `target_branch` (`string`), `cycle` and `last_settled_cycle` (`number`), `auto_cycle_limit` (positive `number`, default 2), `consecutive_autonomy_cycles` (`number`), `consecutive_no_gain` (`number`), `landed_sha` and `last_gain_sha` (`string`), `key_node_required` (`bool`), `last_transition` (`string`), `last_human_steer_comment_id` and `key_node_after_comment_id` (`string`), `last_steer_via` (`member` or `personal-project`, records the verification route), `redline_paths` (`string` JSON array), `redline_digest` (`string` SHA-256) |
+| Slice / squad coordination | `phase` (`string`), `output_language` (`string`, e.g. `zh-CN` / `en`), `candidate_sha` and `reviewed_sha` (`string`), `repair_cycles_used` (`number`), `canonical_doc_id` (`string`), `dispatch_comment_id` (`string`), `expected_returns` (`number`), `last_processed_comment_id` (`string`) |
+| Advisor & RSI state | `advisor_severity` (`string`: `none\|nit\|concern\|blocker\|consumed`), `advisor_last_comment_id` (`string`), `advisor_recommend` (`string`), `advisor_notes` (`string`), `autonomy_mode` (`string`: `off\|observe\|auto`), `target_branch` (`string`), `cycle` (`number`), `auto_cycle_limit` (positive `number`, default 2), `landed_sha` (`string`), `key_node_required` (`bool`), `redline_paths` (`string` JSON array), `redline_digest` (`string` SHA-256) |
 
 ### Commit handoff
 
@@ -43,11 +43,11 @@ test -n "$reviewed" && test "$reviewed" = "$(git -C "$repo" rev-parse --verify H
 python3 -B "$helper" state-set --issue "$issue" --set "reviewed_sha=$reviewed" >/dev/null
 ```
 
-**Landing owner** — confirm the current independent verdict, scope, checks and landing authorization separately. Metadata alone grants no approval. Read both pins together and stop on a missing or changed candidate. Capture the verified landing result for Lead before advancing the cycle.
+**Landing owner** — confirm the independent verdict, scope, checks and authority. The caller supplies the approved commit via `--expected-candidate-sha`. With an issue, read both pins together as below. Without one, take the ID from the versioned review record. The helper checks Git against that ID. The caller remains responsible for matching it to the verdict.
 
-The helper checks for pending feedback again before a forward push. If it stops, resolve affected evidence and confirm the candidate before retrying. For RSI, include the [measurement arguments](iteration.md#measurements) on `land` so its ledger entry identifies the hypothesis and cycle.
+For RSI, include the [measurement arguments](iteration.md#measurements) on `land` so its ledger entry identifies the hypothesis and cycle.
 
-The helper holds the landing lock until `--verify-cmd` finishes. Apply any agreed deadline in the verification command itself. A nonzero exit, including a timeout, blocks the push. Redirect the command’s output to a file outside the worktree if you need a log.
+For forward landings, `--verify-cmd` runs before acquiring the landing lock (so sibling worktrees are not blocked while tests run). Apply any agreed deadline in the verification command itself. A nonzero exit blocks the push and reports the tail of command output.
 
 ```bash
 reviewed=$(python3 -B "$helper" state-get --issue "$issue" | python3 -c '
@@ -76,14 +76,12 @@ The target repo may declare ignored dependency paths in `.multica/worktree.toml`
 
 ### Verified delivery
 
-Use the [commit handoff](#commit-handoff) to publish the candidate, record the independent verdict and pass the reviewed revision to `land`. Keep the exact review, checks and authority separate. For an authorized development or integration branch, the helper serializes landings via `<git-common-dir>/multica-land.lock`, fetches and merges the target on the task branch, runs `--verify-cmd` and the redline check, pushes without force and verifies the remote. It records prior and new target revisions in `<git-common-dir>/multica-rsi-ledger.tsv`.
+Use the [commit handoff](#commit-handoff) for an authorized development or integration branch. `land` serializes work via `<git-common-dir>/multica-land.lock`. An existing target must be able to fast-forward to the reviewed commit. The helper runs the supplied checks, rechecks the target and `HEAD`, pushes the fixed commit ID without force, verifies the remote and records both revisions in `<git-common-dir>/multica-rsi-ledger.tsv`.
 
-If manual delivery is authorized, capture the prior target revision by tool. Fetch and integrate the target cleanly on the task branch, verify the integrated tree and gates, push via `git push origin HEAD:<target_branch>` and compare remote HEAD with `git ls-remote`. Preserve both target revisions and a recovery plan. Follow required branch review or an explicit MR request using the project's native review route. Never use a protected release target for delegated development work.
+If the target has moved, fetch it and assess the change against the agreement. If the target can still fast-forward to the approved commit and the evidence holds, reuse that approval. If integration is needed and allowed, prepare it on the task branch and submit the new commit for checks and independent review before retrying `land`. A target change alone establishes no gain or loss.
+
+For authorized manual delivery, capture the prior target, confirm the fast-forward and push the full reviewed ID with `git push origin "${reviewed}^{commit}:refs/heads/$target"`. Compare the remote revision with `git ls-remote` and preserve both revisions and a recovery plan. Follow required branch review or an explicit MR request using the project's native review route. Never use a protected release target for delegated development work.
 
 ### Recovery
 
 For an authorized revert, read `$landed` by tool from the unique record for the issue, cycle and branch. Run `land --issue "$issue" --repo "$repo" --target-branch "$target" --revert "$landed" --verify-cmd "$suite"` from a clean task worktree at the recorded landing with the same ledger. The helper checks both remote and local tips, restores the complete prior tree in a new commit, verifies tree equality and records the revert after remote readback. Escalate old, missing or ambiguous history, newly created branches or later changes for manual review. Never evaluate ledger text as shell commands.
-
-### Guardrails
-
-On authorized hosts, `install-git-hooks --repo <dir>` installs a self-contained `pre-push` hook and helper in the Git common directory. It refuses conflicting hook paths. `install-git-hooks --global` is an explicit host-wide operator choice for future checkouts. `pre-push-check` guards protected targets, non-fast-forward updates and locked redlines. For supported runtimes `guard-hook` accepts PreToolUse JSON on stdin, with `--repo`, `--issue`, `--worktree`, `--allow-dir` and `--redline-path` as applicable. A denial exits 2. Never bypass a guard.
