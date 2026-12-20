@@ -98,6 +98,48 @@ class PrepareTests(unittest.TestCase):
         self.run_prepare()
         self.assertEqual(first, self.outputs())
 
+    def test_prefixes_keep_bundles_isolated_and_skills_shared(self):
+        self.run_prepare()
+        original = self.outputs()
+        same = prepare.Catalog('GC-')
+        split = prepare.Catalog('GC', 'Platform-')
+        self.assertEqual(same.output, prepare.Catalog('GC', 'GC-').output)
+        self.assertEqual(split.output, Path('build/multica/prefixes/GC.Platform'))
+        with contextlib.redirect_stdout(io.StringIO()):
+            first = prepare.prepare(self.root, same)
+            second = prepare.prepare(self.root, split)
+        self.assertEqual(second['skills'], json.loads(original['build/multica/bundle.json'])['skills'])
+        for role in prepare.ROLES:
+            path = f'agents/{role}.md'
+            self.assertEqual(first['files'][path], second['files'][path])
+            instructions = (self.root / split.output / path).read_text()
+            self.assertIn('GC-Lead', instructions)
+            self.assertNotIn('Platform-', instructions)
+        for key, metadata in prepare.SQUADS.items():
+            self.assertEqual(second['squads'][key]['name'], 'Platform-' + metadata['name'])
+            self.assertEqual(second['squads'][key]['handoff_mode'], 'direct')
+            instructions = (self.root / split.output / f'squads/{key}.md').read_text()
+            self.assertIn('Platform-', instructions)
+            self.assertIn('GC-Lead', instructions)
+        before = self.outputs()
+        self.run_prepare()
+        self.assertEqual(before, self.outputs())
+        for path, data in original.items():
+            self.assertEqual(before[path], data)
+
+    def test_prefix_validation_and_empty_overrides(self):
+        self.assertEqual(prepare.Catalog('GC', '').squad_name('open-research'), 'Open Research Squad')
+        only = prepare.Catalog('', 'Platform')
+        self.assertEqual(only.squad_name('open-research'), 'Platform-Open Research Squad')
+        self.assertEqual(only.agents['lead'][0], 'Lead')
+        self.assertEqual(only.prompt('original'), 'original')
+        self.assertIn('rsi-cycle', only.agents['advisor'][1])
+        for value in ('..', '../other', 'x/y', '-', ' ', 'dev--test', 'a.b', 4):
+            with self.subTest(prefix=value), self.assertRaises(ValueError):
+                prepare.Catalog(value)
+            with self.subTest(squad_prefix=value), self.assertRaises(ValueError):
+                prepare.Catalog('GC', value)
+
     def test_cli_from_another_working_directory(self):
         scripts = self.root / "scripts"
         scripts.mkdir()

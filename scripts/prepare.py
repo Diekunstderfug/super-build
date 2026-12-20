@@ -1,14 +1,15 @@
 #!/usr/bin/env python3
 """Prepare local Multica instructions and validate UTF-8 skill sources; no network calls."""
 
+import argparse
 import hashlib
 import json
 from pathlib import Path
 import re
 
+from catalog import Catalog, COLLABORATION_SKILL, ROLES, SQUADS, SKILLS, SQUAD_HANDOFF_MODE, add_prefix_options
 
 ROOT = Path(__file__).resolve().parents[1]
-from catalog import COLLABORATION_SKILL, ROLES, SQUADS, SKILLS, SQUAD_HANDOFF_MODE
 
 SQUAD_POLICY_COMMON = {
     profile: ("squads/research-common.md" if profile == "open-research" else "squads/common.md")
@@ -204,15 +205,16 @@ def squad_instructions(root, profile):
     return common + "\n\n" + read_text(root, f"squads/{profile}.md") + "\n"
 
 
-def prepare(root=ROOT):
+def prepare(root=ROOT, catalog=None):
     root = Path(root)
+    catalog = catalog or Catalog()
     # Prepare every byte before creating output directories. Missing, empty, or
     # unsafe sources must not leave a partly refreshed bundle.
     prompts = {}
     for role in ROLES:
-        prompts[f"agents/{role}.md"] = agent_instructions(root, role, COLLABORATION_SKILL)
+        prompts[f"agents/{role}.md"] = catalog.prompt(agent_instructions(root, role, COLLABORATION_SKILL))
     for profile in SQUADS:
-        prompts[f"squads/{profile}.md"] = squad_instructions(root, profile)
+        prompts[f"squads/{profile}.md"] = catalog.prompt(squad_instructions(root, profile), squad=True)
     # Preserve the original default path for existing manual installation steps.
     prompts["squad.md"] = prompts["squads/research-engineering.md"]
     outputs = {name: content.encode("utf-8") for name, content in prompts.items()}
@@ -222,6 +224,7 @@ def prepare(root=ROOT):
         "squads": {
             profile: {
                 **metadata,
+                "name": catalog.squad_name(profile),
                 "instructions": f"squads/{profile}.md",
                 "leader": "lead",
                 "handoff_mode": SQUAD_HANDOFF_MODE,
@@ -249,8 +252,10 @@ def prepare(root=ROOT):
         }
     outputs["bundle.json"] = (json.dumps(manifest, indent=2) + "\n").encode("utf-8")
 
-    destination = checked_path(root, "build/multica")
-    for parent in (root / "build", destination):
+    destination = checked_path(root, catalog.output)
+    for parent in (destination, *destination.parents):
+        if parent == root:
+            break
         if parent.exists() and not parent.is_dir():
             raise ValueError(f"Output parent is not a directory: {parent}")
 
@@ -262,6 +267,9 @@ def prepare(root=ROOT):
             if entry.is_symlink():
                 raise ValueError(f"Refusing symlink: {entry}")
             if entry.is_dir():
+                # Each prefixed installation manages its own stale outputs.
+                if not catalog.installation_key and entry == destination / "prefixes":
+                    continue
                 scan_existing(entry)
                 existing_dirs.append(entry)
             elif entry.is_file():
@@ -273,7 +281,7 @@ def prepare(root=ROOT):
         scan_existing(destination)
 
     for name in outputs:
-        output = checked_path(root, Path("build/multica") / name)
+        output = checked_path(root, catalog.output / name)
         if output.exists() and not output.is_file():
             raise ValueError(f"Output is not a regular file: {output}")
         for parent in output.parents:
@@ -296,12 +304,16 @@ def prepare(root=ROOT):
             directory.rmdir()
 
     print(f"Prepared {len(ROLES)} reusable agent instructions, {len(SQUADS)} squad policies, and {len(SKILLS)} validated UTF-8 skill inventories.")
-    print("Outputs: build/multica/. The manifest is a local inventory, not a Multica import schema.")
+    print(f"Outputs: {catalog.output}/. The manifest is a local inventory, not a Multica import schema.")
     print("No live agents, skills, squads, or issues were changed.")
+    return manifest
 
 
 if __name__ == "__main__":
     try:
-        prepare()
+        parser = argparse.ArgumentParser(description=__doc__)
+        add_prefix_options(parser)
+        args = parser.parse_args()
+        prepare(catalog=Catalog(args.prefix, args.squad_prefix))
     except (OSError, ValueError) as error:
         raise SystemExit(f"Preparation failed: {error}") from error

@@ -1,5 +1,8 @@
 """Single registry for generated roles, skill bindings and squad membership."""
 
+from pathlib import Path
+import re
+
 COLLABORATION_SKILL = 'multica-collab'
 SHARED_SKILLS = (COLLABORATION_SKILL, 'team-memory', 'check-host-resources')
 
@@ -51,3 +54,60 @@ SQUADS = {
 SKILLS = ('frame-problem', 'plan-work', 'investigate-question', 'review-paper', 'extract-paper-pdf', 'analyze-data',
           'run-experiment', 'deliver-slice', 'explain-work', 'design-solution',
           'ub-coding', 'ub-review', 'ub-design', 'rsi-cycle', *SHARED_SKILLS)
+
+
+def add_prefix_options(parser, *, from_config=False):
+    parser.add_argument('--prefix', default=None if from_config else '',
+                        help='Prefix for agents. Squads inherit it unless configured separately.')
+    parser.add_argument('--squad-prefix', help='Override the squad prefix only. Pass an empty string for unprefixed squads.')
+
+
+def normalize_prefix(value, field):
+    if not isinstance(value, str) or (value and not re.fullmatch(r'[A-Za-z0-9]+(?:-[A-Za-z0-9]+)*-?', value)):
+        raise ValueError(f'{field} must use letters, digits and single hyphens, for example team-a')
+    return value.removesuffix('-')
+
+
+class Catalog:
+    """Resolve installation names once. Local role and profile keys stay stable."""
+
+    def __init__(self, prefix='', squad_prefix=None):
+        self.prefix = normalize_prefix(prefix, 'Prefix')
+        self.squad_prefix = (self.prefix if squad_prefix is None
+                             else normalize_prefix(squad_prefix, 'Squad prefix'))
+        self.label = self.prefix + '-' if self.prefix else ''
+        self.squad_label = self.squad_prefix + '-' if self.squad_prefix else ''
+        self.agents = {
+            key: (self.label + name, skills, description)
+            for key, (name, skills, description) in SPECS.items()
+        }
+        # Dots and underscores cannot occur in a prefix. Keep existing paths and
+        # pilot identities for unprefixed and single-prefix installations.
+        self.installation_key = self.prefix
+        if self.prefix != self.squad_prefix:
+            self.installation_key = f'{self.prefix or "_"}.{self.squad_prefix or "_"}'
+        self.output = Path('build/multica')
+        if self.installation_key:
+            self.output /= Path('prefixes') / self.installation_key
+
+    def squad_name(self, key, custom=None):
+        name = SQUADS[key]['name'] if custom is None else custom
+        if not name.strip():
+            raise ValueError('Squad name must be nonempty')
+        return self.squad_label + name
+
+    def prompt(self, text, *, squad=False):
+        # A shared agent can serve squads with different display prefixes.
+        # Keep the squad naming rule in the squad's instructions.
+        if not self.prefix and not (squad and self.squad_prefix):
+            return text
+        roles = f'the exact prefix `{self.label}`' if self.label else 'no prefix'
+        if squad:
+            squads = f'the exact prefix `{self.squad_label}`' if self.squad_label else 'no prefix'
+            route = f'Use {squads} for squad names. '
+        else:
+            route = 'When assigned to a squad, use its actual name. Squad names may have a different prefix. '
+        return (route + f'Use {roles} for role names, including `{self.agents["lead"][0]}` '
+                f'and `{self.agents["test-code-review-engineer"][0]}`. Use the verified roster for routing. '
+                'Use the shared skill names as written.\n\n'
+                + text)

@@ -12,6 +12,13 @@ ROOT = Path(__file__).resolve().parents[1]
 MIN_CLI_VERSION = (0, 13, 0)
 READ_RETRY_DELAYS = (0.25, 0.75)
 SECRET_KEYS = frozenset({'webhook_token', 'webhook_url', 'webhook_path'})
+# A local "open /path: permission denied" or an incidental 403 is inconclusive.
+_DENIED = re.compile(
+    r'(?:\bhttp(?: status)?|^(?:error:\s*)?status(?: code)?)(?:\s*[:=]\s*|\s+)403\b'
+    r'|\bonly the skill creator\b'
+    r'|^\s*(?:error:\s*)?(?:403\s+)?(?:forbidden|permission denied)(?:$|:|\s+to\b)',
+    re.IGNORECASE,
+)
 
 _SECRET_TEXT_PATTERNS = (
     (re.compile(r'(?i)(authorization\s*:\s*bearer\s+)\S+'), r'\1[REDACTED]'),
@@ -72,6 +79,7 @@ def run_cli(
     timeout=120,
     redact_json=False,
     error_cls=RuntimeError,
+    permission_error_cls=None,
 ):
     cmd = ['multica']
     if profile:
@@ -95,6 +103,8 @@ def run_cli(
             if attempt + 1 < attempts:
                 time.sleep(READ_RETRY_DELAYS[attempt])
                 continue
+            if permission_error_cls and _DENIED.search(result.stderr.strip()):
+                raise permission_error_cls(f'Multica denied permission for {label} (exit {result.returncode})')
             detail = redact_text(result.stderr or result.stdout)
             suffix = f': {detail}' if detail else ''
             raise error_cls(f'Multica command {label} failed (exit {result.returncode}){suffix}')

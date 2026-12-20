@@ -13,6 +13,35 @@ Equip Paper Reviewer with:
 3. **Primary-source browsing** when novelty, baselines, access or recency need external checks.
 4. **Extra tools matched to the workload**: OCR for scans, table-aware parsers for numerical comparisons, structured parsers for paper collections.
 
+## Optional worker setup
+
+Run [the optional installer](../../scripts/install_skill_dependencies.py) on the host and account that will read the PDFs. Normal setup, the research pack and skill binding leave these tools alone. Choose only the capabilities the documents need.
+
+| Selection | What `--apply` does |
+| --- | --- |
+| `--poppler` | Installs system tools for rendering (`pdftoppm`) and selectable text (`pdftotext`) if missing. |
+| `--tesseract` | Installs the OCR engine if missing. Add one `--ocr-lang` per language to check the data required by the scans. No specific language is assumed. |
+| `--docling` | Installs the pinned CLI with [uv](https://docs.astral.sh/uv/reference/cli/) in its own virtual environment. It skips model prefetching. |
+| `--models` | Includes Docling and explicitly downloads its default models. Budget network access and disk space for the download. |
+
+Preview is the default and runs no commands. Use `--doctor` for a read-only check. Only use `--apply` for the specific changes you have approved. For example, to check a worker for English and Simplified Chinese scans, then install Docling independently if needed, run these steps separately.
+
+```bash
+python3 -B scripts/install_skill_dependencies.py --poppler --tesseract --ocr-lang eng --ocr-lang chi_sim --plan
+python3 -B scripts/install_skill_dependencies.py --poppler --tesseract --ocr-lang eng --ocr-lang chi_sim --doctor
+python3 -B scripts/install_skill_dependencies.py --docling --plan
+python3 -B scripts/install_skill_dependencies.py --docling --apply
+python3 -B scripts/install_skill_dependencies.py --docling --doctor
+```
+
+On Ubuntu, `--apply` for missing system tools uses APT and may prompt for sudo. It maps missing language codes to individual packages such as [`tesseract-ocr-chi-sim`](https://packages.ubuntu.com/search?keywords=tesseract-ocr-chi-sim&lang=en). Package availability depends on the distribution. On macOS and Windows the script uses Homebrew and WinGet for the tools. Provision extra language data separately on these platforms and rerun `--doctor` after refreshing PATH. The script checks each requested code against `tesseract --list-langs`. Configure the OCR engine and languages during conversion too.
+
+For Docling, have uv available and use the same Python version and `--root` for each step. Try Python 3.12 (`py -3.12` on Windows). The default root is `.multica/skill-tools/`. Each environment includes the Docling and Python versions in its path. The installer selects Docling 2.159.0, with a 2.73.0 compatibility pin on Intel Macs running Python 3.10–3.12. Apple Silicon requires macOS 14 or newer for the selected build. Use the printed executable path. The installer leaves PATH and the project lockfiles unchanged. If a run was interrupted, confirm the installer has exited before removing its `.docling-install.lock`.
+
+For offline reading, preview `--models` and use `--models --apply` only when prefetching is authorized. Pass the printed model directory as `--artifacts-path` during [conversion](../../skills/extract-paper-pdf/references/docling-commands.md). The [default downloads](https://docling-project.github.io/docling/usage/advanced_options/) may omit assets for optional pipelines. A conversion without the required local assets can trigger further downloads.
+
+The Docling doctor checks executable presence, package version and dependency consistency. With `--models` it also checks for a successful prefetch record and at least one nonempty file in the model directory. Verify actual model coverage and output quality with representative PDFs in the target runtime.
+
 ## Actual skill options
 
 External skills are linked here, never bundled or auto-installed.

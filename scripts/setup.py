@@ -11,7 +11,7 @@ from pathlib import Path
 import _multica_cli as mcli
 import bootstrap_tools
 import install_multica
-from catalog import SKILLS, SPECS, SQUADS
+from catalog import Catalog, SKILLS, SPECS, SQUADS, add_prefix_options
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -36,11 +36,11 @@ def _build_runtime_context(root, research):
     )
 
 
-def config(path, *, content_only=False):
+def config(path, prefix=None, squad_prefix=None, *, content_only=False):
     data = tomllib.loads(path.read_text(encoding='utf-8'))
     multica = data.get('multica', {})
     if content_only:
-        multica = {k: multica[k] for k in ('workspace_id', 'profile', 'squad_profiles') if k in multica}
+        multica = {k: multica[k] for k in ('workspace_id', 'profile', 'squad_profiles', 'prefix', 'squad_prefix') if k in multica}
         data = {'multica': multica}
     host = data.get('host', {})
     profiles = multica.get('squad_profiles', list(SQUADS))
@@ -73,6 +73,8 @@ def config(path, *, content_only=False):
     workspace_id = str(multica.get('workspace_id', '') or '').strip()
     runtime_id = str(multica.get('runtime_id', '') or '').strip()
     args = argparse.Namespace(
+        catalog=Catalog(multica.get('prefix', '') if prefix is None else prefix,
+                        multica.get('squad_prefix') if squad_prefix is None else squad_prefix),
         workspace_id=workspace_id,
         runtime_id=runtime_id,
         profile=multica.get('profile'),
@@ -179,6 +181,14 @@ def _write_snapshot(snapshot, destination):
         json.dump(snapshot, output, indent=2)
 
 
+def installation_names(catalog, profiles):
+    return {
+        'prefix': catalog.prefix,
+        'squad_prefix': catalog.squad_prefix,
+        'squad_names': {key: catalog.squad_name(key) for key in profiles},
+    }
+
+
 def _print_setup_summary(options, args, profiles, tool_root, research, native):
     if options.content_only:
         return
@@ -191,13 +201,17 @@ def _print_setup_summary(options, args, profiles, tool_root, research, native):
         'runtime_concurrency': args.runtime_concurrency,
         'native_skills': [{'target': str(p), 'action': a} for _, p, a in native],
         'squads': profiles, 'apply': options.apply,
+        **installation_names(args.catalog, profiles),
     }, indent=2))
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    add_prefix_options(parser, from_config=True)
     parser.add_argument('--config', type=Path, help='Setup TOML (defaults to setup.local.toml for --content-only)')
     parser.add_argument('--update-existing', action='store_true', help='Update existing managed objects in place (overrides TOML update_existing=false)')
+    parser.add_argument('--skip-uneditable-skills', action='store_true',
+                        help='Keep a shared Multica skill unchanged on update permission denial. Requires update_existing.')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--plan', action='store_true')
     mode.add_argument('--apply', action='store_true')
@@ -209,13 +223,19 @@ def main():
     scope.add_argument('--remote-only', action='store_true', help='Configure/check only Multica workspace objects, without provisioning this host or injecting host tool paths')
     options = parser.parse_args()
 
+    if options.skip_uneditable_skills and (options.content_only or options.doctor or options.host_only):
+        parser.error('--skip-uneditable-skills cannot be used with --content-only, --doctor or --host-only')
     if not options.config and not options.content_only:
         parser.error('--config is required for provisioning')
     data, args, profiles, tool_root, research = config(
-        options.config or ROOT / 'setup.local.toml', content_only=options.content_only)
+        options.config or ROOT / 'setup.local.toml', options.prefix, options.squad_prefix, content_only=options.content_only)
+    names = installation_names(args.catalog, profiles) if not options.host_only else {}
     workspace_only = options.remote_only or options.content_only
     if options.update_existing:
         args.update_existing = True
+    args.skip_uneditable_skills = options.skip_uneditable_skills
+    if args.skip_uneditable_skills and not args.update_existing:
+        parser.error('--skip-uneditable-skills requires --update-existing or update_existing=true')
     if workspace_only:
         native = []
     else:
@@ -232,7 +252,7 @@ def main():
             if plan['drifts']:
                 raise ValueError('; '.join(plan['drifts']))
             scope_name = 'content_only' if options.content_only else 'remote_only'
-            print(json.dumps({scope_name: True, 'workspace': 'configuration-read-back-passed'}, indent=2))
+            print(json.dumps({**names, scope_name: True, 'workspace': 'configuration-read-back-passed'}, indent=2))
             return
         report = bootstrap_tools.doctor(bootstrap_tools.target(tool_root, research))
         for source, destination, _ in native:
@@ -242,6 +262,7 @@ def main():
             plan = install_multica.plan_workspace(args, profiles, check_only=True)
             if plan['drifts']:
                 raise ValueError('; '.join(plan['drifts']))
+            report.update(names)
             report['workspace'] = 'configuration-read-back-passed'
         print(json.dumps(report, indent=2))
         return
@@ -265,7 +286,7 @@ def main():
             install_multica.print_plan(workspace_plan)
         _print_setup_summary(options, args, profiles, tool_root, research, native)
         journal = state_dir / f'{time.time_ns()}.json'
-        state = {'workspace': args.workspace_id, 'steps': [], 'state': 'in-progress'}
+        state = {**names, 'workspace': args.workspace_id, 'steps': [], 'state': 'in-progress'}
 
         def record(step):
             state['steps'].append(step)
@@ -292,13 +313,20 @@ def main():
                 snapshot_path = journal.with_suffix('.before.json')
                 _write_snapshot(workspace_plan['snapshot'], snapshot_path)
                 record({'before_configuration': str(snapshot_path)})
+            skipped = {}
             if workspace_plan is not None:
+                skipped = workspace_plan['skipped_skills']
+                if args.skip_uneditable_skills:
+                    state['skipped_skills'] = skipped
                 install_multica.apply_workspace(workspace_plan)
                 for profile in profiles:
-                    record({'squad': profile, 'state': 'configuration-read-back-passed'})
-            state['state'] = 'configured'
-            record({'managed_run_verified': False, 'next': 'Seed parked pilot issues and explicitly launch one case'})
-            print(f'Setup configured. Journal: {journal}. Managed-run behavior still needs the pilot.')
+                    record({'squad': profile, 'state': 'configured-with-skipped-skills' if skipped else 'configuration-read-back-passed'})
+            state['state'] = 'configured-with-skipped-skills' if skipped else 'configured'
+            next_step = ('Review retained skills and retry with update access before the pilot' if skipped
+                         else 'Seed parked pilot issues and explicitly launch one case')
+            record({'managed_run_verified': False, 'next': next_step})
+            status = 'configured with skipped skill updates' if skipped else 'configured'
+            print(f'Setup {status}. Journal: {journal}. Managed-run behavior still needs the pilot.')
         except Exception:
             state['state'] = 'partial-failure'
             retry = '--content-only' if options.content_only else '--update-existing'

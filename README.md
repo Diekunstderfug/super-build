@@ -35,6 +35,12 @@ python3 -B scripts/setup.py --config setup.local.toml --plan \
 - **Full configuration changes.** A normal install stops on existing names. For changes to runtime assignments, bindings or membership, follow the [full refresh guide](docs/guides/multica-installation.md#refresh-with-setuppy) and confirm the scope before using `--update-existing`.
 - **Done means** `--doctor` passes. Report its output. Doctor checks host and configuration readiness, not routing; offer the [generic pilot](docs/guides/new-workspace-pilot.md) to observe real runs.
 
+## Choosing a review path
+
+- **Solo.** Ask one specialist to explain an observed failure and return the evidence when no implementation or independent sign-off is needed.
+- **Pair.** For a bounded fix with an authorized review route, have the engineer submit the tested change to a separate reviewer. Keep the findings and verification on the same issue.
+- **Squad.** For a change spanning several owners, Lead dispatches the initial work and makes the final decision. Members can hand off a clear next step directly.
+
 ## Architecture
 
 Four layers keep prompts lean and workers portable:
@@ -138,6 +144,8 @@ Worked examples: [research to experiment](examples/research-to-mvp.md) · [analy
 
 To provision project worktrees, repositories and RSI autopilots, copy [project.example.toml](project.example.toml) to `project.local.toml` and run [`scripts/configure_project.py`](scripts/configure_project.py) with `--plan`, `--apply` and `--doctor`.
 
+Two optional features are off by default. Use [team prefixes](docs/guides/multica-installation.md#multiple-teams-in-one-workspace) to share a workspace, or preview [PDF dependencies](docs/guides/pdf-capabilities.md) with `python3 -B scripts/install_skill_dependencies.py --poppler --plan`. Routine setup never runs this PDF installer.
+
 - [Fresh workspace setup and pilot](docs/guides/new-workspace-pilot.md)
 - [Refresh or migrate an existing install](docs/guides/multica-installation.md)
 - [Manual configuration without the installer](integrations/multica/README.md)
@@ -177,6 +185,8 @@ SOFTWARE.
 </details>
 
 ## Sources and acknowledgments
+
+The [upstream integration notes](docs/research/upstream-reference.md#2026-12-20) describe the later changes adapted through [d1faad2](https://github.com/gcgloven/multiagent-engineer-practices/tree/d1faad2f173967dff30b3863eff3d004a46d35d1), also covered by the upstream MIT notice above.
 
 Super Build began as a fork of **Multica Engineer Practices** by White Wolf Bay / `gcgloven` and contributors. It keeps that project's core ideas: squad-agnostic roles, composable method skills, selectable squad policies, independent review and honest validation.
 

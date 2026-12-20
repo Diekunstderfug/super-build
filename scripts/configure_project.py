@@ -42,7 +42,7 @@ READ_ONLY_COMMANDS = (
 )
 SETUP_TOP_TABLES = frozenset({'host', 'runtime_map', 'model_map', 'thinking_map', 'runtime_concurrency', 'native'})
 SETUP_MULTICA_KEYS = frozenset({
-    'runtime_id', 'squad_profiles', 'update_existing',
+    'runtime_id', 'squad_profiles', 'update_existing', 'prefix', 'squad_prefix',
     'public_to_workspace', 'preserve_existing_runtimes', 'max_concurrent_tasks',
 })
 

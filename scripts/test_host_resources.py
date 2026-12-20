@@ -65,7 +65,7 @@ class SnapshotTests(unittest.TestCase):
 
     def test_inaccessible_cgroup_keeps_host_readings(self):
         (self.proc / "meminfo").write_text("MemAvailable: 4096 kB\n")
-        with patch.object(Path, "stat", side_effect=PermissionError):
+        with patch.object(Path, "is_file", side_effect=PermissionError):
             data = self.snapshot(self.proc, self.root)
         self.assertEqual(data["available_mib"], 4)
         self.assertIsNone(data["cgroup_v2"])

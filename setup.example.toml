@@ -4,12 +4,17 @@
 # You can also add `project_id`, `[[resources]]`, and `[[autopilots]]` in this same file
 # and pass it to `scripts/configure_project.py --config setup.local.toml`.
 # Routine prompt/skill refresh: python3 -B scripts/setup.py --content-only --apply
-# Only workspace_id, profile and squad_profiles are used in that mode.
+# That mode uses workspace_id, profile, squad_profiles, prefix and squad_prefix.
 # Use --update-existing for a full configuration refresh, including bindings.
 [multica]
 workspace_id = "REPLACE-WITH-NEW-WORKSPACE-UUID"
 runtime_id = "REPLACE-WITH-RUNTIME-UUID-FROM-THAT-WORKSPACE"
 # profile = "lan"
+# Optional prefixes for multiple teams in one workspace. Omit both for the original names.
+# prefix = "Blue"             # Blue-Lead, Blue-Advisor and Blue-Open Research Squad
+# squad_prefix = "Platform"   # Platform-Open Research Squad with Blue-Lead
+# Set squad_prefix = "" for unprefixed squads. Skills are always shared across teams.
+# Keep role keys in the maps below unprefixed.
 # Creation and refresh set handoff_mode=direct for every selected squad (ADR-5).
 # scripts/catalog.py defines this policy for both installer entry points.
 squad_profiles = ["research-engineering", "open-research", "analytics-engineering", "software-delivery", "engineering-design", "rsi-loop"]

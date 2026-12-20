@@ -6,7 +6,6 @@ objects are reconciled in place with read-back verification.
 """
 import argparse
 import copy
-import json
 import re
 import sys
 from pathlib import Path
@@ -14,10 +13,9 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 import _multica_cli as mcli
 import prepare
-from catalog import SPECS, SQUAD_HANDOFF_MODE
+from catalog import Catalog, SPECS, SQUAD_HANDOFF_MODE, add_prefix_options
 
 ROOT = Path(__file__).resolve().parents[1]
-BUNDLE = ROOT / 'build' / 'multica'
 SKILLS = prepare.SKILLS
 RUNTIME_CONTEXT_PREFIX = 'Runtime tools provisioned for this configured host: '
 
@@ -40,6 +38,10 @@ class InstallError(Exception):
     pass
 
 
+class PermissionDenied(InstallError):
+    pass
+
+
 def is_read_only(command):
     return any(tuple(command[:len(prefix)]) == prefix for prefix in READ_ONLY_COMMANDS)
 
@@ -53,6 +55,7 @@ def cli(args, command, json_output=True):
         read_only=is_read_only(command),
         cwd=ROOT,
         error_cls=InstallError,
+        permission_error_cls=PermissionDenied,
     )
 
 
@@ -72,9 +75,8 @@ def id_value(item):
     return mcli.id_value(item, error_cls=InstallError)
 
 
-def prepare_bundle():
-    prepare.prepare(ROOT)
-    return json.loads((BUNDLE / 'bundle.json').read_text(encoding='utf-8'))
+def prepare_bundle(args):
+    return prepare.prepare(ROOT, args.catalog)
 
 
 def _parse_kv_map(raw, *, name, flag_hint, validate_key, validate_value):
@@ -199,7 +201,7 @@ def resolve_runtimes(args, existing_agents, valid_runtime_ids):
     if args.runtime_id.strip() not in valid_runtime_ids or any(rt not in valid_runtime_ids for rt in overrides.values()):
         raise InstallError('Runtime ID not found in the selected workspace')
     if getattr(args, 'preserve_existing_runtimes', False):
-        for stem, (label, _, _) in SPECS.items():
+        for stem, (label, _, _) in args.catalog.agents.items():
             if stem in overrides:
                 continue
             item = existing_agents.get(label.casefold())
@@ -283,6 +285,11 @@ def inspect_skill_diff(args, name, skill_id, manifest=None, require_delete_ids=T
     }
 
 
+def _skill_version(info):
+    # inspect_skill_diff has validated each file and rejected duplicate paths.
+    return {**info, 'files': {item['path']: item for item in info['files']}}
+
+
 def verify_skill(args, name, skill_id, manifest=None):
     diff = inspect_skill_diff(args, name, skill_id, manifest, require_delete_ids=False)
     if diff['needs_skill_update'] or diff['files_to_upsert'] or diff['files_to_delete']:
@@ -311,28 +318,38 @@ def _create_skill(args, name, manifest):
 
 def _apply_skill_diff(args, name, skill_id, diff):
     rev = diff['revision']
-    if diff['needs_skill_update']:
-        entrypoint_rel = f'skills/{name}/SKILL.md'
-        prepare.checked_path(ROOT, entrypoint_rel)
-        cmd = ['skill', 'update', skill_id, '--description', diff['description'], '--content-file', entrypoint_rel]
+    changed = False
+
+    def write(cmd, json_output=True):
+        nonlocal changed
         if rev is not None:
             cmd += ['--base-revision', str(rev)]
-        updated = object_response(cli(args, cmd), 'skill')
-        if id_value(updated) != skill_id:
-            raise InstallError(f'Overwritten skill {name} returned a different ID; inspect existing bindings')
-        rev = _advance_revision(rev, updated)
+        try:
+            response = cli(args, cmd, json_output=json_output)
+        except PermissionDenied as error:
+            if changed:
+                raise InstallError(f'Shared skill {name} ({skill_id}) partially updated. '
+                                   f'Inspect it before retrying. {error}') from error
+            raise
+        changed = True
+        return response
+
+    # Publish resources before instructions that depend on them. Retire old files last.
     for relpath in diff['files_to_upsert']:
         file_rel = f'skills/{name}/{relpath}'
         prepare.checked_path(ROOT, file_rel)
         cmd = ['skill', 'files', 'upsert', skill_id, '--path', relpath, '--content-file', file_rel]
-        if rev is not None:
-            cmd += ['--base-revision', str(rev)]
-        rev = _advance_revision(rev, object_response(cli(args, cmd), 'file'))
+        rev = _advance_revision(rev, object_response(write(cmd), 'file'))
+    if diff['needs_skill_update']:
+        entrypoint_rel = f'skills/{name}/SKILL.md'
+        prepare.checked_path(ROOT, entrypoint_rel)
+        cmd = ['skill', 'update', skill_id, '--description', diff['description'], '--content-file', entrypoint_rel]
+        updated = object_response(write(cmd), 'skill')
+        if id_value(updated) != skill_id:
+            raise InstallError(f'Overwritten skill {name} returned a different ID; inspect existing bindings')
+        rev = _advance_revision(rev, updated)
     for _relpath, file_id in diff['files_to_delete']:
-        cmd = ['skill', 'files', 'delete', skill_id, file_id]
-        if rev is not None:
-            cmd += ['--base-revision', str(rev)]
-        cli(args, cmd, json_output=False)
+        write(['skill', 'files', 'delete', skill_id, file_id], json_output=False)
         rev = _advance_revision(rev)
 
 
@@ -413,7 +430,7 @@ def agent_option_flags(args, stem):
 
 
 def prompt_for(args, role):
-    base = (BUNDLE / 'agents' / (role + '.md')).read_text(encoding='utf-8')
+    base = (ROOT / args.catalog.output / 'agents' / (role + '.md')).read_text(encoding='utf-8')
     context = getattr(args, 'runtime_context', {}).get(runtime_for(args, role), '')
     return base + ('\n' + context + '\n' if context else '')
 
@@ -435,7 +452,7 @@ def verify_preserved(before, after):
 
 
 def verify_agent(args, stem, agent_id, skill_ids, check_description=True):
-    label, skills, description = SPECS[stem]
+    label, skills, description = args.catalog.agents[stem]
     prompt = prompt_for(args, stem)
     details = object_response(cli(args, ['agent', 'get', agent_id]), 'agent')
     if (id_value(details) != agent_id or details.get('name') != label or details.get('instructions') != prompt
@@ -459,7 +476,17 @@ def runtime_concurrency_matches(runtime_item, expected):
     return (actual is None) if expected == 'none' else (not isinstance(actual, bool) and actual == expected)
 
 
-def _inspect_squad(args, target_name, existing_squads):
+def _verify_squad_owner(detail, squad_id, target_name, lead_id):
+    if id_value(detail) != squad_id or detail.get('name') != target_name:
+        raise InstallError(f'Cannot confirm identity of existing squad {target_name}')
+    if detail.get('archived_at') or detail.get('archived') or detail.get('is_archived'):
+        raise InstallError(f'Cannot update archived squad {target_name}')
+    if not lead_id or str(detail.get('leader_id', '')) != lead_id:
+        raise InstallError(f'Cannot update {target_name}: its leader does not match the selected Lead. '
+                           'Check both prefixes and verify any intended leader migration separately.')
+
+
+def _inspect_squad(args, target_name, existing_squads, lead_id):
     if target_name.casefold() not in existing_squads:
         return None, None, []
     item = existing_squads[target_name.casefold()]
@@ -467,8 +494,7 @@ def _inspect_squad(args, target_name, existing_squads):
         raise InstallError(f'Existing squad name differs in case: {item["name"]}; cannot safely update {target_name}')
     squad_id = id_value(item)
     detail = object_response(cli(args, ['squad', 'get', squad_id]), 'squad')
-    if id_value(detail) != squad_id or detail.get('name') != target_name:
-        raise InstallError(f'Cannot confirm identity of existing squad {target_name}')
+    _verify_squad_owner(detail, squad_id, target_name, lead_id)
     members = collection(cli(args, ['squad', 'member', 'list', squad_id]), 'members')
     agent_ids, human_ids = [], []
     for member in members:
@@ -490,9 +516,8 @@ def _inspect_squad(args, target_name, existing_squads):
     return squad_id, detail, members
 
 
-def _squad_needs_update(profile_key, target_name, squad_detail, current_members, agent_ids, manifest):
+def _squad_needs_update(profile_key, target_name, squad_detail, current_members, agent_ids, instructions):
     profile = prepare.SQUADS[profile_key]
-    instructions = (BUNDLE / manifest['squads'][profile_key]['instructions']).read_text(encoding='utf-8')
     lead_id = agent_ids.get('lead')
     if not lead_id or any(stem not in agent_ids for stem in profile['members']):
         return True
@@ -511,7 +536,7 @@ def _squad_needs_update(profile_key, target_name, squad_detail, current_members,
     return False
 
 
-def _sync_squad(args, profile_key, target_name, squad_entry, agents, manifest):
+def _sync_squad(args, profile_key, target_name, squad_entry, agents, instructions):
     squad_id, squad_detail, current_members = squad_entry
     profile = prepare.SQUADS[profile_key]
     updating = squad_id is not None
@@ -519,14 +544,13 @@ def _sync_squad(args, profile_key, target_name, squad_entry, agents, manifest):
         squad = object_response(cli(args, ['squad', 'create', '--name', target_name, '--leader', agents['lead']]), 'squad')
         squad_id = id_value(squad)
         print(f'Created squad {target_name}: {squad_id}', flush=True)
-    instructions = (BUNDLE / manifest['squads'][profile_key]['instructions']).read_text(encoding='utf-8')
     update_cmd = ['squad', 'update', squad_id, '--instructions', instructions, '--handoff-mode', SQUAD_HANDOFF_MODE]
     if updating:
-        update_cmd += ['--name', target_name, '--leader', agents['lead']]
+        # Provisioning may take time. Never reassign a squad that moved to another team.
+        live = object_response(cli(args, ['squad', 'get', squad_id]), 'squad')
+        _verify_squad_owner(live, squad_id, target_name, agents['lead'])
     if (not updating
             or instructions != squad_detail.get('instructions')
-            or target_name != squad_detail.get('name')
-            or agents['lead'] != str(squad_detail.get('leader_id', ''))
             or squad_detail.get('handoff_mode') != SQUAD_HANDOFF_MODE):
         cli(args, update_cmd)
     if updating:
@@ -568,16 +592,19 @@ def _sync_squad(args, profile_key, target_name, squad_entry, agents, manifest):
 def plan_workspace(args, profiles, *, manifest=None, check_only=False):
     """Single-pass read-only preflight returning diffs, snapshot data, and drift checks."""
     content_only = getattr(args, 'content_only', False)
+    if getattr(args, 'skip_uneditable_skills', False):
+        if content_only or check_only:
+            raise InstallError('--skip-uneditable-skills cannot be used with --content-only or --doctor')
+        if not args.update_existing:
+            raise InstallError('--skip-uneditable-skills requires --update-existing')
     if not profiles or not all(p in prepare.SQUADS for p in profiles) or len(profiles) != len(set(profiles)):
         raise InstallError('Squad profiles must name unique known presets')
     if len(profiles) > 1 and getattr(args, 'squad_name', None) is not None:
         raise InstallError('--squad-name cannot be combined with multiple profiles')
-    squad_targets = [
-        (p, args.squad_name if (len(profiles) == 1 and getattr(args, 'squad_name', None) is not None) else prepare.SQUADS[p]['name'])
-        for p in profiles
-    ]
-    if not args.workspace_id.strip() or (not content_only and not args.runtime_id.strip()) or any(not name.strip() for _, name in squad_targets):
-        raise InstallError('Workspace ID, runtime ID, and squad name must be nonempty')
+    catalog = args.catalog
+    squad_targets = [(p, catalog.squad_name(p, args.squad_name)) for p in profiles]
+    if not args.workspace_id.strip() or (not content_only and not args.runtime_id.strip()):
+        raise InstallError('Workspace and runtime IDs must be nonempty')
     if getattr(args, 'preserve_existing_runtimes', False) and not (args.update_existing or check_only):
         raise InstallError('--preserve-existing-runtimes requires --update-existing')
 
@@ -591,7 +618,7 @@ def plan_workspace(args, profiles, *, manifest=None, check_only=False):
 
     check_cli_version(work_args)
     if manifest is None:
-        manifest = prepare_bundle()
+        manifest = prepare_bundle(work_args)
 
     runtimes = collection(cli(work_args, ['runtime', 'list']), 'runtimes')
     runtimes_by_id = {id_value(item): item for item in runtimes}
@@ -601,7 +628,7 @@ def plan_workspace(args, profiles, *, manifest=None, check_only=False):
 
     existing_agents = matching_objects(
         collection(cli(work_args, ['agent', 'list', '--include-archived']), 'agents'),
-        [label for label, _, _ in SPECS.values()], 'Agent',
+        [label for label, _, _ in catalog.agents.values()], 'Agent',
     )
     existing_squads = matching_objects(
         collection(cli(work_args, ['squad', 'list']), 'squads'),
@@ -614,13 +641,13 @@ def plan_workspace(args, profiles, *, manifest=None, check_only=False):
         work_args.runtime_map = resolve_runtimes(work_args, existing_agents, valid_runtime_ids)
 
     if not work_args.update_existing and not check_only:
-        collisions = [f'agent: {label}' for label, _, _ in SPECS.values() if label.casefold() in existing_agents]
+        collisions = [f'agent: {label}' for label, _, _ in catalog.agents.values() if label.casefold() in existing_agents]
         collisions += [f'squad: {name}' for _, name in squad_targets if name.casefold() in existing_squads]
-        collisions += [f'skill: {name}' for name in SKILLS if name.casefold() in existing_skills]
         if collisions:
             raise InstallError('Existing names found; no workspace changes made: ' + ', '.join(collisions))
 
-    snapshot = {'workspace': work_args.workspace_id, 'agents': [], 'skills': [], 'squads': [], 'runtimes': []}
+    snapshot = {'workspace': work_args.workspace_id, 'prefix': catalog.prefix, 'squad_prefix': catalog.squad_prefix,
+                'agents': [], 'skills': [], 'squads': [], 'runtimes': []}
     drifts = []
     protected, prompts, notices = {}, {}, []
 
@@ -646,6 +673,9 @@ def plan_workspace(args, profiles, *, manifest=None, check_only=False):
                 raise InstallError(f'Missing base revision for skill {name}')
         snapshot['skills'].append({k: info[k] for k in ('id', 'name', 'description', 'revision', 'content', 'files') if k in info})
         if diff['needs_skill_update'] or diff['files_to_upsert'] or diff['files_to_delete']:
+            if not work_args.update_existing and not check_only:
+                raise InstallError(f'Existing shared skill {name} differs. Review the workspace-wide impact '
+                                   'before using --update-existing.')
             skills_to_update[name] = skill_id
             skill_diffs[name] = diff
             drifts.append(f'Skill {name} contents differ from the local skill source')
@@ -655,7 +685,7 @@ def plan_workspace(args, profiles, *, manifest=None, check_only=False):
     existing_skill_ids = {**skills_unchanged, **skills_to_update}
     agents_to_create, agents_to_update, agents_unchanged = [], {}, {}
     original_bindings = {}
-    for stem, (label, req_skills, description) in SPECS.items():
+    for stem, (label, req_skills, description) in catalog.agents.items():
         item = existing_agents.get(label.casefold())
         if item is None:
             agents_to_create.append(stem)
@@ -740,7 +770,10 @@ def plan_workspace(args, profiles, *, manifest=None, check_only=False):
 
     squads_to_create, squads_to_update, squads_unchanged = [], [], []
     for profile_key, target_name in squad_targets:
-        squad_id, detail, members = _inspect_squad(work_args, target_name, existing_squads)
+        instructions = (ROOT / catalog.output / manifest['squads'][profile_key]['instructions']).read_text(encoding='utf-8')
+        prompts[profile_key] = instructions
+        squad_id, detail, members = _inspect_squad(
+            work_args, target_name, existing_squads, all_existing_agents.get('lead'))
         if squad_id is None:
             squads_to_create.append((profile_key, target_name, (None, None, [])))
             drifts.append(f'Missing squad: {target_name}')
@@ -749,17 +782,13 @@ def plan_workspace(args, profiles, *, manifest=None, check_only=False):
         saved_sq['members'] = members
         snapshot['squads'].append(saved_sq)
         if content_only:
-            if detail.get('archived_at') or detail.get('leader_id') != all_existing_agents.get('lead'):
-                raise InstallError(f'Cannot refresh {target_name} without an active squad led by Lead')
             protected[f'squad:{target_name}'] = {
                 'id': squad_id, 'leader_id': detail['leader_id'],
                 'members': sorted((m['member_type'], str(m['member_id']), m.get('role')) for m in members),
             }
-            instructions = (BUNDLE / manifest['squads'][profile_key]['instructions']).read_text(encoding='utf-8')
-            prompts[profile_key] = instructions
             needs_update = detail.get('instructions') != instructions or detail.get('handoff_mode') != SQUAD_HANDOFF_MODE
         else:
-            needs_update = _squad_needs_update(profile_key, target_name, detail, members, all_existing_agents, manifest)
+            needs_update = _squad_needs_update(profile_key, target_name, detail, members, all_existing_agents, instructions)
         if needs_update:
             squads_to_update.append((profile_key, target_name, (squad_id, detail, members)))
             drift = f'Squad configuration differs: {target_name}'
@@ -770,7 +799,8 @@ def plan_workspace(args, profiles, *, manifest=None, check_only=False):
             squads_unchanged.append((profile_key, target_name, (squad_id, detail, members)))
 
     if content_only and (skills_to_create or agents_to_create or squads_to_create):
-        missing = [*skills_to_create, *agents_to_create, *(name for _, name, _ in squads_to_create)]
+        missing = [*skills_to_create, *(catalog.agents[role][0] for role in agents_to_create),
+                   *(name for _, name, _ in squads_to_create)]
         raise InstallError('Content-only refresh requires existing objects. Missing: ' + ', '.join(missing))
     has_mutations = bool(
         skills_to_create or skills_to_update or agents_to_create or agents_to_update
@@ -788,6 +818,7 @@ def plan_workspace(args, profiles, *, manifest=None, check_only=False):
         'skills_to_update': skills_to_update,
         'skills_unchanged': skills_unchanged,
         'skill_diffs': skill_diffs,
+        'skipped_skills': {},
         'agents_to_create': agents_to_create,
         'agents_to_update': agents_to_update,
         'agents_unchanged': agents_unchanged,
@@ -805,22 +836,26 @@ def plan_workspace(args, profiles, *, manifest=None, check_only=False):
 def print_plan(plan):
     args = plan['args']
     print(f'Profile: {args.profile or "CLI default"}\nWorkspace: {args.workspace_id}')
+    specs = args.catalog.agents
+    print(f'Agent prefix: {args.catalog.prefix or "(none)"}')
+    print(f'Squad prefix: {args.catalog.squad_prefix or "(none)"}')
+    if plan['skills_to_update']:
+        print('Shared skill updates affect all teams using them: ' + ', '.join(plan['skills_to_update']))
     if getattr(args, 'content_only', False):
         print('Content only. Keeping models, runtimes, bindings, access and membership.')
         for notice in plan['notices']:
             print(notice)
-        for kind in ('skills', 'agents'):
-            print(f'{kind} to update: ' + (', '.join(plan[kind + '_to_update']) or 'none'))
+        print('agents to update: ' + (', '.join(specs[role][0] for role in plan['agents_to_update']) or 'none'))
         print('Squads to update (direct): ' + (', '.join(name for _, name, _ in plan['squads_to_update']) or 'none'))
     else:
         print(f'Runtime: {args.runtime_id}')
         non_default = {s: runtime_for(args, s) for s in SPECS if runtime_for(args, s) != args.runtime_id}
         if non_default:
-            print('Runtime overrides: ' + ', '.join(f'{SPECS[s][0]}={rt}' for s, rt in non_default.items()))
+            print('Runtime overrides: ' + ', '.join(f'{specs[s][0]}={rt}' for s, rt in non_default.items()))
         if args.model_map:
-            print('Model overrides: ' + ', '.join(f'{SPECS[s][0]}={args.model_map[s]}' for s in SPECS if s in args.model_map))
+            print('Model overrides: ' + ', '.join(f'{specs[s][0]}={args.model_map[s]}' for s in SPECS if s in args.model_map))
         if args.thinking_map:
-            print('Thinking overrides: ' + ', '.join(f'{SPECS[s][0]}={args.thinking_map[s]}' for s in SPECS if s in args.thinking_map))
+            print('Thinking overrides: ' + ', '.join(f'{specs[s][0]}={args.thinking_map[s]}' for s in SPECS if s in args.thinking_map))
         if args.max_concurrent_tasks is not None:
             print(f'Agent max concurrent tasks: {args.max_concurrent_tasks}')
         if args.runtime_concurrency:
@@ -829,6 +864,8 @@ def print_plan(plan):
             print('Agent permissions: public_to (--public-to-workspace)')
     print('Squads: ' + ', '.join(f'{name} ({key})' for key, name in plan['squad_targets']))
     print(f'Squad handoff mode: {SQUAD_HANDOFF_MODE}')
+    if getattr(args, 'skip_uneditable_skills', False):
+        print('On update permission denial, keep the existing shared skill only if read-back confirms no change.')
     print(
         f'Plan summary: skills create={len(plan["skills_to_create"])} update={len(plan["skills_to_update"])} unchanged={len(plan["skills_unchanged"])}; '
         f'agents create={len(plan["agents_to_create"])} update={len(plan["agents_to_update"])} unchanged={len(plan["agents_unchanged"])}; '
@@ -883,14 +920,27 @@ def apply_workspace(plan):
         print(f'Created skill {name}: {skill_id}', flush=True)
         verify_skill(args, name, skill_id, manifest)
     for name, skill_id in plan['skills_to_update'].items():
-        _apply_skill_diff(args, name, skill_id, plan['skill_diffs'][name])
+        diff = plan['skill_diffs'][name]
         skill_ids[name] = skill_id
+        try:
+            _apply_skill_diff(args, name, skill_id, diff)
+        except PermissionDenied as error:
+            if not getattr(args, 'skip_uneditable_skills', False):
+                raise InstallError(f'Could not update shared skill {name} ({skill_id}). {error}') from error
+            after = inspect_skill_diff(args, name, skill_id, manifest)['info']
+            if _skill_version(after) != _skill_version(diff['info']):
+                raise InstallError(f'Shared skill {name} ({skill_id}) changed after preflight. '
+                                   'Inspect it before retrying.') from error
+            plan['skipped_skills'][name] = {'id': skill_id, 'reason': 'update permission denied'}
+            print(f'Skipped shared skill {name} ({skill_id}): update permission denied. '
+                  'Agents will use the existing content.', flush=True)
+            continue
         print(f'Updated skill {name}: {skill_id}', flush=True)
         verify_skill(args, name, skill_id, manifest)
 
     agents = dict(plan['agents_unchanged'])
     for stem in plan['agents_to_create']:
-        label, skills, description = SPECS[stem]
+        label, skills, description = args.catalog.agents[stem]
         prompt = prompt_for(args, stem)
         obj = object_response(
             cli(args, ['agent', 'create', '--name', label, '--runtime-id', runtime_for(args, stem),
@@ -902,7 +952,7 @@ def apply_workspace(plan):
         cli(args, ['agent', 'skills', 'add', agent_id, '--skill-ids', ','.join(skill_ids[s] for s in skills)])
         verify_agent(args, stem, agent_id, skill_ids)
     for stem, agent_id in plan['agents_to_update'].items():
-        label, skills, description = SPECS[stem]
+        label, skills, description = args.catalog.agents[stem]
         prompt = prompt_for(args, stem)
         cli(args, ['agent', 'update', agent_id, '--name', label, '--runtime-id', runtime_for(args, stem),
                    '--description', description, '--instructions', prompt, *agent_option_flags(args, stem)])
@@ -923,9 +973,13 @@ def apply_workspace(plan):
                 raise InstallError(f'Cannot verify runtime concurrency for {rt_id}')
 
     for profile_key, target_name, squad_entry in (*plan['squads_to_create'], *plan['squads_to_update']):
-        _sync_squad(args, profile_key, target_name, squad_entry, agents, manifest)
+        _sync_squad(args, profile_key, target_name, squad_entry, agents, plan['prompts'][profile_key])
 
-    print('Installation read-back passed. Test an actual pilot task before relying on agent behavior.')
+    if plan['skipped_skills']:
+        print('Installation finished with skipped skill updates. Existing versions retained for '
+              + ', '.join(plan['skipped_skills']) + '.')
+    else:
+        print('Installation read-back passed. Test an actual pilot task before relying on agent behavior.')
 
 
 def sync_profiles(args, profiles):
@@ -955,10 +1009,15 @@ def parse_args():
     parser.add_argument('--public-to-workspace', action='store_true', help='Grant all workspace members invocation permission on managed agents')
     parser.add_argument('--profile', help='Configured Multica CLI profile')
     parser.add_argument('--squad-profile', choices=(*prepare.SQUADS, 'all'), default='research-engineering', help='Workflow policy and squad membership')
-    parser.add_argument('--squad-name', help='Squad display name (default depends on profile)')
+    add_prefix_options(parser)
+    parser.add_argument('--squad-name', help='Custom squad base name, without the squad prefix')
     parser.add_argument('--apply', action='store_true', help='Create or update objects after read-only preflight (default is preview)')
     parser.add_argument('--update-existing', action='store_true', help='Update matching agents, skills and squads in place (unchanged objects perform zero writes)')
-    return parser.parse_args()
+    parser.add_argument('--skip-uneditable-skills', action='store_true',
+                        help='Keep a shared skill unchanged on update permission denial. Requires --update-existing.')
+    args = parser.parse_args()
+    args.catalog = Catalog(args.prefix, args.squad_prefix)
+    return args
 
 
 def run(args):

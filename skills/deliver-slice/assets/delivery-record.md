@@ -30,6 +30,8 @@ Update the authoritative tracked file, shared document or issue review record. P
 | Finding / class | Criterion, evidence & consequence | Owner | Repair / candidate | Closure check & result | Attempt history / state |
 | --- | --- | --- | --- | --- | --- |
 
+- Initial review base → candidate, or previous review → repair. List any reused results and the conditions that still hold.
+- Evidence invalidated by the change, checks repeated and reasons for reopening a finding, if any.
 - Approach, scope, failed attempts and any explicit stop condition.
 - Completed review scope vs unchecked areas/resumption rule; remaining risks & contract choices:
 - **Target branch and landing record** (issue/cycle or MR link), verification outcome and plan to restore the prior target. Keep raw commit IDs and recovery commands in the tool record.

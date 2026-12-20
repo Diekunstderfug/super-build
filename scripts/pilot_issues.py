@@ -8,11 +8,12 @@ import re
 import tomllib
 
 import _multica_cli as mcli
-from catalog import SQUADS
-from pilot_cases import CASES, FIXTURES
+from catalog import Catalog, SQUADS, add_prefix_options
+from pilot_cases import CASES, DEFAULT_CASE_IDS, FIXTURES
 
 ROOT = Path(__file__).resolve().parents[1]
-READ_ONLY_COMMANDS = (('project', 'get'), ('squad', 'list'), ('issue', 'search'), ('issue', 'get'), ('issue', 'runs'))
+READ_ONLY_COMMANDS = (('project', 'get'), ('agent', 'list'), ('squad', 'list'), ('squad', 'get'),
+                      ('issue', 'search'), ('issue', 'get'), ('issue', 'runs'))
 
 
 class PilotError(Exception):
@@ -49,6 +50,12 @@ class Client:
 
 def marker(batch, case):
     return f'multica-pilot:{batch}:{case["id"]}'
+
+
+def batch_name(catalog, batch):
+    if not re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,47}', batch):
+        raise PilotError('Batch must be a short letter-led identifier using letters, digits, _ or -')
+    return f'{catalog.installation_key}.{batch}' if catalog.installation_key else batch
 
 
 def description(batch, case, workdir):
@@ -140,22 +147,48 @@ def find_existing(client, batch, project, *, query=None, cases=CASES):
     return found
 
 
-def _resolve_squad_id(squads, name):
-    matches = [s for s in squads if str(s.get('name') or '').casefold() == name.casefold()]
-    if len(matches) != 1:
-        raise PilotError(f'Expected exactly one squad named {name}; install/configure it before seeding')
-    return str(matches[0]['id'])
+def resolve_targets(client, cases, squad_names, catalog):
+    """Verify the selected installation's Lead for every distinct squad before writes."""
+    catalog = catalog or Catalog()
+    names = {case['id']: catalog.squad_name(case['squad'], (squad_names or {}).get(case['squad']))
+             for case in cases}
+    lead_name = catalog.agents['lead'][0]
+
+    def archived(record):
+        return record.get('archived_at') or record.get('archived') or record.get('is_archived')
+
+    def resolve(kind, wanted):
+        items = collection(client.call(kind, 'list'), kind + 's')
+        matches = mcli.matching_objects(items, wanted, kind, error_cls=PilotError)
+        for name in wanted:
+            item = matches.get(name.casefold())
+            if (not item or item['name'] != name or archived(item)
+                    or item.get('workspace_id', client.workspace) != client.workspace):
+                raise PilotError(f'Expected exactly one active {kind} named {name} in the selected workspace')
+        return matches
+
+    lead = resolve('agent', [lead_name])[lead_name.casefold()]
+    lead_id = mcli.id_value(lead, 'agent', error_cls=PilotError)
+    squads = resolve('squad', names.values())
+    ids = {}
+    for squad in squads.values():
+        name = squad['name']
+        squad_id = mcli.id_value(squad, 'squad', error_cls=PilotError)
+        if 'leader_id' not in squad:
+            squad = mcli.object_response(client.call('squad', 'get', squad_id), 'squad', error_cls=PilotError)
+        if (str(squad['id']) != squad_id or squad.get('name') != name or archived(squad)
+                or squad.get('workspace_id', client.workspace) != client.workspace
+                or str(squad.get('leader_id', '')) != lead_id):
+            raise PilotError(f'Cannot confirm the expected leader {lead_name} of {name}')
+        ids[name] = squad_id
+    return {case_id: ids[name] for case_id, name in names.items()}
 
 
-def seed(client, batch, project, workdir, cases, apply=False, squad_names=None, *, auto_init_fixtures=False):
+def seed(client, batch, project, workdir, cases, apply=False, squad_names=None, *, auto_init_fixtures=False, catalog=None):
     project_obj = obj(client.call('project', 'get', project))
     if project_obj['id'] != project or project_obj.get('workspace_id', client.workspace) != client.workspace:
         raise PilotError('Project does not belong to the selected workspace')
-    squads = collection(client.call('squad', 'list'), 'squads')
-    targets = {
-        case['id']: _resolve_squad_id(squads, (squad_names or {}).get(case['squad'], SQUADS[case['squad']]['name']))
-        for case in cases
-    }
+    targets = resolve_targets(client, cases, squad_names, catalog)
     existing = find_existing(client, batch, project)
     for case in cases:
         item = existing.get(case['id'])
@@ -167,8 +200,14 @@ def seed(client, batch, project, workdir, cases, apply=False, squad_names=None, 
             raise PilotError(f'{case["id"]} description or runtime directory changed; inspect it or use a new batch')
         if item and not item.get('assignee_id') and item.get('status') != 'backlog':
             raise PilotError('Unassigned existing case is no longer backlog; refusing to change ownership')
-    if apply and auto_init_fixtures and not (workdir / batch).exists():
-        init_fixtures(workdir, batch)
+    if auto_init_fixtures:
+        destination = workdir / batch
+        if destination.exists():
+            for case in cases:
+                if case['id'] not in existing and not (destination / case['id']).is_dir():
+                    raise PilotError(f'Local fixtures missing for {case["id"]}; use a new batch')
+        elif apply:
+            init_fixtures(workdir, batch)
     report = []
     for case in cases:
         item = existing.get(case['id'])
@@ -206,7 +245,7 @@ def seed(client, batch, project, workdir, cases, apply=False, squad_names=None, 
     return report
 
 
-def launch(client, batch, project, case_id, apply, workdir, squad_names=None):
+def launch(client, batch, project, case_id, apply, workdir, squad_names=None, *, catalog=None):
     case = next(c for c in CASES if c['id'] == case_id)
     found = find_existing(client, batch, project, query=marker(batch, case), cases=[case])
     if case_id not in found:
@@ -214,9 +253,7 @@ def launch(client, batch, project, case_id, apply, workdir, squad_names=None):
     issue = found[case_id]
     if issue.get('status') != 'backlog' or not issue.get('assignee_id'):
         raise PilotError('Launch requires an assigned backlog issue; it will not rerun an active/completed case')
-    name = (squad_names or {}).get(case['squad'], SQUADS[case['squad']]['name'])
-    squads = collection(client.call('squad', 'list'), 'squads')
-    expected_squad = _resolve_squad_id(squads, name)
+    expected_squad = resolve_targets(client, [case], squad_names, catalog)[case_id]
     if expected_squad != issue['assignee_id'] or issue.get('assignee_type') != 'squad':
         raise PilotError('Case ownership no longer matches the configured squad; inspect before launching')
     if not descriptions_match(issue.get('description'), description(batch, case, workdir)):
@@ -234,29 +271,35 @@ def launch(client, batch, project, case_id, apply, workdir, squad_names=None):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', type=Path, help='Optional setup/project TOML supplying default workspace_id, project_id, and profile')
+    parser.add_argument('--config', type=Path, help='Optional setup/project TOML supplying default workspace_id, project_id, profile and prefixes')
     parser.add_argument('--workspace-id')
     parser.add_argument('--project-id')
     parser.add_argument('--profile')
+    add_prefix_options(parser, from_config=True)
     parser.add_argument('--batch', default='pilot-v2')
     parser.add_argument('--workdir', type=Path, help='Absolute runtime directory for pilot fixtures (default: <repo>/.multica/pilots)')
-    parser.add_argument('--cases', default=','.join(c['id'] for c in CASES))
+    parser.add_argument('--cases', default=','.join(DEFAULT_CASE_IDS),
+                        help='Comma-separated case IDs (default P01–P10, opt in to closure with P12,P13)')
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--init-fixtures', action='store_true')
     parser.add_argument('--launch', choices=[c['id'] for c in CASES])
     parser.add_argument('--apply', action='store_true')
-    parser.add_argument('--squad-map', type=Path, help='JSON map of profile keys to exact custom squad names')
+    parser.add_argument('--squad-map', type=Path, help='JSON map of profile keys to custom squad base names without the prefix')
     args = parser.parse_args()
     if args.list:
         print(json.dumps(CASES, indent=2))
         return
+    cfg_data = {}
     if args.config:
         cfg_data = tomllib.loads(args.config.read_text(encoding='utf-8')).get('multica', {})
         args.workspace_id = args.workspace_id or cfg_data.get('workspace_id')
         args.project_id = args.project_id or cfg_data.get('project_id')
         args.profile = args.profile or cfg_data.get('profile')
-    if not re.fullmatch(r'[a-zA-Z][a-zA-Z0-9_-]{0,47}', args.batch):
-        raise PilotError('Batch must be a short letter-led identifier using letters, digits, _ or -')
+    catalog = Catalog(
+        args.prefix if args.prefix is not None else cfg_data.get('prefix', ''),
+        args.squad_prefix if args.squad_prefix is not None else cfg_data.get('squad_prefix'),
+    )
+    args.batch = batch_name(catalog, args.batch)
     workdir = args.workdir if args.workdir is not None else (ROOT / '.multica/pilots')
     if not workdir.is_absolute():
         raise PilotError('Supply an absolute --workdir as seen by the worker runtime')
@@ -280,11 +323,11 @@ def main():
     state_dir.mkdir(parents=True, exist_ok=True)
     with mcli.file_lock(state_dir / f'{key}.lock', 'Another local invocation is handling this batch', error_cls=PilotError):
         if args.launch:
-            report = launch(client, args.batch, args.project_id, args.launch, args.apply, workdir, names)
+            report = launch(client, args.batch, args.project_id, args.launch, args.apply, workdir, names, catalog=catalog)
         else:
             report = seed(client, args.batch, args.project_id, workdir,
                           [c for c in CASES if c['id'] in selected], args.apply, names,
-                          auto_init_fixtures=(args.workdir is None))
+                          auto_init_fixtures=(args.workdir is None), catalog=catalog)
         (state_dir / f'{key}.json').write_text(json.dumps(report, indent=2) + '\n', encoding='utf-8')
         print(json.dumps(report, indent=2))
         if not args.apply:

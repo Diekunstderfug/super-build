@@ -33,6 +33,8 @@ label = "Upstream GitHub repository"
 [[autopilots]]
 title = "Nightly RSI Mandate Check"
 mode = "create_issue"
+# Use the exact installed name, including any prefix (e.g. Platform-RSI Iteration Squad).
+# Agent names here also include their prefix (e.g. Blue-Lead).
 squad = "RSI Iteration Squad"
 # Or assign directly to an agent instead of a squad (mutually exclusive with `squad`):
 # agent = "Lead"

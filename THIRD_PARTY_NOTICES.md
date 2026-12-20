@@ -57,6 +57,10 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
 
+## Review scope and evidence reuse
+
+The review guidance draws on [Multica Engineer Practices](https://github.com/gcgloven/multiagent-engineer-practices/blob/d1faad2f173967dff30b3863eff3d004a46d35d1/docs/design.md#applying-hero-anti-overdefense), which credits [HERO-Anti-OverDefense](https://github.com/wanshuiyin/HERO-Anti-OverDefense/blob/f15d9e074e59fe764fec6489c9aa1d6574831a75/RULES.md) by Ruofeng Yang ([MIT](https://github.com/wanshuiyin/HERO-Anti-OverDefense/blob/f15d9e074e59fe764fec6489c9aa1d6574831a75/LICENSE)). The upstream Multica license appears in the [README](README.md#license).
+
 ## ub-mode and quality toolkits
 
 The `ub-coding`, `ub-review` and `ub-design` methods are scoped adaptations informed by [unclebob/ub-mode](https://github.com/unclebob/ub-mode/tree/3da62bf3fcfd2034de41f30d920d2739e566171f) ([MIT license](https://github.com/unclebob/ub-mode/blob/3da62bf3fcfd2034de41f30d920d2739e566171f/LICENSE), checked 2026-12-02). The specific upstream [SKILL.md at that commit](https://github.com/unclebob/ub-mode/blob/3da62bf3fcfd2034de41f30d920d2739e566171f/SKILL.md) is the evidence reference recorded in `toolkits.lock.json` and in each adapting skill.

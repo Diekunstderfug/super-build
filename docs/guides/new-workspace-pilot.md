@@ -82,7 +82,7 @@ Each is independent. Stay on 0.13.0+ unless a feature needs more.
 
 ## Prepare a pilot batch
 
-The ten cases `P01`–`P10` cover all six squads with generic engineering tasks. `--list` prints each case's squad, request and expected outcome from [pilot_cases.py](../../scripts/pilot_cases.py). The cases are public, so use private ones for a hidden evaluation. Use a new batch name for every clean retest or changed case. Fixture preparation refuses to overwrite a batch, and the launcher rejects descriptions that differ from the current suite.
+The ten default cases `P01`–`P10` cover all six squads with generic engineering tasks. `--list` prints each case's squad, request and expected outcome from [pilot_cases.py](../../scripts/pilot_cases.py). The cases are public, so use private ones for a hidden evaluation. Use a new batch name for every clean retest or changed case. Fixture preparation refuses to overwrite a batch, and the launcher rejects descriptions that differ from the current suite.
 
 ```bash
 PILOT_BATCH="generic-engineering-v1"
@@ -112,7 +112,11 @@ python3 -B scripts/pilot_issues.py \
   --batch "$PILOT_BATCH" --workdir "$PILOT_WORKDIR" --apply
 ```
 
-The seeder creates tickets without an assignee, then assigns each squad with `--no-start`. It reuses matching cases, including closed ones, without resetting status; inspect mismatches and duplicates. Its lock covers this checkout only. Use `--cases P01,P05` for a subset. For custom squad names, pass `--squad-map map.json` mapping profile keys such as `software-delivery` to installed names, here and at launch. Expected outcomes go into the report, not the agent request.
+To exercise follow-up review, prepare a fresh batch and select `--cases P12,P13`. Both examples pass the author’s boundary tests. An unsorted input with duplicates exposes a new order regression only in P13. The reviewer should close the old finding in both cases and report the new defect separately. These cases authorize review only. Keep the original P10 for RSI.
+
+For a prefixed team, use the same `[multica]` prefixes or CLI overrides for fixture preparation, seeding and launch. The batch name includes the installation key. The seeder and launcher check the selected squad's Lead ID before routing work.
+
+The seeder creates tickets without an assignee, then assigns each squad with `--no-start`. It reuses matching cases, including closed ones, without resetting status; inspect mismatches and duplicates. Its lock covers this checkout only. Use `--cases P01,P05` for a subset. For custom squad names, pass `--squad-map map.json` mapping profile keys such as `software-delivery` to base names without their prefix, here and at launch. Expected outcomes go into the report, not the agent request.
 
 After an uncertain create or assign, read the saved report and the existing issue before retrying. Check both the squad UUID and `assignee_type=squad`, since a workflow may assign an owner at creation. Retry with the same arguments only if the cases and runtime directory are unchanged, and only after confirming there are no unexpected runs. Read-back tolerates a dropped final newline or CRLF normalization, but a real description change stops recovery.
 

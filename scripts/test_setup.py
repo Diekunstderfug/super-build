@@ -29,7 +29,6 @@ class SetupTests(unittest.TestCase):
         self.addCleanup(patch.stopall)
         patch.object(setup, 'ROOT', checkout).start()
         patch.object(setup.install_multica, 'ROOT', checkout).start()
-        patch.object(setup.install_multica, 'BUNDLE', checkout / 'build' / 'multica').start()
         self.config_file = self.folder / 'setup.toml'
         self.config_file.write_text(
             '[multica]\nworkspace_id="workspace-1"\nruntime_id="runtime-1"\n'
@@ -49,6 +48,43 @@ class SetupTests(unittest.TestCase):
         with patch.dict(os.environ, env_extra), patch.object(sys, 'argv', ['setup.py', *config, *args]), contextlib.redirect_stdout(buf):
             setup.main()
         return buf.getvalue()
+
+    def test_prefixed_setup_doctor_and_content_only_refresh_select_the_same_team(self):
+        self.config_file.write_text(self.config_file.read_text().replace(
+            '[multica]', '[multica]\nprefix="GC"\nsquad_prefix="Platform"'))
+        _, args, *_ = setup.config(self.config_file, prefix='Other')
+        self.assertEqual(args.catalog.squad_prefix, 'Platform')
+        self.assertEqual(args.catalog.agents['lead'][0], 'Other-Lead')
+        plan = self.invoke('--remote-only', '--plan', '--squad-prefix', '')
+        self.assertIn('Agent prefix: GC', plan)
+        self.assertIn('Squad prefix: (none)', plan)
+        self.assertEqual(json.loads(self.db.read_text())['writes'], 0)
+        self.invoke('--remote-only', '--apply')
+        expected = json.loads(self.db.read_text())
+        self.assertEqual([s['name'] for s in expected['squads']],
+                         ['Platform-Software Delivery Squad', 'Platform-Open Research Squad'])
+        self.assertTrue(all(a['name'].startswith('GC-') for a in expected['agents']))
+        self.invoke('--remote-only', '--doctor')
+        stale = copy.deepcopy(expected)
+        stale['agents'][0]['instructions'] = 'old'
+        stale['squads'][1]['handoff_mode'] = 'leader'
+        self.db.write_text(json.dumps(stale))
+        with self.assertRaisesRegex(ValueError, 'GC-Lead.*Platform-Open Research Squad'):
+            self.invoke('--content-only', '--doctor')
+        with self.assertRaisesRegex(setup.install_multica.InstallError, 'leader'):
+            self.invoke('--content-only', '--apply', '--prefix', 'wrong')
+        self.assertEqual(json.loads(self.db.read_text()), stale)
+        plan = self.invoke('--content-only', '--plan')
+        self.assertIn('GC-Lead', plan)
+        self.assertIn('Platform-Open Research Squad', plan)
+        self.invoke('--content-only', '--apply')
+        expected['writes'] += 2
+        self.assertEqual(json.loads(self.db.read_text()), expected)
+        self.invoke('--content-only', '--doctor')
+        latest = sorted((setup.ROOT / '.multica/setup').glob('*.before.json'))[-1]
+        snapshot = json.loads(latest.read_text())
+        self.assertEqual((snapshot['prefix'], snapshot['squad_prefix']), ('GC', 'Platform'))
+        self.assertEqual(snapshot['squads'], stale['squads'])
 
     def test_plan_never_provisions_or_writes_remote_objects(self):
         with patch.object(setup.bootstrap_tools, 'install') as install:
@@ -143,7 +179,7 @@ class SetupTests(unittest.TestCase):
         lead.update(description='Local coordinator', model='custom-model', thinking_level='xhigh', max_concurrent_tasks=7)
         lead['skills'].append('custom-skill')
         scout = next(a for a in expected['agents'] if a['name'] == 'Scout')
-        scout.update(runtime_id='runtime-2', instructions=(setup.install_multica.BUNDLE / 'agents/scout.md').read_text())
+        scout.update(runtime_id='runtime-2', instructions=(setup.ROOT / 'build/multica/agents/scout.md').read_text())
         next(a for a in expected['agents'] if a['name'] == 'Advisor')['runtime_id'] = None
         squad, second = expected['squads']
         squad['members'].extend([
@@ -192,10 +228,10 @@ class SetupTests(unittest.TestCase):
         attachment = skill['files'][0]
         source = f'skills/{skill["name"]}'
         self.assertCountEqual(writes, [
-            ['skill', 'update', skill['id'], '--description', skill['description'], '--content-file',
-             f'{source}/SKILL.md', '--base-revision', str(skill['revision'])],
             ['skill', 'files', 'upsert', skill['id'], '--path', attachment['path'], '--content-file',
-             f'{source}/{attachment["path"]}', '--base-revision', str(skill['revision'] + 1)],
+             f'{source}/{attachment["path"]}', '--base-revision', str(skill['revision'])],
+            ['skill', 'update', skill['id'], '--description', skill['description'], '--content-file',
+             f'{source}/SKILL.md', '--base-revision', str(skill['revision'] + 1)],
             *[['agent', 'update', a['id'], '--instructions', a['instructions']] for a in (lead, scout)],
             *[['squad', 'update', s['id'], '--instructions', s['instructions'], '--handoff-mode', 'direct']
               for s in (squad, second)],
@@ -355,15 +391,17 @@ class SetupTests(unittest.TestCase):
 
     def test_bootstrap_non_directory_target_raises_bootstrap_error(self):
         tool_root = self.folder / 'file-tool-root'
-        target = setup.bootstrap_tools.target(tool_root, False)
-        target.parent.mkdir(parents=True)
-        target.write_text('not a directory', encoding='utf-8')
         with (
             patch.object(setup.bootstrap_tools.sys, 'platform', 'linux'),
             patch.object(setup.bootstrap_tools.sys, 'version_info', (3, 12, 0)),
-            self.assertRaisesRegex(setup.bootstrap_tools.BootstrapError, 'not a directory'),
+            patch.object(setup.bootstrap_tools, 'create_environment') as create,
         ):
-            setup.bootstrap_tools.install(tool_root, False)
+            target = setup.bootstrap_tools.target(tool_root, False)
+            target.parent.mkdir(parents=True)
+            target.write_text('not a directory', encoding='utf-8')
+            with self.assertRaisesRegex(setup.bootstrap_tools.BootstrapError, 'not a directory'):
+                setup.bootstrap_tools.install(tool_root, False)
+            create.assert_not_called()
 
 
 if __name__ == '__main__':

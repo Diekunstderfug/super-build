@@ -2,11 +2,28 @@
 
 Use this guide to refresh or migrate the agents, skills and squads in an existing workspace. For a new host and workspace, follow [Set up and test a fresh workspace](new-workspace-pilot.md). The [catalog](../../scripts/catalog.py) defines the roles, skill bindings and squads; the [version 2 workflow](../workflow/roles-and-squads.md) explains them.
 
+## Multiple teams in one workspace
+
+Leave both settings out to keep the original names. For a separate team, add these keys to the existing `[multica]` section of the setup TOML.
+
+```toml
+prefix = "Research"
+squad_prefix = "Lab"
+```
+
+This selects `Research-Lead` and `Lab-Software Delivery Squad`. An omitted squad prefix inherits the agent prefix. An explicit empty string keeps unprefixed squad names. The CLI options `--prefix` and `--squad-prefix` override the corresponding settings. Use the same names for setup, refresh and pilots. Custom squad names are base names, without the prefix.
+
+For project autopilots, specify the full installed agent or squad name in [project.example.toml](../../project.example.toml), including the prefix. Project configuration uses the assignment literally.
+
+Preview before applying. Changing a prefix selects a different set of names. To keep an existing squad ID, perform the intended rename separately and check its leader before refreshing. A mismatched Lead stops the operation before workspace writes. Agents with the same prefix are shared across squad prefixes.
+
+Skills are shared by name across teams. A new team can reuse matching skill content and IDs. Refreshing a skill affects every agent using it. Inspect the plan before using `--update-existing`.
+
 ## Refresh prompts and skills
 
 Use `--content-only` for routine updates to an existing workspace. For example, after changing the review instructions, you can refresh the reviewer without changing its model or moving it to the default runtime.
 
-Run from the Super Build root. This mode defaults to `setup.local.toml` there. Pass `--config PATH` to select another file. Only `[multica]` settings `workspace_id`, `profile` and `squad_profiles` are used. Set the workspace ID explicitly. Omitting `squad_profiles` selects all six presets. A smaller selection narrows squad instructions only, since agents and skills are shared.
+Run from the Super Build root. This mode defaults to `setup.local.toml` there. Pass `--config PATH` to select another file. Only `[multica]` settings `workspace_id`, `profile`, `squad_profiles`, `prefix` and `squad_prefix` are used. Set the workspace ID explicitly. Omitting `squad_profiles` selects all six presets. A smaller selection narrows squad instructions only, since agents and skills are shared.
 
 ```bash
 python3 -B scripts/setup.py --content-only --plan
@@ -50,6 +67,12 @@ The default is a preview. Add `--apply` after checking it, and `--update-existin
 - **Runtimes.** `--runtime-map ROLE=RUNTIME_UUID` overrides one role. If the workspace already routes specialists to different runtimes, add `--preserve-existing-runtimes` with `--update-existing`, or the refresh moves every unmapped agent to `--runtime-id`.
 - **Models and capacity.** `--model-map`, `--thinking-map`, `--max-concurrent-tasks` and `--runtime-concurrency` mirror the maps in [setup.example.toml](../../setup.example.toml). Omitted values are preserved on refresh.
 - **Squads.** `--squad-profile` takes one preset key or `all`. `--squad-name NAME` installs one preset under a custom name and cannot be combined with `all`. Membership makes a role available; it does not mean every role runs.
+
+## Shared skill permissions
+
+Updates upload new and changed resources before replacing the skill entry point, then remove obsolete resources. Permission failures stop an update by default. For a full workspace refresh, add `--skip-uneditable-skills` to `--update-existing` only if the team can keep using the existing versions. A denied update can be skipped only before a successful write to that skill and after a read-back confirms unchanged content. Partial writes and other failures still stop the operation.
+
+Check the skipped names and IDs in the report. Setup records `configured-with-skipped-skills` in its journal. Retry those updates with the appropriate access. Content-only refresh, host-only setup and doctor checks remain strict.
 
 ## Rename squads before upgrading
 

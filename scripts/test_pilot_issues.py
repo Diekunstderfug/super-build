@@ -27,14 +27,24 @@ class FakeClient:
         self.runs = []
         self.fail_assign = False
         self.lost_create_response = False
-        self.squads = [dict(id='squad-' + str(i), name=v['name']) for i, v in enumerate(SQUADS.values())]
+        self.agents = [dict(id='lead', name='Lead')]
+        self.omit_leader = False
+        self.squads = [dict(id='squad-' + str(i), name=v['name'], leader_id='lead') for i, v in enumerate(SQUADS.values())]
 
     def call(self, *args):
         self.calls.append(args)
         if args[:2] == ('project', 'get'):
             return {'id': args[2], 'workspace_id': self.workspace}
+        if args[:2] == ('agent', 'list'):
+            return copy.deepcopy(self.agents)
         if args[:2] == ('squad', 'list'):
-            return copy.deepcopy(self.squads)
+            squads = copy.deepcopy(self.squads)
+            if self.omit_leader:
+                for squad in squads:
+                    squad.pop('leader_id', None)
+            return squads
+        if args[:2] == ('squad', 'get'):
+            return {'squad': copy.deepcopy(next(s for s in self.squads if s['id'] == args[2]))}
         if args[:2] == ('issue', 'search'):
             if '--project' in args and self.version < (0, 13, 0):
                 raise AssertionError('unexpected --project flag on CLI older than 0.13.0')
@@ -98,10 +108,10 @@ class PilotTests(unittest.TestCase):
         self.assertFalse(self.client.issues)
         self.assertFalse(any(c[:2] in [('issue', 'create'), ('issue', 'assign')] for c in self.client.calls))
 
-    def test_seed_ten_cases_all_backlog_no_start(self):
+    def test_seed_all_cases_all_backlog_no_start(self):
         self.seed(True)
-        self.assertEqual([c['id'] for c in CASES], [f'P{i:02d}' for i in range(1, 11)])
-        self.assertEqual(len(self.client.issues), 10)
+        self.assertEqual([c['id'] for c in CASES], [f'P{i:02d}' for i in range(1, 11)] + ['P12', 'P13'])
+        self.assertEqual(len(self.client.issues), len(CASES))
         self.assertEqual({c['squad'] for c in CASES}, set(SQUADS))
         self.assertTrue(all(i['status'] == 'backlog' and i['assignee_id'] for i in self.client.issues))
         creates = [c for c in self.client.calls if c[:2] == ('issue', 'create')]
@@ -147,7 +157,7 @@ class PilotTests(unittest.TestCase):
             self.seed(True)
         self.assertEqual(len(self.client.issues), 1)
         self.seed(True)
-        self.assertEqual(len(self.client.issues), 10)
+        self.assertEqual(len(self.client.issues), len(CASES))
 
     def test_assignment_failure_can_resume(self):
         self.client.fail_assign = True
@@ -155,7 +165,7 @@ class PilotTests(unittest.TestCase):
             self.seed(True)
         self.client.fail_assign = False
         self.seed(True)
-        self.assertEqual(len(self.client.issues), 10)
+        self.assertEqual(len(self.client.issues), len(CASES))
 
     def test_all_squad_targets_validated_before_writes(self):
         required_name = SQUADS[CASES[-1]['squad']]['name']
@@ -216,6 +226,96 @@ class PilotTests(unittest.TestCase):
         pilot.launch(self.client, 'fresh-v5', 'project-test', 'P04', True, Path('/runtime/pilots'), names)
         self.assertEqual(self.client.issues[0]['status'], 'todo')
 
+    def run_cli(self, *args):
+        with patch.object(pilot, 'Client', return_value=self.client), \
+             patch.object(sys, 'argv', ['pilot_issues.py', '--workspace-id', self.client.workspace,
+                                        '--project-id', 'project-test', '--batch', 'demo', *args]), \
+             contextlib.redirect_stdout(io.StringIO()):
+            pilot.main()
+
+    def test_default_batch_preserves_original_selection_and_identity(self):
+        self.run_cli('--apply')
+        self.assertEqual(len(self.client.issues), 10)
+        self.assertIn('`multica-pilot:demo:P10`', self.client.issues[-1]['description'])
+        self.run_cli('--apply', '--cases', 'P12,P13')
+        self.assertEqual(len(self.client.issues), 12)
+        self.assertTrue(all(issue['status'] == 'backlog' for issue in self.client.issues))
+
+    def test_opt_in_closure_requires_a_fresh_local_batch_if_old_fixtures_are_missing(self):
+        batch = self.root / '.multica' / 'pilots' / 'demo'
+        (batch / 'P10').mkdir(parents=True)
+        with self.assertRaisesRegex(pilot.PilotError, 'new batch'):
+            self.run_cli('--apply', '--cases', 'P12,P13')
+        self.assertFalse(self.client.issues)
+        self.assertFalse((batch / 'P12').exists())
+
+    def test_split_prefix_custom_map_isolates_fixtures_and_launch_from_other_teams(self):
+        config = self.root / 'pilot.toml'
+        config.write_text('[multica]\nprefix = "GC"\nsquad_prefix = "Platform"\n')
+        mapping = self.root / 'names.json'
+        mapping.write_text(json.dumps({'software-delivery': 'Custom Delivery'}))
+        self.client.agents.append(dict(id='gc-lead', name='GC-Lead'))
+        self.client.squads.extend([
+            dict(id='shared', name='GC-Custom Delivery', leader_id='gc-lead'),
+            dict(id='platform', name='Platform-Custom Delivery', leader_id='gc-lead'),
+        ])
+        self.client.omit_leader = True
+        args = ['--apply', '--cases', 'P12', '--squad-map', str(mapping)]
+        self.run_cli(*args, '--prefix', 'GC')
+        self.run_cli(*args, '--config', str(config))
+        self.run_cli(*args, '--config', str(config))
+        self.assertEqual([issue['assignee_id'] for issue in self.client.issues], ['shared', 'platform'])
+        for batch, issue in zip(('GC.demo', 'GC.Platform.demo'), self.client.issues):
+            case_dir = self.root / '.multica' / 'pilots' / batch / 'P12'
+            self.assertTrue((case_dir / 'v1.py').is_file())
+            self.assertIn(str(case_dir), issue['description'])
+            self.assertIn(f'`multica-pilot:{batch}:P12`', issue['description'])
+        self.assertEqual(len(list((self.root / '.multica' / 'pilot-state').glob('*.json'))), 2)
+        self.client.squads[-1]['leader_id'] = 'lead'
+        with self.assertRaisesRegex(pilot.PilotError, 'GC-Lead'):
+            self.run_cli(*args, '--config', str(config), '--launch', 'P12')
+        self.assertTrue(all(issue['status'] == 'backlog' for issue in self.client.issues))
+        self.client.squads[-1]['leader_id'] = 'gc-lead'
+        self.run_cli(*args, '--prefix', 'GC', '--squad-prefix', 'Platform', '--launch', 'P12')
+        self.assertEqual([issue['status'] for issue in self.client.issues], ['backlog', 'todo'])
+
+    def test_unprefixed_squad_requires_its_actual_lead_even_with_manual_name(self):
+        self.client.agents.append(dict(id='gc-lead', name='GC-Lead'))
+        squad = next(s for s in self.client.squads if s['name'] == SQUADS['software-delivery']['name'])
+        squad['leader_id'] = 'gc-lead'
+        with self.assertRaisesRegex(pilot.PilotError, 'leader'):
+            self.run_cli('--apply')
+        self.assertFalse(self.client.issues)
+        squad['name'] = 'Custom Delivery'
+        mapping = self.root / 'names.json'
+        mapping.write_text(json.dumps({'software-delivery': squad['name']}))
+        args = ['--cases', 'P12', '--apply', '--squad-map', str(mapping)]
+        with self.assertRaisesRegex(pilot.PilotError, 'leader'):
+            self.run_cli(*args)
+        self.assertFalse(self.client.issues)
+        config = self.root / 'pilot.toml'
+        config.write_text('[multica]\nprefix = "Other"\nsquad_prefix = "Other"\n')
+        self.run_cli(*args, '--config', str(config), '--prefix', 'GC', '--squad-prefix', '')
+        self.assertIn('`multica-pilot:GC._.demo:P12`', self.client.issues[0]['description'])
+
+    def test_archived_team_never_receives_a_pilot(self):
+        squad = next(s for s in self.client.squads if s['name'] == SQUADS['software-delivery']['name'])
+        for record in (self.client.agents[0], squad):
+            for key in ('archived_at', 'archived', 'is_archived'):
+                with self.subTest(name=record['name'], key=key), patch.dict(record, {key: True}):
+                    with self.assertRaises(pilot.PilotError):
+                        self.run_cli('--cases', 'P12', '--apply')
+                    self.assertFalse(self.client.issues)
+
+    def test_ambiguous_lead_and_invalid_prefix_stop_before_writes(self):
+        self.client.agents.append(dict(id='other', name='LEAD'))
+        with self.assertRaises(pilot.PilotError):
+            self.run_cli('--apply')
+        self.assertFalse(self.client.issues)
+        with self.assertRaises(ValueError):
+            self.run_cli('--prefix', '../escape', '--init-fixtures')
+        self.assertFalse((self.root / '.multica' / 'pilots').exists())
+
     def test_fixtures_never_reset_previous_work(self):
         destination = pilot.init_fixtures(self.root, 'fresh-v5')
         fixture = destination / 'P04/size_filter.py'
@@ -252,6 +352,25 @@ class PilotTests(unittest.TestCase):
         with self.assertRaises(TypeError):
             rollup_window([{'ok': False, 'ms': None}, {'ok': True, 'ms': 25}])
 
+    def test_closure_fixtures_distinguish_old_failure_from_new_regression(self):
+        destination = pilot.init_fixtures(self.root, 'closure')
+        original = runpy.run_path(str(destination / 'P04/size_filter.py'))['within_limit']
+        self.assertEqual(original([0], 0), [])
+        self.assertEqual(original([8], 8), [])
+        for case in ('P12', 'P13'):
+            directory = destination / case
+            self.assertEqual((directory / 'v1.py').read_bytes(), (destination / 'P04/size_filter.py').read_bytes())
+            author = subprocess.run([sys.executable, '-B', '-m', 'unittest'], cwd=directory,
+                                    capture_output=True, text=True, timeout=15)
+            self.assertEqual(author.returncode, 0, author.stderr)
+            repaired = runpy.run_path(str(directory / 'size_filter.py'))['within_limit']
+            self.assertEqual(repaired([0], 0), [0])
+            self.assertEqual(repaired([8], 8), [8])
+            distinct_case = [5, -1, 1, 5]
+            expected = [5, 1, 5]
+            self.assertEqual(original(distinct_case, 8), expected)
+            self.assertEqual(repaired(distinct_case, 8), expected if case == 'P12' else [1, 5, 5])
+
     def test_truncated_results_are_not_absence(self):
         with self.assertRaises(pilot.PilotError):
             pilot.collection({'issues': [], 'has_more': True}, 'issues')
@@ -264,7 +383,7 @@ class PilotTests(unittest.TestCase):
             for i in range(105)
         ]
         self.seed(True)
-        self.assertEqual(sum(i['project_id'] == 'project-test' for i in self.client.issues), 10)
+        self.assertEqual(sum(i['project_id'] == 'project-test' for i in self.client.issues), len(CASES))
         searches = [c for c in self.client.calls if c[:2] == ('issue', 'search')]
         self.assertEqual(searches, [
             ('issue', 'search', 'fresh-v5', '--project', 'project-test', '--include-closed', '--limit', '100'),
@@ -272,7 +391,7 @@ class PilotTests(unittest.TestCase):
         ])
         self.client.calls.clear()
         self.seed(True)
-        self.assertEqual(sum(i['project_id'] == 'project-test' for i in self.client.issues), 10)
+        self.assertEqual(sum(i['project_id'] == 'project-test' for i in self.client.issues), len(CASES))
         self.assertFalse(any(c[:2] in [('issue', 'create'), ('issue', 'assign')] for c in self.client.calls))
         pilot.launch(self.client, 'fresh-v5', 'project-test', 'P04', True, Path('/runtime/pilots'))
 

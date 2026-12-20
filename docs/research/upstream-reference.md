@@ -89,3 +89,11 @@ Super Build 从 [Multica Engineer Practices · `9faee7f`](https://github.com/gcg
 | 增加小队时保留自定义技能 | 上游[增队测试](https://github.com/gcgloven/multiagent-engineer-practices/blob/9faee7f83c634db6c05ec5efb54c0e2b69c5a835/scripts/test_install_multica.py#L120-L141)依赖 `--reuse-existing`。该版本已移除这个选项，[更新现有配置](../guides/multica-installation.md)可能替换额外绑定。 |
 | 用完整基线判断质量 | [标准档](../../scripts/quality_check.py#L180-L187)默认跳过单独传入的 `--test-command`。若覆盖率命令只跑子集，需加 `--run-baseline` 并核对实际执行结果。 |
 | 派单前识别已有子单 | [Multica CLI 的子单输出](https://github.com/multica-ai/multica/blob/v0.13.0/server/cmd/multica/cmd_issue.go#L1508-L1541)按 `stages` 和 `unstaged` 分组。`5373838` 的预检只接受数组。[当前预检](../../skills/multica-collab/scripts/multica_collab.py#L1080-L1169)已恢复分组解析，按任务 ID 排除自身。[0.17 派单评估](multica-0.17-dispatch.md)记录了离线回放和仍需核对的行为。 |
+
+## 2026-12-20
+
+本次对照[分叉点以来的 6 次上游提交](https://github.com/gcgloven/multiagent-engineer-practices/compare/9faee7f83c634db6c05ec5efb54c0e2b69c5a835...d1faad2f173967dff30b3863eff3d004a46d35d1)，下次从 `d1faad2` 继续核对。
+
+- [安装和刷新](../guides/multica-installation.md)增加可选团队前缀、队长身份核对和共享技能更新失败时的处理。保留按修订号写入、纯文本技能包、仅刷新内容和 direct 交接。
+- [独立审查](../../skills/ub-review/SKILL.md)补充复审范围、证据失效和问题重开条件。[试点](../guides/new-workspace-pilot.md)保留原 P10，另选 P12 和 P13 对照验证。沿用本地同一问题连续修复失败的计数方式，不给所有小任务设一轮上限。
+- [PDF 依赖](../guides/pdf-capabilities.md)独立预览、检查和安装。默认安装流程不下载模型，也不调用该安装器。

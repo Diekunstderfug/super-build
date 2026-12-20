@@ -254,7 +254,6 @@ class InstallerTests(unittest.TestCase):
             shutil.copytree(ROOT / sub, self.checkout / sub)
         self.addCleanup(patch.stopall)
         patch.object(install_multica, 'ROOT', self.checkout).start()
-        patch.object(install_multica, 'BUNDLE', self.checkout / 'build' / 'multica').start()
         fake = self.folder / 'multica'
         fake.write_text(FAKE, encoding='utf-8')
         fake.chmod(0o755)
@@ -295,6 +294,50 @@ class InstallerTests(unittest.TestCase):
         out2 = self.invoke('--update-existing', '--apply')
         self.assertIn('zero changes applied', out2)
         self.assertEqual(self.state()['writes'], writes_before)
+
+    def test_two_teams_reuse_matching_skills_and_keep_separate_rosters(self):
+        self.invoke('--apply')
+        original = self.state()
+        args = ('--prefix', 'Blue-', '--squad-prefix', 'Platform', '--squad-name', 'Custom')
+        with self.assertRaisesRegex(install_multica.InstallError, 'shared skill'):
+            self.invoke(*args, '--apply', TAMPER_SKILL='1')
+        self.assertEqual(self.state(), original)
+        self.invoke(*args, '--runtime-map', 'advisor=runtime-2', '--apply')
+        db = self.state()
+        self.assertEqual(db['skills'], original['skills'])
+        self.assertEqual(db['agents'][:10], original['agents'])
+        self.assertEqual(db['squads'][:1], original['squads'])
+        team = {a['name']: a for a in db['agents'][10:]}
+        self.assertEqual(len(team), 10)
+        squad = db['squads'][1]
+        self.assertEqual(squad['name'], 'Platform-Custom')
+        self.assertEqual(squad['handoff_mode'], 'direct')
+        self.assertEqual(squad['leader_id'], team['Blue-Lead']['id'])
+        self.assertEqual({squad['leader_id'], *(m['member_id'] for m in squad['members'])},
+                         {a['id'] for a in team.values()})
+        self.assertIn('Blue-Lead', squad['instructions'])
+        self.assertEqual(team['Blue-Advisor']['runtime_id'], 'runtime-2')
+        self.assertIn('zero changes applied', self.invoke(*args, '--update-existing',
+                                                         '--preserve-existing-runtimes', '--apply'))
+        with self.assertRaisesRegex(install_multica.InstallError, 'leader'):
+            self.invoke('--squad-name', 'Platform-Custom', '--update-existing', '--apply')
+        self.assertEqual(self.state(), db)
+
+    def test_unprefixed_install_cannot_take_over_a_squad_with_prefixed_agents(self):
+        self.invoke('--prefix', 'Blue', '--squad-prefix', '', '--apply')
+        before = self.state()
+        with self.assertRaisesRegex(install_multica.InstallError, 'leader'):
+            self.invoke('--update-existing', '--apply')
+        self.assertEqual(self.state(), before)
+
+    def test_squad_moved_after_preflight_is_never_reassigned(self):
+        profile = 'open-research'
+        name = SQUADS[profile]['name']
+        detail = {'id': 's1', 'name': name, 'leader_id': 'one', 'instructions': 'old'}
+        with patch.object(install_multica, 'cli', return_value={**detail, 'leader_id': 'another'}) as cli:
+            with self.assertRaisesRegex(install_multica.InstallError, 'leader'):
+                install_multica._sync_squad(None, profile, name, ('s1', detail, []), {'lead': 'one'}, 'new')
+        cli.assert_called_once_with(None, ['squad', 'get', 's1'])
 
     def test_all_profiles_and_selected_members(self):
         self.invoke('--squad-profile', 'all', '--apply')

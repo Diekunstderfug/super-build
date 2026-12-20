@@ -462,6 +462,25 @@ class ConfigureProjectTests(unittest.TestCase):
         self.assertEqual(payload['workspace_id'], 'workspace-1')
         self.assertEqual(payload['read_back'], 'verified')
 
+    def test_shared_setup_prefixes_leave_autopilot_display_names_literal(self):
+        header = '[multica]\nworkspace_id = "workspace-1"\nproject_id = "project-1"\n'
+        self.write_config(header)
+        self.invoke('--plan')
+        db = self.read_db()
+        db['squads'].append({'id': 'squad-2', 'name': 'Platform-RSI Iteration Squad'})
+        db['agents'].append({'id': 'agent-2', 'name': 'Blue-Lead'})
+        self.db_path.write_text(json.dumps(db), encoding='utf-8')
+        self.write_config(
+            header + 'prefix = "Blue"\nsquad_prefix = "Platform"\n'
+            '[[autopilots]]\ntitle = "Team"\nmode = "create_issue"\nsquad = "Platform-RSI Iteration Squad"\n'
+            '[[autopilots]]\ntitle = "Triage"\nmode = "run_only"\nagent = "Blue-Lead"\n'
+            '[[autopilots]]\ntitle = "Other"\nmode = "run_only"\nagent = "Lead"\n'
+        )
+        self.invoke('--apply')
+        self.invoke('--doctor')
+        self.assertEqual([ap['assignee_id'] for ap in self.read_db()['autopilots']],
+                         ['squad-2', 'agent-2', 'agent-1'])
+
     def test_config_validation_errors(self):
         header = '[multica]\nworkspace_id = "workspace-1"\nproject_id = "project-1"\n'
         cases = (
