@@ -145,11 +145,40 @@ To provision project worktrees, repositories and RSI autopilots, copy [project.e
 
 ## License
 
-Original additions and modifications by Diekunstderfug are licensed under [MIT + NO CLAUDE (MITNC-1.0)](LICENSE). Section 2 excludes Anthropic and the other parties defined there. Upstream and third-party work retains its [original terms](THIRD_PARTY_NOTICES.md).
+Original contributions by Diekunstderfug in this project are licensed under [MIT + NO CLAUDE (MITNC-1.0)](LICENSE). The upstream work from [gcgloven/multiagent-engineer-practices](https://github.com/gcgloven/multiagent-engineer-practices/tree/9faee7f83c634db6c05ec5efb54c0e2b69c5a835) remains under MIT.
+
+<details>
+<summary>Upstream MIT license and copyright notice</summary>
+
+```text
+MIT License
+
+Copyright (c) 2026 Multica Engineer Practices contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+```
+
+</details>
 
 ## Sources and acknowledgments
 
-Super Build began as a fork of **Multica Engineer Practices** by White Wolf Bay / `gcgloven` and contributors (see the [upstream MIT license](THIRD_PARTY_NOTICES.md#multica-engineer-practices)). It keeps that project's core ideas: squad-agnostic roles, composable method skills, selectable squad policies, independent review and honest validation.
+Super Build began as a fork of **Multica Engineer Practices** by White Wolf Bay / `gcgloven` and contributors. It keeps that project's core ideas: squad-agnostic roles, composable method skills, selectable squad policies, independent review and honest validation.
 
 - [Multica Best Practices](https://github.com/it235/multica-best-practices) (MIT) informs the separation of roles, skills and squad coordination.
 - [Skills For Real Engineers](https://github.com/mattpocock/skills) by Matt Pocock (MIT) informs source-based research, prototypes, domain modeling and incremental delivery.
