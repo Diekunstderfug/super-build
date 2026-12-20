@@ -4,10 +4,11 @@
 import hashlib
 import json
 from pathlib import Path
+import re
 
 
 ROOT = Path(__file__).resolve().parents[1]
-from catalog import ROLES, SQUADS, SKILLS, SQUAD_HANDOFF_MODE
+from catalog import COLLABORATION_SKILL, ROLES, SQUADS, SKILLS, SQUAD_HANDOFF_MODE
 
 SQUAD_POLICY_COMMON = {
     profile: ("squads/research-common.md" if profile == "open-research" else "squads/common.md")
@@ -20,6 +21,7 @@ RESOURCE_ALLOWLIST = {
     "assets": {".md", ".json", ".csv", ".svg"},
 }
 RESOURCE_DIRS = set(RESOURCE_ALLOWLIST)
+SKILL_REPO_PATH_RE = re.compile(r"`((?:agents|squads|docs|integrations)/[^`\s]+)`")
 MAX_SKILL_ENTRYPOINT_BYTES = 1_048_576
 MAX_SKILL_FILES = 512
 MAX_SKILL_TOTAL_BYTES = 8_388_608
@@ -54,13 +56,6 @@ def validate_utf8_nonempty(content, display):
     if not text.strip():
         raise ValueError(f"Source is empty: {display}")
     return text
-
-
-def _unquote_yaml_scalar(value):
-    value = value.strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in ('"', "'"):
-        return value[1:-1].strip()
-    return value
 
 
 def parse_skill_frontmatter(text, display):
@@ -102,12 +97,22 @@ def parse_skill_frontmatter(text, display):
         key, raw_val = raw_line.split(":", 1)
         key = key.strip()
         val = raw_val.strip()
+        # A quoted description can contain both a mapping separator and a literal #.
+        if quoted := re.fullmatch(r"'((?:[^']|'')*)'(?:\s+#.*)?", val):
+            fields[key] = quoted[1].replace("''", "'").strip()
+            continue
+        if quoted := re.fullmatch(r'"((?:[^"\\]|\\.)*)"(?:\s+#.*)?', val):
+            fields[key] = re.sub(r'\\(["\\])', r'\1', quoted[1]).strip()
+            continue
+        val = re.split(r"(?:^|\s)#", val, maxsplit=1)[0].rstrip()
         if val in (">", ">-", "|", "|-"):
             current_key = key
             block_style = ">" if val.startswith(">") else "|"
             block_lines = []
+        elif key in ("name", "description") and re.search(r":(?:[ \t]|$)", val):
+            raise ValueError(f"Quote the {key} value containing a YAML mapping separator in {display}")
         else:
-            fields[key] = _unquote_yaml_scalar(val)
+            fields[key] = val
     flush_block()
 
     name = fields.get("name", "").strip()
@@ -139,6 +144,10 @@ def validate_skill_content(rel_root, relative, content, expected_name=None):
             raise ValueError(
                 f"Skill frontmatter name {frontmatter['name']!r} does not match {expected_name!r}: {rel_root}"
             )
+    if relative.suffix == ".md":
+        match = SKILL_REPO_PATH_RE.search(text)
+        if match:
+            raise ValueError(f"Skill references repo-only path {match.group(0)} in {rel_root}")
 
 
 def skill_files(root, name):
@@ -184,20 +193,26 @@ def digest(content):
     return hashlib.sha256(content).hexdigest()
 
 
+def agent_instructions(root, role, collaboration_skill):
+    common = read_text(root, "agents/common.md")
+    body = read_text(root, f"agents/{role}.md")
+    return f"{common}\n\nUse `{collaboration_skill}` for platform coordination.\n\n{body}\n"
+
+
+def squad_instructions(root, profile):
+    common = read_text(root, SQUAD_POLICY_COMMON[profile])
+    return common + "\n\n" + read_text(root, f"squads/{profile}.md") + "\n"
+
+
 def prepare(root=ROOT):
     root = Path(root)
     # Prepare every byte before creating output directories. Missing, empty, or
     # unsafe sources must not leave a partly refreshed bundle.
-    common = read_text(root, "agents/common.md")
     prompts = {}
     for role in ROLES:
-        body = read_text(root, f"agents/{role}.md")
-        prompts[f"agents/{role}.md"] = common + "\n\n" + body + "\n"
+        prompts[f"agents/{role}.md"] = agent_instructions(root, role, COLLABORATION_SKILL)
     for profile in SQUADS:
-        squad_common = read_text(root, SQUAD_POLICY_COMMON[profile])
-        prompts[f"squads/{profile}.md"] = (
-            squad_common + "\n\n" + read_text(root, f"squads/{profile}.md") + "\n"
-        )
+        prompts[f"squads/{profile}.md"] = squad_instructions(root, profile)
     # Preserve the original default path for existing manual installation steps.
     prompts["squad.md"] = prompts["squads/research-engineering.md"]
     outputs = {name: content.encode("utf-8") for name, content in prompts.items()}

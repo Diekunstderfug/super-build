@@ -2,15 +2,15 @@
 
 Keep small development tasks and their review in one issue so a human can decide from a single record without reconstructing run history. Independent review checks a self-tested candidate; it never replaces author diagnosis, local design, and regression testing.
 
-When the user reserves PR review, Lead presents the PR link, exact candidate, independent verdict, remaining risk and unchecked items together at the agreed review point. Keep approval to merge and release separate. Before relying on PR wakeups, [check the native link](multica-0.17-dispatch.md).
+When the user reserves PR review, Lead presents the PR link, exact candidate, independent verdict, remaining risk and unchecked items together at the agreed review point. Keep approval to merge and release separate. Before relying on PR wakeups, [check the native link](../research/multica-0.17-dispatch.md).
 
 ## Default sequence and stop boundary
 
 1. **Software Engineer** implements accepted behavior, self-reviews the diff, changed journey, and failure paths, and returns one candidate with executed checks and known gaps (ordinary edit/test loops stay inside this run).
 2. **Test & Code Review Engineer** completes the agreed reviewable scope and returns one consolidated findings batch—or, if a broken prerequisite halts testing, lists every unchecked area and resumption condition without claiming full review.
-3. **Software Engineer** (when needed) takes a [direct handoff](adr/0005-direct-handoff.md) from a sole reviewer for an authorized fix or waits for Lead to reconcile parallel findings, then repairs substantiated blockers by shared cause, checks affected behavior, and preserves finding IDs and candidate history.
+3. **Software Engineer** (when needed) takes a [direct handoff](../adr/0005-direct-handoff.md) from a sole reviewer for an authorized fix or waits for Lead to reconcile parallel findings, then repairs substantiated blockers by shared cause, checks affected behavior, and preserves finding IDs and candidate history.
 4. **Test & Code Review Engineer** verifies closure and affected regressions, widening scope only for documented new evidence (recording why) and reporting serious new defects even when a stop applies.
-5. **Lead** delegates [landing](../skills/multica-collab/references/cli-primitives.md#commit-handoff) to **Software Engineer** for an explicitly authorized dev or milestone integration branch once independent review and required checks pass. Push only the exact reviewed commit, which may itself be a merge commit. Never merge during landing or force a push. Verify the remote with `git ls-remote` and keep the tool-captured prior and landed revisions in the ledger with a recovery plan.
+5. **Lead** delegates [landing](../../skills/multica-collab/references/cli-primitives.md#commit-handoff) to **Software Engineer** for an explicitly authorized dev or milestone integration branch once independent review and required checks pass. Push only the exact reviewed commit, which may itself be a merge commit. Never merge during landing or force a push. Verify the remote with `git ls-remote` and keep the tool-captured prior and landed revisions in the ledger with a recovery plan.
 
 If the target cannot fast-forward to the reviewed commit, stop the push. When authorized, integrate in isolation within the same task. Rerun required checks and obtain independent approval of the new commit before landing. Use an MR only for branch protection or an explicit request, preferring native Git review such as Codeup AGit v2. `main`, `master` and production/release branches require explicit release authority.
 
@@ -18,7 +18,9 @@ Lead returns one scoped decision with the landing record or next Key-Node propos
 
 Repair substantiated defects within the accepted scope. Consolidate related findings, verify their closure and check affected regressions. Continue with newly discovered in-scope blockers until the evidence supports acceptance or a real stop applies.
 
-Apply the [same-problem rule](../squads/common.md#consolidated-software-review-and-bounded-repair-policy) to repeated failed attempts. Only enforce a total repair limit if one was specified. Keep its history across findings, owners and retries. At a stop, report the unmet criterion, evidence and smallest next decision.
+Apply the [same-problem rule](../../squads/common.md#consolidated-software-review-and-bounded-repair-policy) to repeated failed attempts. Only enforce a total repair limit if one was specified. Keep its history across findings, owners and retries. At a stop, report the unmet criterion, evidence and smallest next decision.
+
+Before reassigning a finding, [compare the last examined candidate with the submission](../../skills/multica-collab/references/cli-primitives.md#compare-a-repair). Suppose the export still drops a row at the exact limit. A denied write, empty commit or unrelated rename leaves that failure open. Resolve the obstacle before sending the same check around again. If the original test used the wrong limit, the corrected input warrants independent verification even on the same commit. Record the changed evidence and count only actual failed repair-and-verification rounds.
 
 ## Classify before ordering a repair
 
@@ -53,7 +55,7 @@ Scoped verdict, recommendation and next human decision:
 | Finding / class | Accepted criterion and evidence | Repair / candidate | Closure check and result | Owner / state |
 | --- | --- | --- | --- | --- |
 
-Workers return candidate deltas, updated findings, new check results, and the next decision—keeping prior evidence linked to its candidate and citing unchanged acceptance/evidence via inline workspace paths (`path/to/file.py:42`, never clickable `file://` links) plus focused attachments (`multica issue comment add <issue-id> --attachment <path>` on issues, `multica attachment upload <path> [--task <id>]` in Chat, adding `--allow-external-file` outside task `CWD`). Lead updates this record in place, keeping detail in the dev issue and posting only compact outcomes and decisions on any parent (a handoff alone never warrants a new issue).
+Workers return candidate deltas, updated findings, new check results, and the next decision—keeping prior evidence linked to its candidate and citing unchanged acceptance/evidence via inline workspace paths (`path/to/file.py:42`, never clickable `file://` links) plus focused attachments (`multica issue comment add <issue-id> --attachment <path>` on issues, `multica attachment upload <path> [--task <id>]` in Chat, adding `--allow-external-file` outside task `CWD`). Lead updates this record in place. Keep detailed checks on the development issue and the parent index compact. Give the full answer and decisive evidence on the parent at delivery. A handoff alone never warrants a new issue.
 
 ## Live behavioral acceptance cases
 

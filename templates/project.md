@@ -14,7 +14,7 @@ Complete once per project; link task-specific details from each issue.
 - Data access, representative workloads, qualified reviewers and any explicit resource limits.
 - Learning checkpoints, research branches, and roadmap links from evidence to prototypes/delivery (keeping questions open when evidence warrants).
 
-Use the optional [project log](../skills/team-memory/SKILL.md) for decisions worth revisiting. Record why a choice served the goal and what evidence would change it. Keep current authority and checkpoints in the active brief.
+Use the optional [project log](../skills/team-memory/SKILL.md) for decisions worth revisiting. Explain why a choice served the goal, link the decisive evidence and say what would change the decision. Include failed approaches or valid negative results when they could save a future owner a detour. Keep current authority and checkpoints in the active brief.
 
 Put the log link or ID, audience and editing scope in the Project Description. Choose a designated issue in the same project for private work. A workspace document remains visible to the workspace even when linked from a private project.
 
@@ -24,4 +24,4 @@ Omit the specialist grant unless explicitly authorized. Without a designated log
 
 Store credentials only in the runtime secret mechanism—never in prompts, issues, or this public repo.
 
-Load specialist methods as needed. For Multica, follow [the collaboration skill](../skills/multica-collab/SKILL.md) for assignment, return and workflow behavior. Include missing criteria, access, depth, stop conditions and the return route in each brief. Link [readiness guidance](../docs/workflow.md) when setting project-specific deployment thresholds.
+Load specialist methods as needed. For Multica, follow [the collaboration skill](../skills/multica-collab/SKILL.md) for assignment, return and workflow behavior. Include missing criteria, access, depth, stop conditions and the return route in each brief. Link [readiness guidance](../docs/workflow/rules.md) when setting project-specific deployment thresholds.

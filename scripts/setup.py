@@ -1,18 +1,17 @@
-#!/usr/bin/env python3
 """One entry point for pinned host tools, native skills and Multica configuration."""
 import argparse
 import hashlib
 import json
 import os
-from pathlib import Path
 import shutil
 import time
 import tomllib
+from pathlib import Path
 
 import _multica_cli as mcli
 import bootstrap_tools
 import install_multica
-from catalog import SPECS, SQUADS, SKILLS
+from catalog import SKILLS, SPECS, SQUADS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -26,18 +25,23 @@ def _build_runtime_context(root, research):
         'The research pack is disabled; this setup does not provision PDF or numerical/plotting libraries.'
     )
     return (
-        f'Runtime tools provisioned for this configured host: `{environment / "venv/bin"}`. '
+        f'{install_multica.RUNTIME_CONTEXT_PREFIX}`{environment / "venv/bin"}`. '
         f'Use `{environment / "venv/bin/python"}` for the toolkit and '
         f'`{ROOT / "scripts/quality_check.py"}` for bounded quality evidence. '
-        'Use explicit project test/coverage commands and the correct project environment. '
+        'For Python, the runner prefers the project .venv/bin/ruff and falls back to the toolkit Ruff. '
+        'Use the toolkit for crapper, dryer and mutator. Use explicit project test/coverage commands '
+        'with the project interpreter. Report missing required checks even when reviewed manually. '
         'Host installation is not proof of managed-run capability; report inaccessible paths or tools. '
         + research_context
     )
 
 
-def config(path):
+def config(path, *, content_only=False):
     data = tomllib.loads(path.read_text(encoding='utf-8'))
     multica = data.get('multica', {})
+    if content_only:
+        multica = {k: multica[k] for k in ('workspace_id', 'profile', 'squad_profiles') if k in multica}
+        data = {'multica': multica}
     host = data.get('host', {})
     profiles = multica.get('squad_profiles', list(SQUADS))
     if not profiles or not isinstance(profiles, list) or set(profiles) - set(SQUADS) or len(profiles) != len(set(profiles)):
@@ -46,7 +50,7 @@ def config(path):
     if not isinstance(overrides, dict) or set(overrides) - set(SPECS):
         raise ValueError('runtime_map contains an unknown role')
     public_to_workspace = multica.get('public_to_workspace', False)
-    if not isinstance(public_to_workspace, bool):
+    if public_to_workspace is not True and public_to_workspace is not False:
         raise ValueError('public_to_workspace must be a boolean')
     for section in ('model_map', 'thinking_map', 'runtime_concurrency'):
         if section in multica:
@@ -62,21 +66,20 @@ def config(path):
     except install_multica.InstallError as error:
         raise ValueError(str(error)) from error
 
-    root = Path(host.get('tool_root', '.multica/tools')).expanduser()
+    root = Path(host.get('tool_root', bootstrap_tools.DEFAULT_ROOT)).expanduser()
     if not root.is_absolute():
         root = ROOT / root
     research = host.get('research', True)
-    context = _build_runtime_context(root, research)
     workspace_id = str(multica.get('workspace_id', '') or '').strip()
     runtime_id = str(multica.get('runtime_id', '') or '').strip()
-    ids = {overrides.get(role, runtime_id) for role in SPECS} - {''}
     args = argparse.Namespace(
         workspace_id=workspace_id,
         runtime_id=runtime_id,
         profile=multica.get('profile'),
         squad_name=None,
         squad_profile=profiles[0],
-        update_existing=bool(multica.get('update_existing', False)),
+        content_only=content_only,
+        update_existing=content_only or bool(multica.get('update_existing', False)),
         apply=False,
         runtime_map=overrides,
         preserve_existing_runtimes=bool(multica.get('preserve_existing_runtimes', False)),
@@ -85,7 +88,7 @@ def config(path):
         thinking_map=thinking_map,
         max_concurrent_tasks=max_concurrent_tasks,
         runtime_concurrency=runtime_concurrency,
-        runtime_context={rt: context for rt in ids},
+        runtime_context={},
     )
     return data, args, profiles, root, research
 
@@ -115,6 +118,10 @@ def _discover_local_runtimes(workspace_id, profile):
 
 
 def _resolve_ids_and_locality(data, args, options, tool_root, research):
+    if options.content_only:
+        if not args.workspace_id or 'REPLACE' in args.workspace_id:
+            raise ValueError('--content-only requires an explicit [multica] workspace_id')
+        return
     if 'REPLACE' in args.workspace_id + args.runtime_id:
         raise ValueError('Fill in the new workspace and runtime IDs in the configuration')
     if not args.workspace_id:
@@ -122,7 +129,6 @@ def _resolve_ids_and_locality(data, args, options, tool_root, research):
         if not discovered:
             raise ValueError('workspace_id not set and could not be discovered from `multica config show`')
         args.workspace_id = discovered
-
     explicit_local = data.get('host', {}).get('local_runtime_ids')
     local_ids = None
     if not args.runtime_id or (not options.remote_only and explicit_local is None):
@@ -174,6 +180,8 @@ def _write_snapshot(snapshot, destination):
 
 
 def _print_setup_summary(options, args, profiles, tool_root, research, native):
+    if options.content_only:
+        return
     print(json.dumps({
         'tools': None if options.remote_only else str(bootstrap_tools.target(tool_root, research)),
         'research_pack': research, 'remote_only': options.remote_only,
@@ -188,22 +196,27 @@ def _print_setup_summary(options, args, profiles, tool_root, research, native):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--config', type=Path, required=True)
+    parser.add_argument('--config', type=Path, help='Setup TOML (defaults to setup.local.toml for --content-only)')
     parser.add_argument('--update-existing', action='store_true', help='Update existing managed objects in place (overrides TOML update_existing=false)')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--plan', action='store_true')
     mode.add_argument('--apply', action='store_true')
     mode.add_argument('--doctor', action='store_true')
     scope = parser.add_mutually_exclusive_group()
+    scope.add_argument('--content-only', action='store_true',
+                       help='Refresh existing Multica prompts and skill files, preserving models, runtimes and bindings')
     scope.add_argument('--host-only', action='store_true', help='Provision/check only this host, without contacting Multica')
     scope.add_argument('--remote-only', action='store_true', help='Configure/check only Multica workspace objects, without provisioning this host or injecting host tool paths')
     options = parser.parse_args()
 
-    data, args, profiles, tool_root, research = config(options.config)
+    if not options.config and not options.content_only:
+        parser.error('--config is required for provisioning')
+    data, args, profiles, tool_root, research = config(
+        options.config or ROOT / 'setup.local.toml', content_only=options.content_only)
+    workspace_only = options.remote_only or options.content_only
     if options.update_existing:
         args.update_existing = True
-    if options.remote_only:
-        args.runtime_context = {}
+    if workspace_only:
         native = []
     else:
         if args.preserve_existing_runtimes:
@@ -214,11 +227,12 @@ def main():
         _resolve_ids_and_locality(data, args, options, tool_root, research)
 
     if options.doctor:
-        if options.remote_only:
+        if workspace_only:
             plan = install_multica.plan_workspace(args, profiles, check_only=True)
             if plan['drifts']:
                 raise ValueError('; '.join(plan['drifts']))
-            print(json.dumps({'remote_only': True, 'workspace': 'configuration-read-back-passed'}, indent=2))
+            scope_name = 'content_only' if options.content_only else 'remote_only'
+            print(json.dumps({scope_name: True, 'workspace': 'configuration-read-back-passed'}, indent=2))
             return
         report = bootstrap_tools.doctor(bootstrap_tools.target(tool_root, research))
         for source, destination, _ in native:
@@ -243,7 +257,7 @@ def main():
 
     state_dir = ROOT / '.multica/setup'
     state_dir.mkdir(parents=True, exist_ok=True)
-    lock_key = hashlib.sha256(f'{args.profile}:{args.workspace_id}'.encode('utf-8')).hexdigest()[:16]
+    lock_key = hashlib.sha256(f'{args.profile}:{args.workspace_id}'.encode()).hexdigest()[:16]
     with mcli.file_lock(state_dir / f'{lock_key}.lock', 'Another local setup --apply is running for this workspace', error_cls=ValueError):
         workspace_plan = None
         if not options.host_only:
@@ -258,7 +272,7 @@ def main():
             journal.write_text(json.dumps(state, indent=2) + '\n', encoding='utf-8')
 
         try:
-            if not options.remote_only:
+            if not workspace_only:
                 report = bootstrap_tools.install(tool_root, research)
                 record({'host': report})
                 for source, destination, action in native:
@@ -287,7 +301,8 @@ def main():
             print(f'Setup configured. Journal: {journal}. Managed-run behavior still needs the pilot.')
         except Exception:
             state['state'] = 'partial-failure'
-            record({'next': 'Inspect actual objects and retry with --update-existing; no automatic rollback'})
+            retry = '--content-only' if options.content_only else '--update-existing'
+            record({'next': f'Inspect actual objects and retry with {retry}; no automatic rollback'})
             raise
 
 

@@ -3,17 +3,17 @@ import contextlib
 import io
 import json
 import os
-from pathlib import Path
 import shutil
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 sys.dont_write_bytecode = True
 
 import install_multica
-from catalog import SKILLS, SPECS, SQUADS
+from catalog import SKILLS, SQUADS
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -170,10 +170,10 @@ elif a[:2] == ['agent', 'create']:
     out = ag
 elif a[:2] == ['agent', 'update']:
     ag = next(x for x in d['agents'] if x['id'] == a[2])
-    ag['name'] = val('--name')
-    ag['runtime_id'] = val('--runtime-id')
-    ag['description'] = val('--description')
-    ag['instructions'] = val('--instructions')
+    for field in ('name', 'runtime_id', 'description', 'instructions'):
+        flag = '--' + field.replace('_', '-')
+        if flag in a:
+            ag[field] = val(flag)
     if '--public-to-workspace' in a:
         ag['permission_mode'] = 'public_to'
         ag['invocation_targets'] = [{'target_type': 'workspace'}]

@@ -7,8 +7,26 @@ description: Plan work when the first useful action depends on an unverified ass
 
 Start from the accepted outcome and constraints. If the outcome itself is disputed, use `frame-problem` first. If one owner can deliver an already clear outcome and check it directly, give that next action and stop.
 
-1. **Identify the decision.** State what the user should observe, what is known today, and which unknown could change the route. Distinguish evidence already supplied from evidence someone would have to collect. When several causes fit, choose the smallest observation that distinguishes them. Say what each result would change. Ask the decision owner only when evidence cannot settle a material choice.
-2. **Work backward from acceptance.** For each separately acceptable outcome, name the output, its consumer and the check the consumer can perform. Keep a shared cause or inseparable change with one owner. Explain each ordering constraint as a missing input, decision, approval or shared mutable resource. Independent work may start together when the outputs can be reconciled and the handoff earns its cost; identify the evidence that makes them comparable. If that evidence is missing, establish it before drawing a combined conclusion. Independent preparation may still proceed.
-   When alternative proofs are acceptable, state the common requirements once and the minimum evidence for each route separately. Check each route on its own, then check the case where neither is valid. A missing field invalidates only the route that requires it; an invalid artifact does not invalidate a separate, authenticated proof. Two admissible records that disagree on the same fact require reconciliation, not a choice by arrival order. A source's lack of coverage is neither counterevidence nor proof that backfill or remediation is required unless an independent rule requires that record.
-3. **Hand off a decision, not a roster.** State the first ready action and why, what waits and for what, and how the combined evidence will demonstrate the user's outcome. Name the accountable owner where known, or the needed capability otherwise. Leave local implementation choices local. Check that a new owner can locate the inputs, start without guessing a cross-team decision, and distinguish success from an inconclusive result. Write the synthesis once in the parent; carry only the unresolved scope/locators, next discriminating check, and incompressible execution boundaries (cutoff/time point, admissible-evidence redlines, read-only vs writeback authority, and permission to remain unresolved) into any follow-up child. Carry the plan in the existing record; only create a separate artifact if requested or needed for handoff.
-4. **Replan on evidence.** Compare the original request with what now holds. Identify the changed assumption and affected actions. If fixing the new difficulty would leave the user's outcome unchanged, set it aside unless a required check depends on it. Continue only when the next observation could change a decision or the next action could close a real gap. Preserve independent results. A planning request ends at the plan.
+1. **Identify the decision**
+   - State what the user should observe, what is known now, and which unknown could change the route.
+   - Separate supplied evidence from evidence to collect.
+   - When several causes fit, pick the smallest discriminating check and state what each result changes.
+   - *Example:* Export latency doubled after deploy (SQL locks vs cold cache). Check query time and cache hits on one trace: slow SQL routes to locks/indexing; fast SQL with misses routes to cache warm-up.
+   - Ask the decision owner only when evidence cannot settle a material choice.
+2. **Work backward from acceptance**
+   - For each separately acceptable outcome, name the output, consumer, and consumer check.
+   - Keep a shared cause or inseparable change with one owner.
+   - Explain each ordering constraint as a missing input, decision, approval, or shared mutable resource.
+   - Start independent work together only when outputs can be reconciled and the handoff earns its cost. Name the evidence making outputs comparable. If missing, establish it before combining conclusions; independent preparation may proceed.
+   - **Alternative proofs** — State common requirements once and minimum evidence per route separately. Check each route alone, then when none holds. A missing field fails only routes requiring it. An invalid artifact never invalidates a separate authenticated proof. Reconcile conflicting admissible records on the same fact instead of picking by arrival order. Missing source coverage is neither counterevidence nor a backfill/remediation mandate unless an independent rule requires that record.
+3. **Hand off a decision, not a roster**
+   - State the first ready action and why, what waits and for what, and how combined evidence demonstrates the user's outcome.
+   - Name the accountable owner if known, or the needed capability otherwise. Leave local implementation choices local.
+   - Verify a new owner can locate inputs, start without guessing cross-team decisions, and tell success from an inconclusive result.
+   - Write the synthesis once in the parent. Pass follow-up children only unresolved scope/locators, next discriminating check, and four incompressible boundaries: cutoff/time point, admissible-evidence redlines, read-only vs writeback authority, and permission to remain unresolved.
+   - Keep the plan in the existing record unless a separate artifact is requested or needed for handoff.
+4. **Replan on evidence**
+   - Compare the original request with what now holds. Name the changed assumption and affected actions.
+   - Set aside new difficulties leaving the user's outcome unchanged unless a required check depends on them.
+   - Continue only when the next observation could change a decision or the next action closes a real gap.
+   - Preserve independent results. A planning request ends at the plan.

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Deterministic Multica 0.13.0+ collaboration helper for agent runs.
 
-Provides five focused primitives:
+Provides focused primitives:
 - preflight: issue + non-self sibling overlap + metadata + open children + 2-call Git + redline/ledger summary
+- project-audit: read-only project sweep of quiet issues, visible runs and waits (0.17+)
 - state-get / state-set: explicit-type issue metadata KV (hex-SHA safe) + protected-branch & redline locking
 - check-redlines: deterministic SHA-256 verification of locked Mandate redline paths
 - land: serialized fast-forward landing of the reviewed commit or tree-verified rollback
@@ -10,6 +11,7 @@ Provides five focused primitives:
 """
 
 import argparse
+from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -32,6 +34,8 @@ sys.dont_write_bytecode = True
 METADATA_KEY_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_.-]{0,63}$")
 STRICT_NUMBER_RE = re.compile(r"^-?(?:0|[1-9]\d*)(?:\.\d+)?$")
 SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+UUID_RE = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}", re.I)
+TERMINAL_CATEGORIES = ("done", "cancelled", "closed")
 
 AUTONOMY_MODES = ("off", "observe", "auto")
 
@@ -63,6 +67,10 @@ INT_METADATA_KEYS = {
 BOOL_METADATA_KEYS = {"key_node_required"}
 
 READ_ONLY_PREFIXES = (
+    ("project", "get"),
+    ("issue", "list"),
+    ("issue", "wakeup", "list"),
+    ("issue", "comment", "list"),
     ("issue", "get"),
     ("issue", "runs"),
     ("issue", "metadata", "list"),
@@ -1108,7 +1116,7 @@ def _summarize_children(children_raw):
         seen.add(child_id)
         status = child.get("status") or "unknown"
         status_counts[status] = status_counts.get(status, 0) + 1
-        if (child.get("status_category") or status) not in ("done", "cancelled"):
+        if (child.get("status_category") or status) not in TERMINAL_CATEGORIES:
             open_items.append(
                 {
                     "id": child_id,
@@ -1124,6 +1132,207 @@ def _summarize_children(children_raw):
         "status_counts": status_counts,
         "open_items": open_items,
     }
+
+
+PROJECT_FIELDS = ("id,identifier,workspace_id,project_id,parent_issue_id,status,status_category,"
+                  "assignee_type,assignee_id,blocked_count,last_activity_at,updated_at")
+
+
+def _project_inventory(client, project):
+    """Walk the 0.17 list envelope. Finish the inventory before inspecting individual issues."""
+    issues = {}
+    total = None
+    while True:
+        offset = len(issues)
+        page, _ = client.run_json([
+            "issue", "list", "--workspace-id", project["workspace_id"], "--project", project["id"], "--fields", PROJECT_FIELDS,
+            "--sort", "created_at", "--direction", "asc", "--limit", "100", "--offset", str(offset),
+        ])
+        if (not isinstance(page, dict) or not isinstance(page.get("issues"), list)
+                or type(page.get("has_more")) is not bool or type(page.get("total")) is not int
+                or page.get("offset") != offset or page.get("limit") != 100
+                or len(page["issues"]) > 100 or (total is not None and total != page["total"])):
+            raise CollabError("Incomplete or changing project inventory")
+        total = page["total"]
+        for row in page["issues"]:
+            key = row.get("id") if isinstance(row, dict) else None
+            if (not isinstance(key, str) or not UUID_RE.fullmatch(key) or key in issues
+                    or row.get("project_id") != project["id"] or row.get("workspace_id") != project["workspace_id"]):
+                raise CollabError("Invalid, duplicate or out-of-scope project issue")
+            if row.get("parent_issue_id") is not None and not isinstance(row["parent_issue_id"], str):
+                raise CollabError("Invalid parent reference in project inventory")
+            issues[key] = row
+        if not page["has_more"]:
+            if len(issues) != total:
+                raise CollabError("Incomplete project inventory")
+            return issues.values()
+        # The CLI may probe an empty tail after an exactly full first page.
+        if not page["issues"] or len(issues) > total:
+            raise CollabError("Inconsistent project pagination")
+
+
+def _audit_time(value):
+    try:
+        stamp = datetime.fromisoformat(value.replace("Z", "+00:00")) if isinstance(value, str) else None
+    except ValueError:
+        stamp = None
+    if stamp is None or stamp.tzinfo is None:
+        raise CollabError("Missing or invalid timestamp")
+    return stamp
+
+
+def _audit_rows(client, issue_id, *command):
+    rows, diagnostics = client.run_json(list(command))
+    if (not isinstance(rows, list) or "truncat" in diagnostics.lower() or " cursor:" in diagnostics.lower()
+            or any(not isinstance(r, dict) or not r.get("id") or r.get("issue_id") != issue_id for r in rows)):
+        raise CollabError(f"Incomplete or unrelated {command[1]} data")
+    return rows
+
+
+def _open_question_ids(client, issue_id):
+    # In 0.17 --recent drops question fields. The default newest window can
+    # omit whole threads. --since retains the fields and caps individual rows.
+    comments = _audit_rows(client, issue_id, "issue", "comment", "list", issue_id,
+                           "--full", "--summary", "--since", "1970-01-01T00:00:00Z")
+    if len(comments) >= 2000:  # The CLI does not forward X-Comments-Truncated.
+        raise CollabError("Comment history may be truncated")
+    ids = [c["id"] for c in comments]
+    if not all(isinstance(i, str) for i in ids) or len(set(ids)) != len(ids):
+        raise CollabError("Invalid or duplicate comment IDs")
+    return [c["id"] for c in comments if c.get("question") and not c.get("deleted_at")
+            and not c.get("question_answered_at") and not c.get("question_answer_comment_id")]
+
+
+def _audit_signal(client, issue, entry, now, idle_seconds, open_children):
+    """Report observations only. An absent signal never authorizes a retry."""
+    key = issue["id"]
+    if type(issue.get("blocked_count")) is not int or issue["blocked_count"] < 0:
+        raise CollabError("Missing blocker count")
+    if issue["blocked_count"]:
+        entry["blocked_count"] = issue["blocked_count"]
+        return "dependency"
+    if issue["status"] == "blocked":
+        return "blocked"
+    if issue.get("assignee_type") == "member":
+        return "member"
+
+    runs = _audit_rows(client, key, "issue", "runs", key, "--active")
+    if runs:
+        entry["runs"] = []
+        long_running = False
+        for run in runs:
+            if run.get("status") not in ("queued", "dispatched", "running", "waiting_local_directory"):
+                raise CollabError("Unexpected active run status")
+            entry["runs"].append({k: run.get(k) for k in ("id", "status", "started_at")})
+            if run["status"] == "running":
+                started = _audit_time(run.get("started_at") or run.get("created_at"))
+                long_running |= (now - started).total_seconds() >= idle_seconds
+        return "check_progress" if long_running else "in_flight"
+
+    if entry.get("question_ids"):
+        return "question"
+
+    wakeups = _audit_rows(client, key, "issue", "wakeup", "list", key)
+    for rule in wakeups:
+        if type(rule.get("enabled")) is not bool:
+            raise CollabError("Unknown wakeup state")
+        if not rule["enabled"] or rule.get("paused_reason") or rule.get("timed_out_at"):
+            continue
+        if rule.get("expires_at") is not None and _audit_time(rule["expires_at"]) <= now:
+            continue
+        entry.setdefault("wakeup_ids", []).append(rule["id"])
+        if rule.get("last_error"):
+            entry["wakeup_error"] = True
+    if entry.get("wakeup_ids"):
+        return "check_wakeup" if entry.get("wakeup_error") else "wakeup"
+    if open_children:
+        entry["open_children"] = open_children
+        return "check_children"
+    if not issue.get("assignee_id"):
+        return "unassigned"
+    if issue["status"] == "in_review":
+        return "check_review"
+    return "check_handoff" if issue["status"] in ("in_progress", "todo") else "check_workflow"
+
+
+def cmd_project_audit(client, args):
+    # Short IDs cause the CLI to enumerate other projects before resolving the prefix.
+    if not UUID_RE.fullmatch(args.project) or args.idle_hours < 0:
+        raise CollabError("Supply a full project UUID and non-negative --idle-hours")
+    workspace = getattr(args, "workspace_id", None) or os.getenv("MULTICA_WORKSPACE_ID")
+    project, _ = client.run_json(["project", "get", args.project.lower()])
+    if (not isinstance(project, dict) or project.get("id") != args.project.lower()
+            or not isinstance(project.get("workspace_id"), str) or not UUID_RE.fullmatch(project["workspace_id"])
+            or not project.get("status")
+            or (workspace and project["workspace_id"] != workspace)):
+        raise CollabError("Cannot verify project and workspace")
+    now = datetime.now(timezone.utc)
+    idle_seconds = args.idle_hours * 3600
+    inactive = project.get("archived_at") or project["status"] in ("paused", "cancelled", "completed")
+    rows = _project_inventory(client, project)
+    children = Counter(i["parent_issue_id"] for i in rows if i.get("parent_issue_id")
+                       and i.get("status_category") not in TERMINAL_CATEGORIES)
+    counts = Counter()
+    details = []
+    for issue in rows:
+        category = issue.get("status_category")
+        if category in TERMINAL_CATEGORIES:
+            counts["terminal"] += 1
+            continue
+        draft = issue.get("status") == "backlog" and not issue.get("assignee_id")
+        if draft and idle_seconds:
+            counts["backlog"] += 1
+            continue
+        entry = {k: issue.get(k) for k in ("id", "identifier", "status", "assignee_type", "assignee_id")}
+        try:
+            if not category or not issue.get("status"):
+                raise CollabError("Missing issue status or category")
+            field = "last_activity_at" if issue.get("last_activity_at") is not None else "updated_at"
+            stamp = _audit_time(issue.get(field))
+            if idle_seconds and (now - stamp).total_seconds() < idle_seconds:
+                counts["recent"] += 1
+                continue
+            entry[field] = issue[field]
+            # A full sweep checks cards even where execution is deliberately parked.
+            if not inactive or idle_seconds == 0:
+                questions = _open_question_ids(client, issue["id"])
+                if questions:
+                    entry["question_ids"] = questions
+            if inactive:
+                signal = "inactive_project"
+            elif draft:
+                signal = "backlog"
+            else:
+                signal = _audit_signal(client, issue, entry, now, idle_seconds, children[issue["id"]])
+        except CollabError as error:
+            signal = "unknown"
+            entry["error"] = str(error)
+        entry["signal"] = signal
+        counts[signal] += 1
+        details.append(entry)
+    return {"project_id": project["id"], "workspace_id": project["workspace_id"],
+            "project_status": project["status"], "archived": bool(project.get("archived_at")),
+            "as_of": now.isoformat(), "idle_hours": args.idle_hours,
+            "complete": not counts["unknown"], "listed": len(rows), "counts": counts, "issues": details}
+
+
+def _compare_repair(git_state, previous):
+    """Describe a committed delta. Whether it addresses a finding needs independent evidence."""
+    candidate = git_state and git_state.get("head_sha")
+    if not candidate or not re.fullmatch(r"[0-9a-f]{40}|[0-9a-f]{64}", previous):
+        raise CollabError("Repair comparison needs a full previous candidate commit ID and a local HEAD")
+    repo = git_state["repo"]
+    ref = _git_run(repo, "--no-replace-objects", "rev-parse", "--verify", previous + "^{commit}")
+    if ref.returncode or ref.stdout.strip() != previous:
+        raise CollabError("Cannot verify the previous candidate commit")
+    diff = _git_run(repo, "--no-replace-objects", "-c", "core.quotePath=true", "diff",
+                    "--no-relative", "--no-ext-diff", "--no-textconv", "--no-renames", "--ignore-submodules=none",
+                    "--name-only", previous, candidate, "--")
+    if diff.returncode:
+        raise CollabError("Cannot compare candidate commits")
+    paths = diff.stdout.splitlines()
+    return {"previous_sha": previous, "candidate_sha": candidate, "same_commit": previous == candidate,
+            "same_tree": not paths, "changed_files": len(paths), "paths": paths[:20]}
 
 
 def cmd_preflight(client, args):
@@ -1238,6 +1447,9 @@ def cmd_preflight(client, args):
         "redlines": redlines_summary,
         "ledger": ledger_summary,
     }
+
+    if getattr(args, "previous_candidate", None) is not None:
+        result["repair"] = _compare_repair(git_state, args.previous_candidate)
 
     pins = issue.get("pinned_comments")
     if isinstance(pins, list):
@@ -1367,7 +1579,7 @@ def build_parser():
 
     parser = argparse.ArgumentParser(
         prog="multica_collab.py",
-        description="Deterministic Multica 0.13.0+ collaboration helper (preflight, typed state, redlines, land, ledger).",
+        description="Multica collaboration helper (preflight, project audit, typed state, redlines, land, ledger).",
         parents=[common],
     )
     subparsers = parser.add_subparsers(dest="subcommand", required=True)
@@ -1376,6 +1588,12 @@ def build_parser():
     p_pre.add_argument("--issue", required=True, help="Issue UUID or identifier (e.g. MUL-42)")
     p_pre.add_argument("--repo", default=None, help="Local Git worktree/repository directory (default: CWD)")
     p_pre.add_argument("--no-git", action="store_true", help="Skip local Git inspection for non-code/research issues")
+    p_pre.add_argument("--previous-candidate", help="Compare the last examined full commit ID with the checkout's committed HEAD")
+
+    audit = subparsers.add_parser("project-audit", parents=[common], help="Read quiet project issues and check runs and waits (0.17+)")
+    audit.add_argument("--project", required=True, help="Exact Multica project ID")
+    audit.add_argument("--idle-hours", type=int, default=24,
+                       help="Minimum hours since activity (default 24). Use 0 to check question cards on all visible nonterminal issues.")
 
     p_get = subparsers.add_parser("state-get", parents=[common], help="Read issue metadata map or a single typed key")
     p_get.add_argument("--issue", required=True, help="Issue UUID or identifier")
@@ -1447,6 +1665,8 @@ def main(argv=None):
     try:
         if args.subcommand == "preflight":
             result = cmd_preflight(client, args)
+        elif args.subcommand == "project-audit":
+            result = cmd_project_audit(client, args)
         elif args.subcommand == "state-get":
             result = cmd_state_get(client, args)
         elif args.subcommand == "state-set":
@@ -1467,7 +1687,7 @@ def main(argv=None):
         print(json.dumps(result, indent=2, ensure_ascii=False))
     else:
         print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
-    return 0
+    return 1 if args.subcommand == "project-audit" and not result["complete"] else 0
 
 
 if __name__ == "__main__":

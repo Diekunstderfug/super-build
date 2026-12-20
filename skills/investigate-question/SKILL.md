@@ -14,7 +14,7 @@ description: Investigate technical or scientific questions, explain sources, com
 | Landscape / comparison | Define approach families and shared comparison axes. | Grounded comparison, coverage gaps, incomparable claims. |
 | Decision research | Test approaches against the real operating constraint. | Recommendation or deferral + assumptions & discriminating check. |
 
-Infer mode and depth from context, letting questions evolve without forcing an upfront hypothesis or product plan (use `review-paper` for deep PDF dissection when bound; this skill runs standalone for source inquiry). Track multi-output tasks in a compact task-level scope table with explicit input/capability/resource bounds. Honor the shared paper `"review and benchmark"` non-execution rule in `agents/common.md` (paper-reported comparison first; propose a bounded technical run for human decision rather than coding or running experiments unprompted, keeping authorized runs separate from reported values and plans).
+Infer mode and depth from context, letting questions evolve without forcing an upfront hypothesis or product plan (use `review-paper` for deep PDF dissection when bound; this skill runs standalone for source inquiry). Track multi-output tasks in a compact task-level scope table with explicit input/capability/resource bounds. Honor the shared paper `"review and benchmark"` non-execution rule in your shared working contract (paper-reported comparison first; propose a bounded technical run for human decision rather than coding or running experiments unprompted, keeping authorized runs separate from reported values and plans).
 
 ## Gather, examine, and synthesize evidence
 
@@ -25,7 +25,7 @@ Use [search and synthesis methods](references/inquiry-methods.md) for retrieval,
 4. Compare options on shared axes while keeping incompatible workloads, baselines, metrics, and assumptions unranked.
 5. Pursue informative branches and prune dead ends with logged reasons.
 
-Checkpoint learning and open branches within resource bounds without arbitrary source, length, or turn quotas. Converge in chat with evidence-backed findings, viable alternatives, disagreements, confidence, view-changing evidence, limits, recommendation (continue inquiry, gather data, or take no engineering action), and next decision—distinguishing interim resource-bound stops from finished scope, reconciling all requested deliverables, keeping any persistent study notes in one canonical repo-tracked file or shared workspace doc, and formatting inline tables/visuals/attachments per `agents/common.md` (never status-only closes or uploaded-file substitutes).
+Checkpoint learning and open branches within resource bounds without arbitrary source, length, or turn quotas. Converge in chat with evidence-backed findings, viable alternatives, disagreements, confidence, view-changing evidence, limits, recommendation (continue inquiry, gather data, or take no engineering action), and next decision—distinguishing interim resource-bound stops from finished scope, reconciling all requested deliverables, keeping any persistent study notes in one canonical repo-tracked file or shared workspace doc, and formatting inline tables/visuals/attachments per your shared working contract (never status-only closes or uploaded-file substitutes).
 
 ## Recommendations and handoff
 

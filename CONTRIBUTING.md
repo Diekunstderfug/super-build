@@ -10,6 +10,6 @@ Run `python3 -B scripts/prepare.py` after editing profiles, skills, or squad pol
 
 Keep credentials, workspace identifiers, raw user conversations, execution logs, and private project examples out of contributions. Use generic or explicitly shareable evidence. Preserve source attribution when adapting external material.
 
-Store local audit records and project-specific evidence in the ignored `obsolete/` folder. Follow the [publication checks](docs/publication.md) before sharing a source archive or changing repository visibility.
+Store local audit records and project-specific evidence in the ignored `obsolete/` folder. Place new documentation by the rules in the [documentation index](docs/README.md#where-new-documents-go). Follow the [publication checks](docs/guides/publication.md) before sharing a source archive or changing repository visibility.
 
 Pilot before claiming faster or cheaper operation. Compare task outcomes and avoidable coordination using Multica’s existing run history. Prefer evidence quality and useful progress over prompt word-count targets or the fewest possible agents.

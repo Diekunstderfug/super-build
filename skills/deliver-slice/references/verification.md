@@ -33,3 +33,9 @@ Supply task/criteria, exact revision/diff, requirements/design and gate scope, c
 - **Owner & closure check**: repair owner and observable closure test.
 
 Keep suggestions separate and consolidate overlapping defects. Authors repair and re-run affected checks; reviewers verify closure and plausible regressions without re-running unrelated expensive suites unless justified (a reviewer authoring a substantive production fix becomes its author and requires another qualified reviewer). Preserve per-problem repair attempts and check history across reassignments (initial review, local red/green loops, and exploration are exempt; record why the approach changed and preserve prior attempts). Implementation `PASS` neither proves scientific claims nor grants release authority—state exact judgments covered.
+
+## Inspect the rendered interface
+
+Capture the states that show the change during the browser or device check. For a keyboard focus fix, press Tab to reach the same control on both revisions and show the focus ring in context. Match the viewport, zoom, theme and synthetic data. For a new screen show the working state. If the baseline cannot be reproduced, label the candidate alone and leave the comparison open.
+
+Open the images at a readable size. Check the intended state is visible and safe to share. Tie each view to its revision and refresh affected views after repairs. An independent reviewer checks the images against the candidate and criteria, reproducing uncertain states as needed. Keep interaction checks alongside the pictures. A focus ring in one frame cannot establish the full Tab order.

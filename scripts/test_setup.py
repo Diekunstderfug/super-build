@@ -1,13 +1,14 @@
 """Unified setup checks with a fake CLI and mocked host provisioning."""
 import contextlib
+import copy
 import io
 import json
 import os
-from pathlib import Path
 import shutil
 import sys
 import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import setup
@@ -42,9 +43,10 @@ class SetupTests(unittest.TestCase):
         self.db = self.folder / 'db.json'
         patch.dict(os.environ, {'PATH': str(self.folder) + os.pathsep + os.environ['PATH'], 'FAKE_DB': str(self.db)}).start()
 
-    def invoke(self, *args, **env_extra):
+    def invoke(self, *args, default_config=False, **env_extra):
         buf = io.StringIO()
-        with patch.dict(os.environ, env_extra), patch.object(sys, 'argv', ['setup.py', '--config', str(self.config_file), *args]), contextlib.redirect_stdout(buf):
+        config = [] if default_config else ['--config', str(self.config_file)]
+        with patch.dict(os.environ, env_extra), patch.object(sys, 'argv', ['setup.py', *config, *args]), contextlib.redirect_stdout(buf):
             setup.main()
         return buf.getvalue()
 
@@ -93,9 +95,11 @@ class SetupTests(unittest.TestCase):
             self.assertIn('Runtime: runtime-1', out)
 
     def test_host_failure_prevents_workspace_mutation(self):
-        with patch.object(setup.bootstrap_tools, 'install', side_effect=setup.bootstrap_tools.BootstrapError('offline')):
-            with self.assertRaises(setup.bootstrap_tools.BootstrapError):
-                self.invoke('--apply')
+        with (
+            patch.object(setup.bootstrap_tools, 'install', side_effect=setup.bootstrap_tools.BootstrapError('offline')),
+            self.assertRaises(setup.bootstrap_tools.BootstrapError),
+        ):
+            self.invoke('--apply')
         self.assertEqual(json.loads(self.db.read_text())['writes'], 0)
 
     def test_unmapped_remote_runtime_is_rejected(self):
@@ -130,8 +134,151 @@ class SetupTests(unittest.TestCase):
         self.invoke('--remote-only', '--apply')
         self.invoke('--remote-only', '--doctor')
 
+    def test_content_only_refresh_preserves_workspace_settings_and_runtime_prompts(self):
+        with patch.object(setup.bootstrap_tools, 'install', return_value={'state': 'host-checked'}):
+            self.invoke('--apply')
+        expected = json.loads(self.db.read_text())
+        lead = next(a for a in expected['agents'] if a['name'] == 'Lead')
+        self.assertIn('Runtime tools provisioned', lead['instructions'])
+        lead.update(description='Local coordinator', model='custom-model', thinking_level='xhigh', max_concurrent_tasks=7)
+        lead['skills'].append('custom-skill')
+        scout = next(a for a in expected['agents'] if a['name'] == 'Scout')
+        scout.update(runtime_id='runtime-2', instructions=(setup.install_multica.BUNDLE / 'agents/scout.md').read_text())
+        next(a for a in expected['agents'] if a['name'] == 'Advisor')['runtime_id'] = None
+        squad, second = expected['squads']
+        squad['members'].extend([
+            {'member_type': 'member', 'member_id': 'human', 'role': 'observer'},
+            {'member_type': 'agent', 'member_id': scout['id'], 'role': 'guest'},
+        ])
+        squad['members'][0]['role'] = 'custom role'
+        skill = next(s for s in expected['skills'] if s['files'])
+
+        before = copy.deepcopy(expected)
+        old_skill = next(s for s in before['skills'] if s['id'] == skill['id'])
+        old_skill['content'] = old_skill['files'][0]['content'] = 'stale'
+        for agent in before['agents']:
+            if agent['id'] in (lead['id'], scout['id']):
+                agent['instructions'] = 'stale\n' + agent['instructions']
+        before['squads'][0]['instructions'] = 'stale'
+        before['squads'][1]['handoff_mode'] = 'leader'
+        self.db.write_text(json.dumps(before))
+        self.config_file.write_text(
+            '[multica]\nworkspace_id="workspace-1"\nsquad_profiles=["software-delivery","open-research"]\n'
+            'public_to_workspace=true\nmax_concurrent_tasks=3\n'
+            '[runtime_map]\nlead="runtime-2"\n[model_map]\nlead="ignored"\n[thinking_map]\nlead="low"\n'
+            '[runtime_concurrency]\nruntime-1=2\n'
+            f'[native]\nskill_directories=["{self.folder / "native"}"]\n'
+        )
+        for module, method in ((setup.bootstrap_tools, 'install'), (setup.bootstrap_tools, 'doctor'),
+                               (setup, 'native_plan'), (setup, '_discover_local_runtimes')):
+            patch.object(module, method, side_effect=AssertionError(method)).start()
+
+        state_dir = setup.ROOT / '.multica/setup'
+        snapshots = set(state_dir.glob('*.before.json'))
+        plan = self.invoke('--content-only', '--plan')
+        self.assertIn('skill bindings for Lead', plan)
+        self.assertNotIn('ignored', plan)
+        for summary in ('skills create=0 update=1', 'agents create=0 update=2', 'squads create=0 update=2'):
+            self.assertIn(summary, plan)
+        with self.assertRaisesRegex(ValueError, 'handoff_mode.*direct'):
+            self.invoke('--content-only', '--doctor')
+        self.assertEqual(json.loads(self.db.read_text()), before)
+        self.assertEqual(set(state_dir.glob('*.before.json')), snapshots)
+
+        with patch.object(setup.install_multica, 'cli', wraps=setup.install_multica.cli) as cli:
+            self.invoke('--content-only', '--apply')
+        commands = [call.args[1] for call in cli.call_args_list]
+        writes = [c for c in commands if not setup.install_multica.is_read_only(c)]
+        attachment = skill['files'][0]
+        source = f'skills/{skill["name"]}'
+        self.assertCountEqual(writes, [
+            ['skill', 'update', skill['id'], '--description', skill['description'], '--content-file',
+             f'{source}/SKILL.md', '--base-revision', str(skill['revision'])],
+            ['skill', 'files', 'upsert', skill['id'], '--path', attachment['path'], '--content-file',
+             f'{source}/{attachment["path"]}', '--base-revision', str(skill['revision'] + 1)],
+            *[['agent', 'update', a['id'], '--instructions', a['instructions']] for a in (lead, scout)],
+            *[['squad', 'update', s['id'], '--instructions', s['instructions'], '--handoff-mode', 'direct']
+              for s in (squad, second)],
+        ])
+        for command in writes:
+            kind = command[0]
+            object_id = command[3] if command[1] == 'files' else command[2]
+            later = commands[commands.index(command) + 1:]
+            self.assertIn([kind, 'get', object_id], [c[:3] for c in later])
+
+        skill['revision'] += 2
+        expected['writes'] += len(writes)
+        self.assertEqual(json.loads(self.db.read_text()), expected)
+        new_snapshots = set(state_dir.glob('*.before.json')) - snapshots
+        self.assertEqual(len(new_snapshots), 1)
+        saved = json.loads(next(iter(new_snapshots)).read_text())
+        self.assertEqual(saved['skills'], before['skills'])
+        self.assertEqual(saved['squads'], before['squads'])
+        self.assertEqual(saved['agents'], [
+            {**a, 'skills': [{'skill_id': sid} for sid in a['skills']]} for a in before['agents']
+        ])
+
+        self.invoke('--content-only', '--doctor')
+        self.config_file.rename(setup.ROOT / 'setup.local.toml')
+        self.invoke('--content-only', '--apply', default_config=True)
+        self.assertEqual(json.loads(self.db.read_text()), expected)
+        self.assertEqual(set(state_dir.glob('*.before.json')), snapshots | new_snapshots)
+
+    def test_content_only_never_falls_back_to_another_workspace(self):
+        self.config_file.write_text('[multica]\n')
+        with self.assertRaisesRegex(ValueError, 'workspace_id'):
+            self.invoke('--content-only', '--apply')
+        self.assertFalse(self.db.exists())
+
+    def test_content_only_rejects_creation_and_deletion_before_any_writes(self):
+        self.invoke('--remote-only', '--apply')
+        baseline = json.loads(self.db.read_text())
+        baseline['skills'][0]['content'] = 'also needs an update'
+        for missing in ('skills', 'agents', 'squads', None):
+            with self.subTest(missing=missing):
+                db = copy.deepcopy(baseline)
+                if missing:
+                    db[missing].pop()
+                else:
+                    db['skills'][-1]['files'].append({'id': 'extra', 'path': 'local.md', 'content': 'keep'})
+                self.db.write_text(json.dumps(db))
+                reason = 'Missing' if missing else 'cannot delete.*local.md'
+                with self.assertRaisesRegex(setup.install_multica.InstallError, reason):
+                    self.invoke('--content-only', '--apply')
+                self.assertEqual(json.loads(self.db.read_text()), db)
+
+    def test_content_only_checks_actual_model_after_prompt_update(self):
+        self.invoke('--remote-only', '--apply')
+        db = json.loads(self.db.read_text())
+        lead = next(a for a in db['agents'] if a['name'] == 'Lead')
+        lead.update(instructions='previous prompt', model='pinned')
+        self.db.write_text(json.dumps(db))
+        original_cli = setup.install_multica.cli
+
+        def change_model(args, command, **options):
+            response = original_cli(args, command, **options)
+            if command[:3] == ['agent', 'update', lead['id']]:
+                state = json.loads(self.db.read_text())
+                next(a for a in state['agents'] if a['id'] == lead['id'])['model'] = 'unexpected'
+                self.db.write_text(json.dumps(state))
+            return response
+
+        with (
+            patch.object(setup.install_multica, 'cli', side_effect=change_model),
+            self.assertRaisesRegex(setup.install_multica.InstallError, 'Protected configuration.*Lead'),
+        ):
+            self.invoke('--content-only', '--apply')
+        self.assertEqual(json.loads(self.db.read_text())['writes'], db['writes'] + 1)
+
     def test_example_config_parses_with_safe_defaults(self):
-        data, args, profiles, _, _ = setup.config(REPO_ROOT / 'setup.example.toml')
+        data, args, profiles, root, _ = setup.config(REPO_ROOT / 'setup.example.toml')
+        self.assertEqual(root, setup.bootstrap_tools.DEFAULT_ROOT)
+        self.assertEqual(args.runtime_context, {})
+        self.config_file.write_text('[host]\nresearch=false\n')
+        self.assertEqual(setup.config(self.config_file)[3], root)
+        context = setup._build_runtime_context(root, False)
+        self.assertIn('.venv/bin/ruff', context)
+        self.assertIn(str(setup.bootstrap_tools.target(root) / 'venv/bin'), context)
         self.assertIs(data['multica']['public_to_workspace'], False)
         self.assertIs(args.public_to_workspace, False)
         self.assertIs(args.update_existing, False)
@@ -211,10 +358,12 @@ class SetupTests(unittest.TestCase):
         target = setup.bootstrap_tools.target(tool_root, False)
         target.parent.mkdir(parents=True)
         target.write_text('not a directory', encoding='utf-8')
-        with patch.object(setup.bootstrap_tools.sys, 'platform', 'linux'), \
-             patch.object(setup.bootstrap_tools.sys, 'version_info', (3, 12, 0)):
-            with self.assertRaisesRegex(setup.bootstrap_tools.BootstrapError, 'not a directory'):
-                setup.bootstrap_tools.install(tool_root, False)
+        with (
+            patch.object(setup.bootstrap_tools.sys, 'platform', 'linux'),
+            patch.object(setup.bootstrap_tools.sys, 'version_info', (3, 12, 0)),
+            self.assertRaisesRegex(setup.bootstrap_tools.BootstrapError, 'not a directory'),
+        ):
+            setup.bootstrap_tools.install(tool_root, False)
 
 
 if __name__ == '__main__':

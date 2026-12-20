@@ -1,12 +1,11 @@
-#!/usr/bin/env python3
 """Real-tool fixtures in a disposable directory, never in a user's project."""
 import argparse
-from pathlib import Path
 import shlex
 import tempfile
-
-from quality_check import read_edn, assess, execute
 import time
+from pathlib import Path
+
+from quality_check import assess, execute, read_edn
 
 
 def smoke(binary):
@@ -24,6 +23,10 @@ def smoke(binary):
             if code != expected:
                 raise AssertionError(f'{Path(str(args[0])).name}: expected {expected}, got {code}: ' + (root / 'last.log').read_text()[-2000:])
 
+        (root / 'unused.py').write_text('import os\n')
+        call([binary / 'ruff', 'check', '--isolated', '--no-cache', 'subject.py'])
+        call([binary / 'ruff', 'check', '--isolated', '--no-cache', 'unused.py'], 1)
+        assert 'F401' in (root / 'last.log').read_text(), 'Unused import was missed'
         call([binary / 'crapper', '--no-coverage', 'subject.py'])
         crap = read_edn(root / '.metrics/crap.edn')
         assert crap['entries'], 'Parser did not analyze the fixture'
@@ -51,8 +54,8 @@ def smoke(binary):
         except ImportError:
             pass
         else:
-            import pypdfium2
             import matplotlib
+            import pypdfium2
             matplotlib.use('Agg')
             import matplotlib.pyplot as plt
             import numpy as np
@@ -67,7 +70,7 @@ def smoke(binary):
             plt.plot(np.array([0, 1]), np.array([0, 1]))
             plt.savefig(root / 'plot.png'); plt.close()
             assert (root / 'plot.png').stat().st_size > 0
-    print('Real-tool fixtures passed: parsed code, missing coverage, duplicates, surviving mutant, failed baseline, zero analysis, and optional PDF/plot capability.')
+    print('Real-tool fixtures passed: Ruff clean/F401, parsed code, missing coverage, duplicates, surviving mutant, failed baseline, zero analysis, and optional PDF/plot capability.')
 
 
 if __name__ == '__main__':

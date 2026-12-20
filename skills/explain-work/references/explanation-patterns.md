@@ -24,5 +24,5 @@ Check each link's evidence boundary without skipping steps (e.g., note retrieval
 
 ## Optional teaching & inconclusive results
 
-- **Teaching**: Ground concrete mechanisms in the reader's context before shorthand, note where analogies break, and offer one optional application question (e.g., invalid-input behavior)—answering directly if preferred and never generating course files, quizzes, or mastery claims.
+- **Teaching** — Start with a concrete mechanism from the reader's context before introducing shorthand. Explain where any analogy breaks down. If the reader wants practice, offer one optional application. Use their reply to locate the step that needs clarification and change the example accordingly. If they think a rejected input was saved, trace that input to the rejection point and compare the stored state before and after. Answer directly when they prefer. Avoid unrequested course files, repeated quizzes and claims of mastery.
 - **Inconclusive / negative results**: Separate question, observed evidence, open uncertainty, and current decision impact—preserving valid negative findings instead of inventing benefits, requirements, or extra loops.

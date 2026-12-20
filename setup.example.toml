@@ -3,7 +3,9 @@
 # can be discovered from the daemon when unambiguous.
 # You can also add `project_id`, `[[resources]]`, and `[[autopilots]]` in this same file
 # and pass it to `scripts/configure_project.py --config setup.local.toml`.
-# Pass `--update-existing` to `scripts/setup.py` to refresh without editing this file.
+# Routine prompt/skill refresh: python3 -B scripts/setup.py --content-only --apply
+# Only workspace_id, profile and squad_profiles are used in that mode.
+# Use --update-existing for a full configuration refresh, including bindings.
 [multica]
 workspace_id = "REPLACE-WITH-NEW-WORKSPACE-UUID"
 runtime_id = "REPLACE-WITH-RUNTIME-UUID-FROM-THAT-WORKSPACE"
@@ -22,7 +24,8 @@ public_to_workspace = false
 [host]
 # This is an explicit placement declaration, not something inferred from an ID.
 local_runtime_ids = ["REPLACE-WITH-RUNTIME-UUID-FROM-THAT-WORKSPACE"]
-tool_root = ".multica/tools"
+# Shared by checkouts on this account. A relative override is resolved from Super Build.
+tool_root = "~/.local/share/super-build/tools"
 research = true
 
 # Optional role overrides; every ID must belong to the selected workspace and

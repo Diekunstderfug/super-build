@@ -8,9 +8,9 @@ Separate research, design, and delivery squads when distinct loops clarify think
 | Engineering design | What should we build, why, and how will increments work? | PRD, architecture/decisions, MVP roadmap + exit evidence, readiness gate, and remaining assumptions (may share one living doc). | Focused investigation, bounded spike, delivery, or decision not to build. |
 | Software delivery | Can we implement and verify that slice under target conditions? | Validated upstream PRD/design/roadmap, exact candidate, executed checks, scoped independent review, ops evidence, and limits. | Repair, revisit disproven design, next slice, or authorized release. |
 
-The mixed Research and Engineering (`Engineering Practice`) squad preserves single-task continuity, Analytics to Engineering (`Analytics Engineering`) handles measurement-led changes, and RSI Iteration (`rsi-loop`) runs bounded multi-round improvement under an Immutable Mandate—all drawing from the same catalog of ten roles and sixteen skills.
+The mixed Research and Engineering (`Engineering Practice`) squad preserves single-task continuity, Analytics to Engineering (`Analytics Engineering`) handles measurement-led changes, and RSI Iteration (`rsi-loop`) runs bounded multi-round improvement under an Immutable Mandate—all drawing from the same catalog of ten roles and seventeen skills.
 
-Choose the route from the user’s requested outcome. Clarify consequential ambiguity once. Reuse prior approvals and the [engineering decision rules](workflow.md#required-engineering-phases) where relevant.
+Choose the route from the user’s requested outcome. Clarify consequential ambiguity once. Reuse prior approvals and the [engineering decision rules](rules.md#required-engineering-phases) where relevant.
 
 ## Give explanation its own owner
 
@@ -40,7 +40,7 @@ Before handing a slice to delivery, establish:
 - Blocking unknowns versus accepted assumptions and later-increment items.
 - Receiving owner, exact inputs, authority, any explicit limits and return route.
 
-Keep these decisions in the [living engineering brief](../templates/engineering-brief.md) or named project PRD/design/roadmap sections (supported by the [design brief](../skills/design-solution/templates/design-brief.md)). Store canonical docs in the workspace and explain the design substantively in chat using inline workspace code paths (`path/to/doc.md`, never clickable `file://` links), decisive excerpts, fenced `mermaid`/`html` visuals, or focused attachments (`multica issue comment add <issue-id> --attachment <path>` on issues, `multica attachment upload <path> [--task <id>]` in Chat, adding `--allow-external-file` outside task `CWD`)—task lists or attachment inventories never replace the review surface, and `"Ready to implement"` certifies proposal readiness, not verified code or release readiness.
+Keep these decisions in the [living engineering brief](../../templates/engineering-brief.md) or named project PRD/design/roadmap sections (supported by the [design brief](../../skills/design-solution/templates/design-brief.md)). Store canonical docs in the workspace and explain the design substantively in chat using inline workspace code paths (`path/to/doc.md`, never clickable `file://` links), decisive excerpts, fenced `mermaid`/`html` visuals, or focused attachments (`multica issue comment add <issue-id> --attachment <path>` on issues, `multica attachment upload <path> [--task <id>]` in Chat, adding `--allow-external-file` outside task `CWD`)—task lists or attachment inventories never replace the review surface, and `"Ready to implement"` certifies proposal readiness, not verified code or release readiness.
 
 Aim increments at the intended operating environment, reopening affected decisions whenever evidence disproves a premise or shifts the objective while preserving valid evidence and repair history.
 

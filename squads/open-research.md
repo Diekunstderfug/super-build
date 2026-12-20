@@ -25,6 +25,8 @@ After delivery, optionally propose a bounded technical benchmark—question, sco
 
 ## Outcomes and engineering handoff
 
-Close with a substantive chat synthesis covering question/coverage, source-backed conclusions, mechanism/analytical reasoning, disagreements, uncertainty/limits, relevance, and design-relevant assumptions—reporting partial scope and next decisions at resource bounds.
+Give the research discussion in chat. State the question, what was covered and what the sources establish. Explain the mechanism or analysis behind the conclusion. Where credible sources disagree, show the strongest evidence on each side and check whether definitions, populations, baselines or conditions account for the difference. Say what remains uncertain and how it affects the reader's intended use.
+
+When the findings inform a design, distinguish direct evidence from assumptions needed to transfer the result. For example, a speedup measured on batched requests may depend on concurrency the target workload never reaches. Explain which design choice the evidence supports, where it stops applying and what observation would change the recommendation. At resource limits, deliver the supported portion and identify the unresolved scope and next decision.
 
 When prototyping or implementation is warranted, return a handoff proposal covering test question, source-backed rationale, assumptions, required data/access, bounded experiment, expected learning, and engineering risks. Transition to a hybrid or engineering squad only within user authority: substantial new benchmark or harness code requires **Software Engineer** and **Test & Code Review Engineer** via explicit engineering handoff while **Analyst** keeps the measurement contract and **Verifier** assesses consequential empirical claims. This roster never acquires software roles merely by requesting them.

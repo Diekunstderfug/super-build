@@ -1,6 +1,7 @@
 """Single registry for generated roles, skill bindings and squad membership."""
 
-SHARED_SKILLS = ('multica-collab', 'team-memory')
+COLLABORATION_SKILL = 'multica-collab'
+SHARED_SKILLS = (COLLABORATION_SKILL, 'team-memory', 'check-host-resources')
 
 SPECS = {
     'lead': ('Lead', ['frame-problem', 'plan-work', 'rsi-cycle', *SHARED_SKILLS], 'Coordinates specialist work and human decisions'),

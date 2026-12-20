@@ -16,6 +16,18 @@ Use the installed `multica-platform` references and command help for native opti
 | Slice / squad coordination | `phase` (`string`), `output_language` (`string`, e.g. `zh-CN` / `en`), `candidate_sha` and `reviewed_sha` (`string`), `repair_cycles_used` (`number`), `canonical_doc_id` (`string`), `dispatch_comment_id` (`string`), `expected_returns` (`number`), `last_processed_comment_id` (`string`) |
 | Advisor & RSI state | `advisor_severity` (`string`: `none\|nit\|concern\|blocker\|consumed`), `advisor_last_comment_id` (`string`), `advisor_recommend` (`string`), `advisor_notes` (`string`), `autonomy_mode` (`string`: `off\|observe\|auto`), `target_branch` (`string`), `cycle` (`number`), `auto_cycle_limit` (positive `number`, default 2), `landed_sha` (`string`), `key_node_required` (`bool`), `redline_paths` (`string` JSON array), `redline_digest` (`string` SHA-256) |
 
+### Compare a repair
+
+Take the last examined commit for this finding from its review record. A prior failed review may have no `reviewed_sha`, which is reserved for a pass. Capture the full ID by tool and compare it with the checked-out repair.
+
+```bash
+python3 -B "$helper" preflight --issue "$issue" --repo "$repo" --previous-candidate "$previous"
+```
+
+Confirm `repair.candidate_sha` is the intended version. The comparison covers committed content only. `same_commit` and `same_tree` distinguish a repeat from a new commit with identical content. `changed_files` counts affected paths with renames split into removal and addition. `paths` shows at most 20. Inspect the actual diff and closure evidence for the finding, including changes outside that sample. A different commit or a dirty worktree alone proves no repair.
+
+If the comparison is unavailable, recover the versioned evidence before claiming a change. A new reproduction, corrected test input or newly available environment can warrant an independent check on unchanged code. Record what changed, the check and its outcome in the existing finding. Keep unchanged resubmissions and interrupted checks out of `repair_cycles_used`.
+
 ### Commit handoff
 
 Use the delivery issue for one candidate at a time. The examples assume Bash, authorized issue metadata access and `$helper` pointing to `multica_collab.py`. Otherwise use the corresponding versioned evidence files. Keep values in the shell or a scoped file across tool calls. Cite the issue, review and ledger location. Never retype a digest.

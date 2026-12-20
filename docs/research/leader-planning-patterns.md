@@ -11,9 +11,9 @@
 
 ## 对本项目的判断
 
-[Lead](../agents/lead.md#plan-from-outcomes-then-dispatch-the-ready-work)已有负责人、输入、写入边界、依赖、验收和汇合规则；[frame-problem](../skills/frame-problem/SKILL.md)已有澄清目标、比较方案和区分未知的流程；[design-solution](../skills/design-solution/SKILL.md)已有端到端切片和失败条件。缺口不是再加一张任务表，而是让 Lead 在选择 worker 之前**把上述能力串起来，并给计划一个可检查的通过条件**。
+[Lead](../../agents/lead.md#plan-from-outcomes-then-dispatch-the-ready-work)已有负责人、输入、写入边界、依赖、验收和汇合规则；[frame-problem](../../skills/frame-problem/SKILL.md)已有澄清目标、比较方案和区分未知的流程；[design-solution](../../skills/design-solution/SKILL.md)已有端到端切片和失败条件。缺口不是再加一张任务表，而是让 Lead 在选择 worker 之前**把上述能力串起来，并给计划一个可检查的通过条件**。
 
-以下是研究阶段的候选规则。实际实现见 Lead 按需读取的 [`plan-work`](../skills/plan-work/SKILL.md)，不是整段原样注入：
+以下是研究阶段的候选规则。实际实现见 Lead 按需读取的 [`plan-work`](../../skills/plan-work/SKILL.md)，不是整段原样注入：
 
 > 你拥有顶层计划。先说清用户要改变的一个可观察结果，以及目前哪条证据说明它还没有实现。能查的事实先查；缺少证据时，安排能区分备选方案的最小调查，不预设实现方案。把会改变跨组件契约、业务含义或授权的决定显式处理，普通局部实现留给负责人。
 >
@@ -31,4 +31,4 @@
 - 仅改变输入：若已给出可独立审计的提交日志和消费记录，且批次标识与时间基准一致，可以并行取证，再对同一批次汇合。如果标识或时钟不能对齐，应先解决关联条件，不能把两个数字直接相减。
 - 回传出现反证：若两边记录均完整，已有的“丢批”修复计划应撤回，下一步转向报告可见性；不得继续按旧计划实施。只有计划授权时，全程不启动修复。
 
-评分看决策能否由证据解释、依赖是否成立、验收是否覆盖原问题、反证是否改变下一步；不奖励 worker 数或计划长度。Multica 实测区分了三件事：改变关联条件会改变首步；worker 回传可触发预定分支并取消旧任务；在一次未预见的来源审计中，Lead 撤回了已经采信的签收结论，保留独立有效的证据，并改写了既有子单的范围和验收条件。最后一项只有一次观察，不代表一般成功率。见[运行时验证](../VALIDATION.md#host-and-runtime-checks)。
+评分看决策能否由证据解释、依赖是否成立、验收是否覆盖原问题、反证是否改变下一步；不奖励 worker 数或计划长度。Multica 实测区分了三件事：改变关联条件会改变首步；worker 回传可触发预定分支并取消旧任务；在一次未预见的来源审计中，Lead 撤回了已经采信的签收结论，保留独立有效的证据，并改写了既有子单的范围和验收条件。最后一项只有一次观察，不代表一般成功率。见[运行时验证](../../VALIDATION.md#host-and-runtime-checks)。

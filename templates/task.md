@@ -2,7 +2,7 @@
 
 Direct narrow questions need only one sentence; ask about planning versus a prototype only when it changes the outcome. Use the [quick MVP brief](quick-mvp.md) for a bounded demo, the [engineering brief](engineering-brief.md) for a roadmap, and [child work packages](work-package.md) for separately tracked outcomes when authorized.
 
-Use the mandatory [ID vocabulary](../docs/terminology.md) for applicable coordinated records (skip irrelevant categories). Keep outcome, `AC-`s, and any `OP-`/`FINDING-`s together here, citing `artifact link + ID` rather than copying specs into every comment.
+Use the mandatory [ID vocabulary](../docs/workflow/terminology.md) for applicable coordinated records (skip irrelevant categories). Keep outcome, `AC-`s, and any `OP-`/`FINDING-`s together here, citing `artifact link + ID` rather than copying specs into every comment.
 
 - **Outcome / provisional question:** trigger and current uncertainty.
 - **Selected mode and checkpoint:** `roadmap plan`, `roadmap execution`, `quick MVP test`, `inquiry/explanation`, or `quick correction`; record execution authority beyond planning and preserve existing user choices.
@@ -27,7 +27,7 @@ Post outcome, reasoning, decisive evidence/checks, limits, inline workspace code
 
 For inquiry checkpoints, record `question as understood → new evidence & contradictions → credible interpretations/options → useful branches → next inquiry or synthesis`, linking fuller analysis without flattening uncertainty into `PASS`/`FAIL`.
 
-Keep one [software review record](../docs/software-review-handoff.md#current-review-record) with the candidate, intended behavior, findings, repair history, checks, gaps and next decision. Consolidate related defects and verify the affected behavior after repair.
+Keep one [software review record](../docs/workflow/software-review-handoff.md#current-review-record) with the candidate, intended behavior, findings, repair history, checks, gaps and next decision. Consolidate related defects and verify the affected behavior after repair.
 
 `problem/FINDING ID | affected AC/BR/OP | candidate/evidence | active owner/run | failed repair rounds | approach | next action/resumption condition`
 

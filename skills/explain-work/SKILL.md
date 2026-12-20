@@ -7,7 +7,7 @@ description: Explain research, analysis, design, or code in terms of stakeholder
 
 ## Match reader, depth, and artifacts
 
-Identify what the reader needs to understand or decide and their baseline context, asking a question only when a missing distinction materially alters the explanation. Keep quick rundowns brief; if an explanation misses, shift framing or example rather than repeating terms longer, consulting [explanation patterns](references/explanation-patterns.md) for walkthroughs or contrasting audiences.
+Identify what the reader needs to understand or decide and their baseline context. Ask a question only when a missing distinction materially alters the explanation. Keep quick rundowns brief. If an explanation misses, use the reader's reply to change the framing or example. Consult [explanation patterns](references/explanation-patterns.md) for walkthroughs, different audiences, teaching follow-ups and inconclusive results.
 
 Inspect the backing artifact (task, paper, data/result, design, code/diff, test output, brief), preserving source/candidate identity and surfacing doc-vs-code mismatches. Keep **proposed**, **implemented**, **inspected**, **tested**, **measured**, and **verified** claims distinct (local tests prove neither adoption, production readiness, nor business impact); cite artifacts beside claims, flag evidence gaps, and present unbuilt designs as proposals rather than fictional builds.
 

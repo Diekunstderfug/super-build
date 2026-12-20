@@ -20,4 +20,4 @@
 
 [成员简报](https://github.com/multica-ai/multica/blob/v0.17.0/server/internal/handler/squad_briefing.go#L514-L530)要求作者避免自行邀请别人评审自己的产物。候选由既定工作流或 Lead 安排独立复核。需要汇总多方结论、遇阻、越界、接手人不明或可交付时，无点名回复交回 Lead。平台因交接上限或失败退回时，Lead 先查实际运行和证据，避免再派一遍。
 
-按 [ADR-4](0004-low-interruption.md) 评估用户实际收到的提醒。`direct` 控制成员回传后的路由，子单订阅与收件箱提醒仍由平台单独处理。保留用户约定的 PR 审阅和发布边界。验收见[交接场景](../pilot-acceptance.md#direct-handoff)。
+按 [ADR-4](0004-low-interruption.md) 评估用户实际收到的提醒。`direct` 控制成员回传后的路由，子单订阅与收件箱提醒仍由平台单独处理。保留用户约定的 PR 审阅和发布边界。验收见[交接场景](../workflow/pilot-acceptance.md#direct-handoff)。

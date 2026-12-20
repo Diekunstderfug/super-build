@@ -1,16 +1,10 @@
 # Configure Multica
 
-For automated host provisioning and pilot tickets, use [the setup guide](../../docs/new-workspace-pilot.md).
+This guide configures Super Build by hand, without the installer. For the installer, see [Set up and test a fresh workspace](../../docs/guides/new-workspace-pilot.md) or, for an existing workspace, [Install or refresh Multica configuration](../../docs/guides/multica-installation.md).
 
-For a CLI-assisted installation with separate preview and apply steps, see the [installation guide](../../docs/multica-installation.md). The instructions below describe the manual alternative and the pilot workflow.
-
-Configure the profiles and methods useful for your work. Single-owner work can go directly to a specialist; cross-specialty discovery, design, or delivery can go to the squad. Having ten available profiles does not require ten runs per task. Product Manager's explanation can be requested independently at any stage.
-
-The tool baseline is Multica CLI 0.13.0+. See [the 0.17 dispatch review](../../docs/multica-0.17-dispatch.md) for version-specific behavior and limits. Verify the actual prompts and callbacks separately in an authorized pilot.
+Configure only the roles and methods your work needs. Send single-owner work straight to a specialist and cross-specialty work to a squad. Ten profiles do not mean ten runs per task. The baseline is Multica CLI 0.13.0+; see the [0.17 dispatch review](../../docs/research/multica-0.17-dispatch.md) for version-specific behavior.
 
 ## Prepare and configure agents
-
-From the repository root:
 
 ```bash
 python3 -B scripts/prepare.py
@@ -23,79 +17,34 @@ multica squad list --output json
 multica skill list --output json
 ```
 
-Authenticate with `multica login` if needed. Select `multica workspace switch <workspace-id>`. Inspect existing objects before creating duplicates. Keep account output and credentials private.
+Authenticate with `multica login` if needed and select the workspace with `multica workspace switch <workspace-id>`. Inspect existing objects before creating duplicates. Keep account output and credentials private.
 
-On **Agents → New agent**, choose an online runtime, then paste the appropriate generated file into **Instructions**:
+For each role, open **Agents → New agent**, choose an online runtime and paste `build/multica/agents/<role>.md` into **Instructions** (`lead.md`, `scout.md`, `paper-reviewer.md`, `analyst.md`, `product-manager.md`, `systems-engineer.md`, `software-engineer.md`, `test-code-review-engineer.md`, `verifier.md`, `advisor.md`). The CLI accepts only inline `--instructions`, so pasting avoids shell-quoting mistakes. Description is display text; behavior belongs in Instructions. The same agent can answer direct requests and serve several squads.
 
-| Profile | File under `build/multica/agents/` | Responsibility |
-| --- | --- | --- |
-| Lead | `lead.md` | Coordinate specialists and decisions |
-| Scout | `scout.md` | Explore questions and evidence |
-| Paper reviewer | `paper-reviewer.md` | Explain mechanisms, inspect PDF evidence, critically review and compare papers |
-| Analyst | `analyst.md` | Explore data, compare explanations, and design valid experiments |
-| Product Manager | `product-manager.md` | Clarify stakeholder behavior and explain work, design, and project fit on demand |
-| Systems Engineer | `systems-engineer.md` | Domain models, system contracts and architecture |
-| Software Engineer | `software-engineer.md` | Authorized code, developer tests and repairs |
-| Test & Code Review Engineer | `test-code-review-engineer.md` | Independent software and test-quality review |
-| Verifier | `verifier.md` | Independently assess scientific, measurement and design evidence |
-| Advisor | `advisor.md` | Independent second opinion on hypotheses, plans and stop-or-continue ROI |
+Then set, in the UI or with `multica agent create`/`agent update` ([reference](https://multica.ai/docs/agents-create)):
 
-Generated files combine common evidence/ownership principles and role instructions. They contain no squad terminology dictionary, workflow sequence, or fixed repair counter. The same agent can answer direct requests and serve multiple squads. Set a supported model (`--model`), optional runtime reasoning effort (`--thinking-level`, e.g. Claude `low|medium|high|xhigh|max` or Codex catalog values), appropriate Access, and concurrency suited to independent work (`--max-concurrent-tasks` `1`–`50`, default `6`) and shared host capacity (`multica runtime concurrency <runtime-id> <limit|none> --output json`). In `Multica 0.13.0+`, these can be automated via `--model-map ROLE=MODEL`, `--thinking-map ROLE=LEVEL`, `--max-concurrent-tasks N`, and `--runtime-concurrency RUNTIME_ID=LIMIT` in `scripts/install_multica.py`, or `[model_map]`, `[thinking_map]`, `max_concurrent_tasks` under `[multica]`, and `[runtime_concurrency]` in `setup.local.toml`. `multica agent create` defaults to owner-private (`private`) access so only the creator can invoke the agent; in a shared team workspace, pass `--permission-mode public_to --public-to-workspace` on `multica agent create` or `multica agent update <agent-id>` (automated via `--public-to-workspace` in `scripts/install_multica.py` or `public_to_workspace = true` under `[multica]` in `setup.local.toml`). Description is display text; behavior belongs in Instructions. See [agent configuration](https://multica.ai/docs/agents-create).
-
-The CLI accepts `--instructions`, without an instruction-file flag; UI paste avoids shell quoting mistakes.
+- a supported `--model` and optional `--thinking-level` (for example Claude `low|medium|high|xhigh|max`);
+- `--max-concurrent-tasks` (`1`–`50`, default 6), and a shared host cap with `multica runtime concurrency <runtime-id> <limit|none> --output json`;
+- access: agents are owner-private by default, so in a shared team workspace pass `--permission-mode public_to --public-to-workspace`.
 
 ## Add methods selectively
 
-Import each complete `skills/<name>/` folder through **Skills → New skill → Import from local** or sync it via the CLI. The full [catalog](../../scripts/catalog.py) has sixteen skills and 49 role bindings.
+Import each complete `skills/<name>/` folder through **Skills → New skill → Import from local**, or create it with the CLI. Attach `multica-collab`, `team-memory` and `check-host-resources` to every agent, then the methods bound to that role in the [catalog](../../scripts/catalog.py#L3-L16). Agents choose methods by description.
 
-In the **Skills** tab of each of the ten agents, attach both [multica-collab](../../skills/multica-collab/SKILL.md) and [team-memory](../../skills/team-memory/SKILL.md). Then attach the methods listed for that profile.
-
-| Profile | Additional methods |
-| --- | --- |
-| Lead | `frame-problem`, `plan-work`, `rsi-cycle` |
-| Scout | `investigate-question`, `frame-problem` |
-| Paper Reviewer | `review-paper`, `extract-paper-pdf`, `investigate-question` |
-| Analyst | `analyze-data`, `run-experiment`, `frame-problem`, `ub-coding`, `rsi-cycle` |
-| Product Manager | `frame-problem`, `explain-work` |
-| Systems Engineer | `design-solution`, `frame-problem`, `ub-design`, `rsi-cycle` |
-| Software Engineer | `deliver-slice`, `run-experiment`, `ub-coding` |
-| Test & Code Review Engineer | `deliver-slice`, `ub-review` |
-| Verifier | `run-experiment`, `design-solution` |
-| Advisor | `frame-problem`, `plan-work`, `rsi-cycle` |
-
-Agents select methods from descriptions. Syncing a skill stores a workspace snapshot; repository edits do not automatically update it. Read back the synced `SKILL.md` body and supporting files with `multica skill get <skill-id> --with-content --output json`. See [skills](https://multica.ai/docs/skills) and the [method design guide](../../docs/skill-design.md).
-
-Run the following example from the repository root for a new installation. Use each skill's own frontmatter description. `team-memory` contains only `SKILL.md`. Use the ID returned for `multica-collab` and its successive revisions for all four supporting files.
+A synced skill is a workspace snapshot; repository edits do not update it. With the CLI, create each skill from its own `SKILL.md` frontmatter description, then upsert every supporting file, chaining the revision each call returns. `skill create --content-file` alone omits the supporting files. `team-memory` has only `SKILL.md`. For `multica-collab`, upsert each file under `references/` and `scripts/`.
 
 ```bash
-multica skill create --name team-memory \
+multica skill create --name check-host-resources \
   --description "<description-from-SKILL.md-frontmatter>" \
-  --content-file skills/team-memory/SKILL.md --output json
-multica skill create --name multica-collab \
-  --description "<description-from-SKILL.md-frontmatter>" \
-  --content-file skills/multica-collab/SKILL.md --output json
+  --content-file skills/check-host-resources/SKILL.md --output json
 multica skill files upsert <skill-id> --base-revision <rev> \
-  --path references/cli-primitives.md \
-  --content-file skills/multica-collab/references/cli-primitives.md --output json
-multica skill files upsert <skill-id> --base-revision <next-rev> \
-  --path references/coordination.md \
-  --content-file skills/multica-collab/references/coordination.md --output json
-multica skill files upsert <skill-id> --base-revision <next-rev> \
-  --path references/iteration.md \
-  --content-file skills/multica-collab/references/iteration.md --output json
-multica skill files upsert <skill-id> --base-revision <next-rev> \
-  --path scripts/multica_collab.py \
-  --content-file skills/multica-collab/scripts/multica_collab.py --output json
+  --path scripts/snapshot.py \
+  --content-file skills/check-host-resources/scripts/snapshot.py --output json
+
+multica agent skills add <agent-id> --skill-ids <skill-id> --output json
 ```
 
-For each of the ten agents, run both commands with the returned skill IDs. Repeat `agent skills add` for each additional method in the table after importing it.
-
-```bash
-multica agent skills add <agent-id> --skill-ids <team-memory-id> --output json
-multica agent skills add <agent-id> --skill-ids <multica-collab-id> --output json
-```
-
-To refresh an existing skill safely against concurrent remote edits (skipping unchanged files and failing closed on revision drift):
+`agent skills add` keeps existing bindings; `agent skills set` replaces them. To refresh a skill, read it, then update only what changed:
 
 ```bash
 multica skill get <skill-id> --with-content --output json
@@ -108,15 +57,11 @@ multica skill files upsert <skill-id> --base-revision <next-rev> \
 multica skill files delete <skill-id> <obsolete-file-id> --base-revision <next-rev>
 ```
 
-Create each missing skill once. Use `skill files upsert` for each new or changed supporting file. Substitute the workspace IDs and current integer `revision` values. Passing `--base-revision` makes updates, upserts and deletions stop on a conflicting edit. `skill files delete` prints plain text and has no `--output` flag. `agent skills add` preserves existing bindings. `set` replaces them.
-
-Each skill directory has `SKILL.md` (`<= 1 MiB`) at its root plus optional UTF-8 supporting files (`references/*.md`, `templates/*.md`, `assets/*.{md,json,csv,svg}`, and `scripts/*.{py,sh}`, `<= 512` files and `<= 8 MiB` total). Running `skill create --content-file` alone without `skill files upsert` omits those linked files. `build/multica/bundle.json` is a local SHA-256 inventory of generated prompts and validated skill files, not an importable Multica configuration schema.
+`--base-revision` makes each write stop on a conflicting remote edit. `skill files delete` prints plain text and has no `--output` flag. Package limits are in the [skill design guide](../../docs/skill-design.md); see also [Multica skills](https://multica.ai/docs/skills).
 
 ## Equip the Paper Reviewer
 
-Attach `review-paper` and supply a PDF capability in the **worker's actual runtime**: searchable text extraction, page rendering, and a model/viewer able to inspect the rendered pages. Use existing PDF tools where adequate. Consider the public OpenAI PDF skill or a platform-provided PDF skill where supported; Docling's usage skill is an optional addition for structured conversion. Scans may need OCR. See [PDF capability recommendations](../../docs/pdf-capabilities.md) for concrete sources, dependency distinctions, and licensing boundaries.
-
-Verify access to a representative digital paper, a difficult table/equation, and a scanned document if scans are in scope. An import alone does not install Poppler, OCR, libraries, or visual capability. Check page references, extracted values, claims versus observations, and the reviewer's ability to continue an exploratory follow-up without forcing an implementation proposal.
+Attach `review-paper` and give the worker's actual runtime text extraction, page rendering and a model or viewer that can inspect rendered pages; scans may need OCR. Importing a skill installs no Poppler, OCR, libraries or visual capability. Choose tools and check the worker with [PDF capabilities](../../docs/guides/pdf-capabilities.md).
 
 ## Add coordination when needed
 
@@ -129,29 +74,20 @@ multica squad get <squad-id> --output json
 multica squad briefs <squad-id> --output json
 ```
 
-Choose the [preset and roster](../../README.md#squad-rosters), then repeat member addition for its specialists using their existing agent IDs. Paste or pass the complete generated `build/multica/squads/<profile>.md` into that squad's Instructions and keep `--handoff-mode direct` on `squad update` after creation and during refresh. Verify `handoff_mode=direct` and the intended `leader_id` on read-back. See [ADR-5](../../docs/adr/0005-direct-handoff.md). The generated file already combines shared coordination with the selected loop. `build/multica/squad.md` is a compatibility copy of the default mixed profile. Do not paste only the source preset: its shared coordination is a separate source file.
+Choose the [preset and roster](../../README.md#squad-rosters) and add each specialist by its existing agent ID. Use the complete generated `build/multica/squads/<profile>.md`, not the source preset, because shared coordination lives in a separate source file. Keep `--handoff-mode direct` on every `squad update`, at creation and on refresh, and read back `handoff_mode=direct` and the intended `leader_id`.
 
-**Squad Member Briefs vs child/direct assignments (`Multica 0.13.0+`):** on **squad-assigned issues**, Multica `0.13.0+` injects a Squad Member Brief (`multica squad briefs <squad-id>`) including squad instructions into any activated member, whereas **individually assigned child issues** (`--to-id <agent-id>`) and direct specialist runs do not receive squad instructions. Do not embed the whole squad policy in every agent; keep specialists squad-agnostic and have Lead send a concise brief (relevant terminology definitions, actual criteria, inputs, stop conditions, and return route) with each assignment. Multica supplies its own leader protocol: delegate, record an evaluation (`multica squad activity <issue-id> action|no_action|failed --reason "..."`), stop after dispatch, and leave the parent `in_progress` until overall delivery reaches `in_review`. Do not duplicate that machinery with a second scheduler. See [squads](https://multica.ai/docs/squads).
+**Squad Member Briefs.** Multica appends squad instructions only on squad-assigned issues. Children assigned to one agent (`--to-id`) and direct specialist runs get none. Keep specialists squad-agnostic and have Lead send each assignment the context it needs: relevant terms, criteria, inputs, stop conditions and one return route. Multica also supplies the leader protocol: delegate, record `multica squad activity <issue-id> action|no_action|failed --reason "..."`, stop after dispatch and leave the parent `in_progress` until delivery reaches `in_review`. Do not add a second scheduler. See [squads](https://multica.ai/docs/squads).
 
-Complete [project context](../../templates/project.md) in a private Multica project description or runtime-accessible file linked from each issue. Record actual agent/Lead/squad UUIDs, exact mention links, accessible workspace/evidence paths, and one return issue/thread. Direct specialists answer the requester; they can identify a useful handoff without automatically launching a squad. When coordinated work is requested, use the configured squad assignment/mention so the Lead receives its policy and roster. Calling Lead directly is suitable for framing and planning; coordination through that route also needs an explicit policy and roster. Never guess IDs or commit workspace configuration here.
+**Project context.** Fill in the [project template](../../templates/project.md) in a private project description or a runtime-accessible file linked from each issue: real agent, Lead and squad UUIDs, exact mention links, accessible paths and one return thread. Never guess IDs or commit workspace configuration here. Direct specialists answer the requester and may suggest a handoff without launching a squad. For coordinated work, assign or mention the squad so Lead receives its policy and roster; calling Lead directly suits framing and planning.
 
-For [team memory](../../skills/multica-collab/references/coordination.md#team-memory), select one workspace document approved for cross-project sharing. Put its ID and Lead's editing scope in **Workspace Context** alongside any existing instructions. Keep the lessons in the document and the live ID out of this repository. The team reserves updates for Lead. Other workspace members can still read and edit the document, even if a private project links to it.
+**Team memory.** To share [team memory](../../skills/multica-collab/references/team-memory.md) across projects, pick one workspace document approved for that. Put its ID and Lead's editing scope in **Workspace Context**, and keep the live ID out of this repository. The team reserves updates for Lead, but other workspace members can still read and edit the document, even when a private project links to it.
 
-## How to use the collaboration skill
-
-All ten roles use the same platform entry point, [multica-collab](../../skills/multica-collab/SKILL.md). Keep its three references and helper together. A standalone import needs all five files. Use the built-in `multica-platform` skill for current platform commands. Operators configure the project, while task agents work within that configuration.
-
-- [Coordination](../../skills/multica-collab/references/coordination.md) covers active project workflows, dispatch, threaded worker returns, evidence delivery, steering and conditional waits. Check the injected step before assigning a specialist. A native status handoff and an explicit mention can duplicate the assignment.
-- [Iteration](../../skills/multica-collab/references/iteration.md) covers Advisor notes, redline integrity, the experiment ledger and human decisions. Verify the latest decision before resuming. A delegated owner instruction can resume a [designated personal project](../../skills/multica-collab/references/iteration.md#personal-project-steering). Scheduled runs and task credentials cannot grant authority.
-- [CLI and Git](../../skills/multica-collab/references/cli-primitives.md) covers typed state, managed checkouts, candidate identity, independent review, landing and recovery. Let tools transfer full revisions.
-- [Project configuration](../../docs/new-workspace-pilot.md#optional-multica-features) covers optional features and version checks. Use `project.example.toml` for local directories, GitHub repositories and bounded schedule or webhook triggers. The only supported issue title token is `{{date}}`.
-
-A leader invited onto another assignee's issue through a squad mention does not change that issue's status. The [leader loop guide](../../docs/leader-loop.md) distinguishes these callbacks from the repair policy.
+**Collaboration skill.** All roles share [multica-collab](../../skills/multica-collab/SKILL.md); a standalone import needs all its files. The built-in `multica-platform` skill covers current platform commands. Operators configure the project; task agents work within it. Before assigning a specialist, check the issue's current workflow step: a native status handoff plus an explicit mention can assign the work twice. Optional features and project resources are in [Optional Multica features](../../docs/guides/new-workspace-pilot.md#optional-multica-features).
 
 ## Run a bounded pilot
 
-1. Read back each agent, its skill bindings, and the squad roster in the UI or with `agent get`, `agent skills list`, `squad get`, and `squad member list`, using `--output json`.
-2. State the objective, inputs, authority, resource envelope and checkpoint. The two-failed-repair rule applies to identified defects. For gated work, choose a confirmed parked status or remain unassigned without a workflow handoff. Verify the saved owner, status and active runs. On 0.17 `--no-start` suppresses only the current write.
-3. Once authorized, check `multica issue runs <issue-id> --active --output json`. If no equivalent work exists, promote the parked assignee to an auto-start step or assign the unassigned ticket once. Inspect `run_outcome`, owner and actual runs before trying another route. See [assignment behavior](https://multica.ai/docs/assigning-issues).
-4. After Lead dispatches the first step, a member can [hand off](../../skills/multica-collab/references/coordination.md#return-work) to one teammate in the same result comment. Return decisions, exceptions and completion to Lead without mentions.
-5. Read back runs and results. Check useful exploration, evidence quality, design reasoning, delivery acceptance, handoff value, and unnecessary turns before expanding. A successful run status alone is not acceptance. Pilot at least an open inquiry and a consequential engineering change so brevity is not mistaken for quality.
+1. Read back each agent, its skill bindings and the squad roster (`agent get`, `agent skills list`, `squad get`, `squad member list`, all with `--output json`).
+2. State the objective, inputs, authority, resource envelope and checkpoint. For gated work, use a confirmed parked status, or leave the ticket unassigned with no workflow handoff. Verify the saved owner, status and active runs. On 0.17, `--no-start` suppresses only the current write.
+3. Once authorized, check `multica issue runs <issue-id> --active --output json`. If nothing equivalent is running, promote the parked assignee to an auto-start step or assign the unassigned ticket once. Inspect `run_outcome`, owner and runs before trying another route. See [assignment behavior](https://multica.ai/docs/assigning-issues).
+4. After Lead dispatches the first step, a member can [hand off](../../skills/multica-collab/references/coordination.md#return-work) to one teammate in the same result comment. Decisions, exceptions and completion return to Lead without mentions.
+5. Read back runs and results against the [acceptance scenarios](../../docs/workflow/pilot-acceptance.md). A successful run status is not acceptance. Pilot at least one open inquiry and one consequential engineering change, so brevity is not mistaken for quality.

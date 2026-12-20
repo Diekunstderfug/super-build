@@ -1,18 +1,18 @@
-#!/usr/bin/env python3
 """Run bounded quality evidence on explicitly named files; never grants approval."""
 import argparse
-from collections.abc import Mapping
 import hashlib
 import json
 import os
-from pathlib import Path
 import shlex
 import signal
 import subprocess
 import sys
 import time
+from collections.abc import Mapping
+from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+import bootstrap_tools
+
 SUPPORTED = {'.py', '.js', '.jsx', '.ts', '.tsx', '.mjs', '.cjs', '.java', '.go', '.rs', '.clj', '.cljc', '.cljs'}
 
 
@@ -21,39 +21,27 @@ class QualityError(Exception):
 
 
 def discover_tool_bin(explicit_bin=None):
+    local_bin = Path(explicit_bin) if explicit_bin is not None else Path(sys.executable).parent
+    # A user bin directory can contain both uv Python shims and our four command links.
+    crapper = local_bin / 'crapper'
+    if crapper.is_symlink() and crapper.is_file():
+        linked = crapper.resolve().parent
+        if (linked.parent.parent / 'installation.json').is_file():
+            return linked
     if explicit_bin is not None:
-        return Path(explicit_bin)
-    local_bin = Path(sys.executable).parent
-    if (local_bin / 'crapper').is_file():
         return local_bin
-    tools_root = ROOT / '.multica' / 'tools'
-    if tools_root.is_dir():
-        candidates = sorted(p.parent for p in tools_root.glob('*/venv/bin/crapper') if p.is_file())
-        if len(candidates) == 1:
-            return candidates[0]
-        if len(candidates) > 1:
-            import bootstrap_tools
-            preferred = [
-                p for p in (
-                    bootstrap_tools.target(tools_root, True) / 'venv/bin',
-                    bootstrap_tools.target(tools_root, False) / 'venv/bin',
-                )
-                if p in candidates
-            ]
-            if len(preferred) == 1:
-                return preferred[0]
-            raise QualityError('Multiple toolkit environments found under .multica/tools; pass --bin or invoke the desired toolkit venv Python')
-    return local_bin
+    if crapper.is_file():
+        return local_bin
+    try:
+        return bootstrap_tools.discover_bin() or local_bin
+    except bootstrap_tools.BootstrapError as error:
+        raise QualityError(str(error)) from error
 
 
 def _read_edn_via_tool_python(path, tool_bin):
     venv_python = Path(tool_bin) / 'python'
-    if not venv_python.is_file():
-        return None
-    try:
-        if venv_python.resolve() == Path(sys.executable).resolve():
-            return None
-    except OSError:
+    # Separate venvs often link to the same system Python.
+    if not venv_python.is_file() or venv_python.parent == Path(sys.executable).parent:
         return None
     helper = (
         'import json, pathlib, sys; from collections.abc import Mapping; import edn_format; '
@@ -62,7 +50,8 @@ def _read_edn_via_tool_python(path, tool_bin):
         'print(json.dumps(norm(edn_format.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")))))'
     )
     try:
-        proc = subprocess.run([str(venv_python), '-c', helper, str(path)], capture_output=True, text=True, timeout=30)
+        proc = subprocess.run([str(venv_python), '-c', helper, str(path)], capture_output=True,
+                              text=True, timeout=30, check=False)
     except (OSError, subprocess.TimeoutExpired) as error:
         raise QualityError(f'Cannot parse quality report: {path.name}') from error
     if proc.returncode:
@@ -122,8 +111,10 @@ def execute(command, root, deadline, log):
             raise QualityError('Quality-check budget exhausted; process group stopped') from error
 
 
-def assess(crap, duplicates, mutations=None):
+def assess(crap, duplicates, mutations=None, *, ruff_findings=False):
     gaps, findings = [], []
+    if ruff_findings:
+        findings.append('Review Ruff diagnostics in ruff.log')
     entries = crap.get('entries', [])
     if not entries:
         gaps.append('No analyzed functions')
@@ -164,8 +155,8 @@ def run(args):
         raise QualityError('Test command is required for quick-mvp and rigorous profiles')
     if args.profile != 'quick-mvp' and (not args.coverage_command or not args.coverage_report):
         raise QualityError('Standard/rigorous checks require an explicit coverage command and report path')
-    tool_bin = discover_tool_bin(getattr(args, 'bin', None))
     if args.profile != 'quick-mvp':
+        tool_bin = discover_tool_bin(getattr(args, 'bin', None)).absolute()
         required_tools = ('crapper', 'dryer', 'mutator') if args.profile == 'rigorous' else ('crapper', 'dryer')
         for tool in required_tools:
             if not (tool_bin / tool).is_file():
@@ -187,11 +178,24 @@ def run(args):
         if args.profile == 'quick-mvp':
             report.update(state='checks-complete', independent_review='not established by this command')
         else:
+            report['tool_bin'] = str(tool_bin)
             coverage = (root / args.coverage_report).resolve()
             if not coverage.is_relative_to(root):
                 raise QualityError('Coverage report path must stay inside the repository')
             coverage.parent.mkdir(parents=True, exist_ok=True)
             relative = [str(p.relative_to(root)) for p in paths]
+            python_files = [name for name in relative if name.endswith('.py')]
+            ruff_code = None
+            if python_files:
+                project_ruff = root / '.venv/bin/ruff'
+                ruff = project_ruff if project_ruff.is_file() else tool_bin / 'ruff'
+                report['ruff'] = {'path': str(ruff)}
+                lint = [str(ruff), 'check', '--no-fix', '--no-cache', '--no-fix-only',
+                        '--no-force-exclude', '--', *python_files]
+                ruff_code = execute(lint, root, deadline, report_dir / 'ruff.log')
+                report['ruff']['exit_code'] = ruff_code
+                if ruff_code not in (0, 1):
+                    raise QualityError(f'Ruff check failed (exit {ruff_code}), see ruff.log')
             command = [str(tool_bin / 'crapper'), '--coverage-command', args.coverage_command, *relative]
             if execute(command, root, deadline, report_dir / 'crapper.log'):
                 raise QualityError('Complexity/coverage command failed')
@@ -215,7 +219,7 @@ def run(args):
                     raise QualityError(f'Mutation command failed or baseline invalid (exit {code})')
                 mutations = [read_edn(p, tool_bin=tool_bin) for p in (root / '.metrics/mutate').glob('*.edn')
                              if p.stat().st_mtime_ns >= mutation_start]
-            report.update(assess(*snapshots, mutations))
+            report.update(assess(*snapshots, mutations, ruff_findings=ruff_code == 1))
         if any(hashlib.sha256(p.read_bytes()).hexdigest() != digest[str(p.relative_to(root))] for p in paths):
             raise QualityError('Candidate changed during checks; results cannot certify the original candidate')
     except (QualityError, OSError, ValueError) as error:

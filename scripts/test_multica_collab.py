@@ -2,6 +2,7 @@
 """Offline tests for skills/multica-collab with legacy and grouped CLI responses."""
 
 from contextlib import contextmanager, redirect_stdout
+from datetime import datetime, timezone
 import fcntl
 from io import StringIO
 import json
@@ -59,7 +60,9 @@ else:
 argv = sys.argv[1:]
 if argv[:1] == ["--profile"]:
     argv = argv[2:]
+workspace = os.getenv("MULTICA_WORKSPACE_ID")
 if argv[:1] == ["--workspace-id"]:
+    workspace = argv[1]
     argv = argv[2:]
 db["calls"].append(argv)
 
@@ -99,7 +102,37 @@ sys.stderr.write(f"[multica-stderr] {cmd_key}\n")
 
 KEY_RE = re.compile(r"^[a-zA-Z_][a-zA-Z0-9_.-]{0,63}$")
 
-if argv[:2] == ["issue", "get"]:
+if argv[:2] == ["project", "get"]:
+    out = db["project"]
+elif argv[:2] == ["issue", "list"]:
+    if (get_opt("--project") != db["project"]["id"] or get_opt("--output") != "json"
+            or get_opt("--workspace-id", workspace) != db["project"]["workspace_id"]):
+        sys.exit(6)
+    offset = int(get_opt("--offset"))
+    limit = int(get_opt("--limit"))
+    issues = list(db["issues"].values())
+    rows = issues[offset:offset + limit]
+    out = {"issues": rows, "total": len(issues), "limit": limit, "offset": offset,
+           "has_more": len(rows) == limit}
+    out.update(db.get("override_page", {}).get(str(offset), {}))
+elif argv[:3] == ["issue", "wakeup", "list"]:
+    out = resolve_issue(argv[3]).get("wakeups", [])
+elif argv[:3] == ["issue", "comment", "list"]:
+    if "--full" not in argv or "--summary" not in argv or get_opt("--recent") not in (None, "2000"):
+        sys.exit(6)
+    issue = resolve_issue(argv[3])
+    out = issue.get("comments", [])
+    if "--recent" in argv:
+        # 0.17 returns thread rows without the native question fields.
+        out = [{k: v for k, v in c.items() if not k.startswith("question")} for c in out]
+    elif "--since" in argv:
+        out = [c for c in out if c.get("created_at", "2020-01-01T00:00:00Z") > get_opt("--since")][:2000]
+    else:
+        # The newest window can omit an entire thread without a CLI warning.
+        out = issue.get("newest_comments", out)
+    if issue.get("more_comments"):
+        sys.stderr.write("Next thread cursor: --before ... --before-id ...\n")
+elif argv[:2] == ["issue", "get"]:
     out = resolve_issue(argv[2])
 elif argv[:3] == ["issue", "metadata", "list"]:
     if get_opt("--output", "table") != "json":
@@ -149,7 +182,7 @@ elif argv[:2] == ["issue", "runs"]:
     resolve_issue(argv[2])
     if "--siblings" in argv and os.getenv("TRUNCATE_SIBLINGS") == "1":
         sys.stderr.write("Warning: active sibling runs truncated to 20 rows\n")
-    out = db["sibling_runs"]
+    out = resolve_issue(argv[2]).get("runs", []) if "--active" in argv else db["sibling_runs"]
 elif argv[:2] == ["issue", "children"]:
     if get_opt("--output", "table") != "json":
         sys.exit(6)
@@ -180,6 +213,7 @@ class MulticaCollabTests(unittest.TestCase):
             {
                 "PATH": str(self.bin_dir) + os.pathsep + os.environ["PATH"],
                 "FAKE_COLLAB_DB": str(self.db_path),
+                "MULTICA_WORKSPACE_ID": "",
             },
         )
         self.env_patch.start()
@@ -326,6 +360,295 @@ class MulticaCollabTests(unittest.TestCase):
             }
         )
         return parent_id, child_id
+
+    project_id = "10101010-1111-4111-8111-111111111111"
+    workspace_id = "70707070-1111-4111-8111-111111111111"
+
+    @staticmethod
+    def _audit_id(i):
+        return f"30000000-0000-4000-8000-{i:012d}"
+
+    def _seed_project(self, *rows):
+        issues = {}
+        for i, row in enumerate(rows, 1):
+            key = self._audit_id(i)
+            issues[key] = dict({
+                "id": key, "identifier": f"MUL-{i}", "project_id": self.project_id, "workspace_id": self.workspace_id,
+                "status": "in_progress", "status_category": "in_progress", "blocked_count": 0,
+                "assignee_type": "squad", "assignee_id": "owner", "title": "PRIVATE",
+                "updated_at": "2020-01-01T00:00:00Z", "last_activity_at": None,
+            }, **row)
+        data = {"project": {"id": self.project_id, "workspace_id": self.workspace_id, "status": "in_progress"},
+                "issues": issues, "calls": [], "writes": 0}
+        self._write_db(data)
+        return data
+
+    def test_project_audit_checks_individual_issues_and_distinguishes_waits(self):
+        self._seed_project(
+            {},
+            {"runs": [{"id": "self", "issue_id": self._audit_id(2), "status": "waiting_local_directory"}]},
+            {"blocked_count": 1},
+            {"assignee_type": "member"},
+            {"wakeups": [{"id": "w", "issue_id": self._audit_id(5), "enabled": True, "instruction": "PRIVATE"}]},
+            {"wakeups": [{"id": "old", "issue_id": self._audit_id(6), "enabled": True,
+                          "expires_at": "2020-02-01T00:00:00Z"}]},
+            {"comments": [{"id": "q", "issue_id": self._audit_id(7), "question": {"questions": ["PRIVATE"]}}]},
+            {"comments": [{"id": "q", "issue_id": self._audit_id(8), "question": {"questions": ["PRIVATE"]},
+                           "question_answered_at": "2021-02-01T00:00:00Z"}]},
+            {"status": "in_review", "status_category": "in_review"},
+            {"status": "backlog", "status_category": "backlog", "assignee_id": None, "assignee_type": None},
+            {"status": "shipped", "status_category": "done"},
+            {"status": "removed", "status_category": "cancelled"},
+            {"assignee_type": None, "assignee_id": None},
+            {"status": "custom_hold"},
+            {"parent_issue_id": self._audit_id(16), "status": "blocked", "status_category": "blocked"},
+            {},
+            {"runs": [{"id": "working", "issue_id": self._audit_id(17), "status": "running",
+                       "started_at": "2020-01-02T00:00:00Z", "result": "PRIVATE"}]},
+            {"wakeups": [{"id": "w", "issue_id": self._audit_id(18), "enabled": False}]},
+        )
+        proc, data = self._run_helper("--workspace-id", self.workspace_id, "project-audit", "--project", self.project_id,
+                                      "--idle-hours", "12", env_extra={"MULTICA_TASK_ID": "self"})
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(data["complete"])
+        self.assertEqual(data["listed"], 18)
+        self.assertEqual(sum(data["counts"].values()), 18)
+        self.assertNotIn("PRIVATE", proc.stdout + proc.stderr)
+        self.assertEqual({row["identifier"]: row["signal"] for row in data["issues"]}, {
+            "MUL-1": "check_handoff", "MUL-2": "in_flight", "MUL-3": "dependency", "MUL-4": "member",
+            "MUL-5": "wakeup", "MUL-6": "check_handoff", "MUL-7": "question",
+            "MUL-8": "check_handoff", "MUL-9": "check_review", "MUL-13": "unassigned",
+            "MUL-14": "check_workflow", "MUL-15": "blocked", "MUL-16": "check_children",
+            "MUL-17": "check_progress", "MUL-18": "check_handoff",
+        })
+        calls = self._read_db()["calls"]
+        self.assertEqual({tuple(c[:2]) for c in calls}, {
+            ("project", "get"), ("issue", "list"), ("issue", "runs"),
+            ("issue", "wakeup"), ("issue", "comment")})
+        self.assertTrue(all("--active" in c and "--siblings" not in c for c in calls if c[1] == "runs"))
+        self.assertTrue(all(c[2] == "list" for c in calls if c[1] in ("wakeup", "comment")))
+        self.assertEqual(self._read_db()["writes"], 0)
+
+    def test_project_audit_pages_and_ignores_recent_issues(self):
+        now = datetime.now(timezone.utc).isoformat()
+        for n in (0, 100, 101):
+            with self.subTest(n=n):
+                self._seed_project(*[{"last_activity_at": now}] * n)
+                proc, report = self._run_helper("project-audit", "--project", self.project_id)
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertEqual(report["listed"], n)
+                self.assertEqual(report["issues"], [])
+                self.assertEqual(report["counts"].get("recent", 0), n)
+                calls = self._read_db()["calls"]
+                self.assertEqual([c[c.index("--offset") + 1] for c in calls[1:]],
+                                 ["0", "100"] if n else ["0"])
+
+    def test_project_audit_rejects_incomplete_or_unrelated_inventory(self):
+        db = self._seed_project({"status": "done", "status_category": "done"})
+        item = db["issues"][self._audit_id(1)]
+        for page in ({"total": 2}, {"offset": 1}, {"has_more": None}, {"has_more": True, "issues": []},
+                     {"total": 2, "issues": [item, item]}, {"issues": [dict(item, project_id="other")]},
+                     {"issues": [dict(item, workspace_id="other")]}):
+            with self.subTest(page=page):
+                self._write_db(dict(db, override_page={"0": page}))
+                proc, data = self._run_helper("project-audit", "--project", self.project_id)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIsNone(data)
+                self.assertNotIn("Traceback", proc.stderr)
+        for args in (["--project", self._audit_id(30)], ["--project", self.project_id, "--workspace-id", "other"],
+                     ["--project", self.project_id, "--idle-hours", "-1"]):
+            self._write_db(db)
+            proc, _ = self._run_helper("project-audit", *args)
+            self.assertNotEqual(proc.returncode, 0)
+            self.assertFalse(any(c[0] == "issue" for c in self._read_db()["calls"]))
+
+    def test_project_audit_rejects_prefix_before_cli_can_list_other_projects(self):
+        self._seed_project()
+        proc, data = self._run_helper("project-audit", "--project", self.project_id[:8])
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertIsNone(data)
+        self.assertEqual(self._read_db()["calls"], [])
+
+    def test_project_audit_finds_open_cards_in_replies_and_skips_settled_cards(self):
+        q = {"issue_id": self._audit_id(1), "question": {"questions": ["PRIVATE", "PRIVATE"]}}
+        notes = [
+            {"id": "root", "issue_id": self._audit_id(1)},
+            dict(q, id="ask", parent_id="root"),
+            {"id": "reply", "issue_id": self._audit_id(1), "parent_id": "ask", "content": "PRIVATE"},
+            dict(q, id="answered", question_answer_comment_id="answer"),
+            dict(q, id="gone", deleted_at="2026-01-01T00:00:00Z"),
+            dict(q, id="other"),
+        ]
+        self._seed_project({"comments": notes, "newest_comments": notes[-1:],
+                            "last_activity_at": datetime.now(timezone.utc).isoformat(),
+                            "wakeups": [{"id": "w", "issue_id": self._audit_id(1), "enabled": True}]})
+        proc, report = self._run_helper("project-audit", "--project", self.project_id, "--idle-hours", "0")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(report["counts"], {"question": 1})
+        self.assertCountEqual(report["issues"][0]["question_ids"], ["ask", "other"])
+        self.assertNotIn("PRIVATE", proc.stdout + proc.stderr)
+        self.assertEqual(self._read_db()["writes"], 0)
+
+    def test_project_audit_keeps_question_ids_alongside_other_owners(self):
+        def pending(i, **fields):
+            return dict(comments=[{"issue_id": self._audit_id(i), "id": f"card-{i}",
+                                   "question": {"questions": ["PRIVATE"]}}], **fields)
+
+        self._seed_project(pending(1, blocked_count=1), pending(2, status="blocked"),
+                           pending(3, assignee_type="member"),
+                           pending(4, runs=[{"id": "active", "issue_id": self._audit_id(4), "status": "queued"}]))
+        proc, report = self._run_helper("project-audit", "--project", self.project_id)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual([(r["signal"], r.get("question_ids")) for r in report["issues"]], [
+            ("dependency", ["card-1"]), ("blocked", ["card-2"]),
+            ("member", ["card-3"]), ("in_flight", ["card-4"])])
+        self.assertNotIn("PRIVATE", proc.stdout + proc.stderr)
+
+    def test_full_audit_reads_cards_without_activating_drafts_or_inactive_projects(self):
+        draft = {"status": "backlog", "status_category": "backlog", "assignee_id": None, "assignee_type": None}
+        for project, fields, expected in (
+            ({}, draft, "backlog"),
+            ({"status": "paused"}, {}, "inactive_project"),
+            ({"archived_at": "2026-01-10T00:00:00Z"}, draft, "inactive_project"),
+        ):
+            with self.subTest(project=project, fields=fields):
+                note = {"id": "open", "issue_id": self._audit_id(1), "question": {"questions": ["PRIVATE"]}}
+                db = self._seed_project(dict(fields, comments=[note]), dict(fields, comments=[]),
+                                        {"status": "done", "status_category": "done"})
+                db["project"].update(project)
+                self._write_db(db)
+                proc, report = self._run_helper("project-audit", "--project", self.project_id, "--idle-hours", "0")
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                self.assertTrue(report["complete"])
+                self.assertEqual(report["counts"], {expected: 2, "terminal": 1})
+                self.assertEqual([(r["id"], r["signal"], r.get("question_ids")) for r in report["issues"]],
+                                 [(self._audit_id(1), expected, ["open"]), (self._audit_id(2), expected, None)])
+                calls = self._read_db()["calls"]
+                self.assertEqual([c[:4] for c in calls[2:]],
+                                 [["issue", "comment", "list", self._audit_id(i)] for i in (1, 2)])
+                self.assertNotIn("PRIVATE", proc.stdout + proc.stderr)
+                self.assertEqual(self._read_db()["writes"], 0)
+
+    def test_full_audit_reports_incomplete_card_history_on_paused_project(self):
+        db = self._seed_project({"more_comments": True},
+                                {"comments": [{"id": "open", "issue_id": self._audit_id(2),
+                                               "question": {"questions": ["PRIVATE"]}}]})
+        db["project"]["status"] = "paused"
+        self._write_db(db)
+        proc, report = self._run_helper("project-audit", "--project", self.project_id, "--idle-hours", "0")
+        self.assertEqual(proc.returncode, 1)
+        self.assertFalse(report["complete"])
+        self.assertEqual(report["counts"], {"unknown": 1, "inactive_project": 1})
+        self.assertEqual(report["issues"][0]["signal"], "unknown")
+        self.assertEqual(report["issues"][1]["question_ids"], ["open"])
+        self.assertNotIn("PRIVATE", proc.stdout + proc.stderr)
+        self.assertEqual(self._read_db()["writes"], 0)
+
+    def test_project_audit_rejects_duplicate_and_unrelated_comments(self):
+        note = {"id": "q", "issue_id": self._audit_id(1), "question": {"questions": ["PRIVATE"]}}
+        self._seed_project({"comments": [note, note]}, {"comments": [note]}, {})
+        proc, report = self._run_helper("project-audit", "--project", self.project_id)
+        self.assertEqual(proc.returncode, 1)
+        self.assertFalse(report["complete"])
+        self.assertEqual(report["counts"], {"unknown": 2, "check_handoff": 1})
+        self.assertEqual([r["id"] for r in report["issues"] if r["signal"] == "unknown"],
+                         [self._audit_id(1), self._audit_id(2)])
+        self.assertNotIn("PRIVATE", proc.stdout + proc.stderr)
+
+    def test_project_audit_does_not_clear_a_truncated_question_history(self):
+        def history(i, count):
+            notes = [{"id": str(n), "issue_id": self._audit_id(i)} for n in range(count)]
+            notes[-1]["question"] = {"questions": ["PRIVATE"]}
+            return {"comments": notes, "newest_comments": notes[-1:]}
+
+        self._seed_project({"more_comments": True}, history(2, 2000), history(3, 2001), history(4, 1999))
+        proc, report = self._run_helper("project-audit", "--project", self.project_id)
+        self.assertEqual(proc.returncode, 1)
+        self.assertFalse(report["complete"])
+        self.assertEqual(report["counts"], {"unknown": 3, "question": 1})
+        self.assertEqual(report["issues"][-1]["question_ids"], ["1998"])
+        self.assertFalse(any(c[:2] == ["issue", "wakeup"] for c in self._read_db()["calls"]))
+
+    def test_project_audit_unknown_evidence_keeps_other_results_and_fails(self):
+        self._seed_project({"runs": [{"id": "r", "status": "running", "issue_id": "elsewhere"}]},
+                           {"wakeups": None}, {"updated_at": "yesterday"}, {"comments": [{}]}, {})
+        proc, data = self._run_helper("project-audit", "--project", self.project_id)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertFalse(data["complete"])
+        self.assertEqual(data["counts"], {"unknown": 4, "check_handoff": 1})
+        self.assertEqual([r["id"] for r in data["issues"] if r["signal"] == "unknown"],
+                         [self._audit_id(1), self._audit_id(2), self._audit_id(3), self._audit_id(4)])
+
+    def test_project_audit_checks_assigned_backlog_and_respects_archived_projects(self):
+        backlog = {"status": "backlog", "status_category": "backlog"}
+        db = self._seed_project(backlog, dict(backlog, runs=[
+            {"id": "queued", "issue_id": self._audit_id(2), "status": "queued"}]),
+            {"wakeups": [{"id": "errored", "issue_id": self._audit_id(3), "enabled": True, "last_error": "PRIVATE"}]})
+        proc, data = self._run_helper("project-audit", "--project", self.project_id, "--idle-hours", "0")
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(data["counts"], {"check_workflow": 1, "in_flight": 1, "check_wakeup": 1})
+        self.assertNotIn("PRIVATE", proc.stdout)
+        db["project"]["archived_at"] = "2026-01-10T00:00:00Z"
+        self._write_db(db)
+        proc, data = self._run_helper("project-audit", "--project", self.project_id)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(data["counts"], {"inactive_project": 3})
+        self.assertEqual(len(self._read_db()["calls"]), 2)
+
+    def test_preflight_repair_in_subdirectory_includes_changes_elsewhere(self):
+        self._seed_parent_and_child()
+        repo = self._init_git_repo()
+        previous = self._git(repo, "rev-parse", "HEAD")
+        subdir = repo / "sub"
+        subdir.mkdir()
+        self._git(repo, "config", "diff.relative", "true")
+        (repo / "README.md").write_text("changed", encoding="utf-8")
+        self._git(repo, "commit", "-am", "edit outside subdirectory")
+        proc, data = self._run_helper("preflight", "--issue", "MUL-1", "--repo", str(subdir),
+                                      "--previous-candidate", previous)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertFalse(data["repair"]["same_tree"])
+        self.assertEqual(data["repair"]["paths"], ["README.md"])
+
+    def test_preflight_compares_committed_repair_against_last_examined_candidate(self):
+        self._seed_parent_and_child()
+        repo = self._init_git_repo()
+        original = self._git(repo, "rev-parse", "HEAD")
+        args = ("preflight", "--issue", "MUL-1", "--repo", str(repo), "--previous-candidate", original)
+        file = repo / "README.md"
+        file.write_text("local only", encoding="utf-8")
+        proc, data = self._run_helper(*args)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertTrue(data["git"]["dirty"])
+        self.assertTrue(data["repair"]["same_commit"])
+        self.assertTrue(data["repair"]["same_tree"])
+        self._git(repo, "commit", "--allow-empty", "-m", "retry without a fix")
+        proc, data = self._run_helper(*args)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertFalse(data["repair"]["same_commit"])
+        self.assertTrue(data["repair"]["same_tree"])
+        self._git(repo, "commit", "-am", "edit documentation")
+        proc, data = self._run_helper(*args)
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(data["repair"], {
+            "previous_sha": original, "candidate_sha": self._git(repo, "rev-parse", "HEAD"),
+            "same_commit": False, "same_tree": False, "changed_files": 1, "paths": ["README.md"],
+        })
+        self.assertEqual(self._read_db()["writes"], 0)
+
+    def test_preflight_refuses_unverifiable_repair_comparisons(self):
+        self._seed_parent_and_child()
+        repo = self._init_git_repo()
+        original = self._git(repo, "rev-parse", "HEAD")
+        for tail in (["HEAD"], ["0" * 40], [self._git(repo, "rev-parse", "HEAD^{tree}")],
+                     [original, "--no-git"]):
+            with self.subTest(tail=tail):
+                proc, data = self._run_helper("preflight", "--issue", "MUL-1", "--repo", str(repo),
+                                              "--previous-candidate", *tail)
+                self.assertNotEqual(proc.returncode, 0)
+                self.assertIsNone(data)
+                self.assertIn("candidate", proc.stderr)
+                self.assertNotIn("Traceback", proc.stderr)
 
     def test_preflight_compact_git_siblings_open_children_and_pins(self):
         parent_id, _ = self._seed_parent_and_child()

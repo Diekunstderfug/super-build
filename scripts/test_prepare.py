@@ -117,7 +117,8 @@ class PrepareTests(unittest.TestCase):
         common = (self.root / "agents/common.md").read_text().strip()
         for role in prepare.ROLES:
             generated = (self.root / "build/multica/agents" / f"{role}.md").read_text()
-            self.assertEqual(generated, common + "\n\n" + (self.root / "agents" / f"{role}.md").read_text().strip() + "\n")
+            body = (self.root / "agents" / f"{role}.md").read_text().strip()
+            self.assertEqual(generated, f"{common}\n\nUse `multica-collab` for platform coordination.\n\n{body}\n")
             self.assertNotRegex(generated, r'\b(?:G|U|FR|BR|AC|KPI|OP|RISK|ADR|FINDING)-')
             self.assertNotIn("two unsuccessful", generated.lower())
             self.assertNotIn("repair counter", generated.lower())
@@ -137,11 +138,13 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual(len(SPECS), 10)
         self.assertEqual(len(prepare.SQUADS), 6)
         packaged = json.loads((bundle / "bundle.json").read_text())["skills"]
-        self.assertIn("team-memory", packaged)
-        self.assertEqual(len(packaged), 16)
+        shared = {"team-memory", "multica-collab", "check-host-resources"}
+        self.assertTrue(shared <= packaged.keys())
+        self.assertEqual(len(packaged), 17)
         instructions = {}
         for role, (_, skills, _) in SPECS.items():
-            self.assertEqual(skills.count("multica-collab"), 1, role)
+            for skill in shared:
+                self.assertEqual(skills.count(skill), 1, role)
             prompt = (bundle / "agents" / f"{role}.md").read_text()
             self.assertEqual(prompt.count("`multica-collab`"), 1, role)
             instructions[role] = prompt
@@ -224,23 +227,35 @@ class PrepareTests(unittest.TestCase):
         self.assertEqual(before, self.outputs())
 
     def test_skill_resource_links_survive_standalone_import(self):
+        def heading_slug(text):
+            cleaned = re.sub(r"`", "", text.strip().lower())
+            cleaned = re.sub(r"[^\w\- ]", "", cleaned)
+            return cleaned.replace(" ", "-")
+
         for name in prepare.SKILLS:
             skill = (self.root / "skills" / name).resolve()
             packaged = prepare.skill_files(self.root, name)
             for source in skill.rglob("*.md"):
                 for raw in re.findall(r'!?\[[^\]]*\]\(([^)]+)\)', source.read_text()):
                     link = urlsplit(raw.split(' "')[0].strip("<>"))
-                    if link.scheme or not link.path:
+                    if link.scheme or (not link.path and not link.fragment):
                         continue
-                    target = (source.parent / unquote(link.path)).resolve()
+                    target = (source.parent / unquote(link.path)).resolve() if link.path else source.resolve()
                     with self.subTest(skill=name, source=source.name, link=raw):
-                        self.assertIn(skill, target.parents, "resource link escapes imported skill")
-                        self.assertTrue(target.is_file(), "linked resource is missing")
-                        self.assertIn(
-                            target.relative_to(skill).as_posix(),
-                            packaged,
-                            "linked resource is missing from validated skill inventory",
-                        )
+                        if link.path:
+                            self.assertIn(skill, target.parents, "resource link escapes imported skill")
+                            self.assertTrue(target.is_file(), "linked resource is missing")
+                            self.assertIn(
+                                target.relative_to(skill).as_posix(),
+                                packaged,
+                                "linked resource is missing from validated skill inventory",
+                            )
+                        if link.fragment and target.suffix == ".md" and not re.fullmatch(r"L\d+(?:-L\d+)?", link.fragment):
+                            headings = {
+                                heading_slug(h)
+                                for h in re.findall(r"^#+\s+(.*?)\s*#*$", target.read_text(encoding="utf-8"), re.M)
+                            }
+                            self.assertIn(link.fragment, headings, "linked heading anchor is missing")
 
     def test_missing_source_does_not_create_or_refresh_outputs(self):
         missing = self.root / "skills/deliver-slice/SKILL.md"
@@ -267,6 +282,7 @@ class PrepareTests(unittest.TestCase):
             ("---\nname: analyze-data\ndescription: oops\nBody\n", "Unterminated YAML frontmatter"),
             ("---\nname: wrong-name\ndescription: Valid desc.\n---\n# Body\n", "does not match"),
             ("---\nname: analyze-data\ndescription:   \n---\n# Body\n", "requires non-empty name and description"),
+            ("---\nname: analyze-data\ndescription: Reports: counts and rates\n---\n# Body\n", "Quote.*description"),
             ("---\nname: analyze-data\n---\n# Body\n", "requires non-empty name and description"),
         )
         for content, pattern in bad_entrypoints:
@@ -278,6 +294,22 @@ class PrepareTests(unittest.TestCase):
                     self.assertFalse((self.root / "build").exists())
                 finally:
                     entrypoint.write_text(original, encoding="utf-8")
+
+    def test_frontmatter_preserves_colons_in_quoted_and_block_descriptions(self):
+        description = "Reports: counts and rates at https://example.org"
+        for value, expected in (
+            (f'"{description}"', description),
+            (f"'{description}'", description),
+            (f">-\n  {description}", description),
+            ('"Reports: #1" # note: example', "Reports: #1"),
+            ("'Use ''fix'' #42 for details' # note", "Use 'fix' #42 for details"),
+            (r'"Use \"fix\" #42 for details" # note', 'Use "fix" #42 for details'),
+            ("See https://example.org/#reports # note: example", "See https://example.org/#reports"),
+        ):
+            with self.subTest(value=value):
+                entry = f"---\nname: analyze-data\ndescription: {value}\n---\n# Body\n"
+                parsed = prepare.parse_skill_frontmatter(entry, "SKILL.md")
+                self.assertEqual(parsed["description"], expected)
 
     def test_symlink_sources_are_rejected(self):
         targets = ("agents/common.md", "skills/review-paper", "skills/analyze-data/assets/analysis-ledger.md")
@@ -559,6 +591,28 @@ class PrepareTests(unittest.TestCase):
                     path.unlink()
         finally:
             prepare.MAX_SKILL_ENTRYPOINT_BYTES, prepare.MAX_SKILL_FILES, prepare.MAX_SKILL_TOTAL_BYTES = orig_limits
+
+    def test_skill_repo_only_path_references_are_rejected(self):
+        self.run_prepare()
+        before = self.outputs()
+        cases = (
+            ("skills/explain-work/SKILL.md", "`agents/common.md`"),
+            ("skills/explain-work/SKILL.md", "`squads/common.md`"),
+            ("skills/explain-work/SKILL.md", "`docs/design.md`"),
+            ("skills/explain-work/SKILL.md", "`integrations/orca/README.md`"),
+            ("skills/explain-work/references/explanation-patterns.md", "`agents/common.md`"),
+        )
+        for relative, bad_ref in cases:
+            with self.subTest(relative=relative, bad_ref=bad_ref):
+                target = self.root / relative
+                original = target.read_text(encoding="utf-8")
+                target.write_text(f"{original}\nSee {bad_ref}.\n", encoding="utf-8")
+                try:
+                    with self.assertRaisesRegex(ValueError, "repo-only path"):
+                        self.run_prepare()
+                    self.assertEqual(before, self.outputs())
+                finally:
+                    target.write_text(original, encoding="utf-8")
 
 
 if __name__ == "__main__":

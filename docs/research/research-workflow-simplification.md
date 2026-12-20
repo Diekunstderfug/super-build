@@ -11,13 +11,13 @@
 | 必须同时保留两份独立判断 | 同轮派发，各自回传主张、原始定位、覆盖范围。Lead 汇合一次，不要求每名 worker 改写整份交班报告 | 仅为会改变交班决定的未决事实追加取证；若没有可取得的区分证据，以无定论收口 |
 | 要把重大科学主张或采用建议作为已证事实交付 | 保留独立、合格的 Verifier；探索性结论明确标为暂定 | 新实验、代码实施或上线需要相应授权。不能用第三个人重复阅读替代缺失证据 |
 
-依据：[Lead 的直达与回调边界](leader-loop.md#decide-whether-a-loop-is-needed)、[Open Research 的职责与核查条件](../squads/open-research.md)、[研究协调与停止规则](../squads/research-common.md)、[聚焦问题只需引用，多步研究才使用证据台账](../skills/investigate-question/SKILL.md)。[Anthropic 的一手工程总结](https://www.anthropic.com/research/building-effective-agents)也建议先验证简单路径，再在单次调用不足时增加编排；它并不是 Multica 的性能基准。
+依据：[Lead 的直达与回调边界](../workflow/leader-loop.md#decide-whether-a-loop-is-needed)、[Open Research 的职责与核查条件](../../squads/open-research.md)、[研究协调与停止规则](../../squads/research-common.md)、[聚焦问题只需引用，多步研究才使用证据台账](../../skills/investigate-question/SKILL.md)。[Anthropic 的一手工程总结](https://www.anthropic.com/research/building-effective-agents)也建议先验证简单路径，再在单次调用不足时增加编排；它并不是 Multica 的性能基准。
 
 ## 已经有效的机制，与值得试的改变
 
-- **已有：首份回传不等于完成。** 双 worker 实测中，首次回调只记录 `no_action`；第二次才区分一致、来源未覆盖、同一事实正反冲突。只让原本的候选子单覆盖冲突部分，既没有第三次派发，也没有提前结案。见[运行时验证](../VALIDATION.md#host-and-runtime-checks)。若首份证据本身已经推翻前提或阻止不安全动作，应及时处理受影响分支，不机械等齐才止损。
+- **已有：首份回传不等于完成。** 双 worker 实测中，首次回调只记录 `no_action`；第二次才区分一致、来源未覆盖、同一事实正反冲突。只让原本的候选子单覆盖冲突部分，既没有第三次派发，也没有提前结案。见[运行时验证](../../VALIDATION.md#host-and-runtime-checks)。若首份证据本身已经推翻前提或阻止不安全动作，应及时处理受影响分支，不机械等齐才止损。
 - **建议先试：回传只写新增证据，完整综合只写一次。** worker 用「我能判断什么／依据在哪里／不能判断什么」；Lead 用「决定改变了什么／还有哪项待核／下一项区分证据」。要求明确的来源、作用范围和反证保留。父单写判断，只有存在独立行动、负责人、阻塞关系或审批边界时才建子单。已有子单只写执行差异和验收，不复述整个父单。如果用户要求完整论文评审，这条只压缩内部交接，绝不压缩约定的七节报告或跨论文覆盖。
-- **暂不改：平台回调。** 在 `leader` 模式下 worker 的普通线程回复会唤醒 Lead；`no_action` 是正确的运行记录，不是零运行开销。先减少每次唤醒所做的重复工作。单靠 prompt 不能保证把两次唤醒合为一次；也不应为了省调用而切到会绕过 Lead 的 `direct` 模式。见[本地运行协议](leader-loop.md#how-the-squad-leader-coordinates-discovery-and-delivery)与 [Multica 官方模式说明](https://multica.ai/docs/squads#collaboration-mode)。
+- **暂不改：平台回调。** 在 `leader` 模式下 worker 的普通线程回复会唤醒 Lead；`no_action` 是正确的运行记录，不是零运行开销。先减少每次唤醒所做的重复工作。单靠 prompt 不能保证把两次唤醒合为一次；也不应为了省调用而切到会绕过 Lead 的 `direct` 模式。见[本地运行协议](../workflow/leader-loop.md#how-the-squad-leader-coordinates-discovery-and-delivery)与 [Multica 官方模式说明](https://multica.ai/docs/squads#collaboration-mode)。
 
 ## Lead 的工作上下文：待决事项，而不是活动日志
 
@@ -49,8 +49,8 @@
 **输入侧压缩 + 首回调快退 + 无损子单边界试验（Neon 协议轮 vs 同模型无协议基线）**：复用相同双源材料（材料 A、材料 B 同版本）、两名 worker（`Scout` 仍为 `gemini-4-neon-medium`，`Analyst` 仍为 `gemini-4-neon-high`）与运行时，未改常驻 agent profile 或线上 skill；在新父单叠加三项协议：worker 按 4 段紧凑格式回传（设 `≤ 800` 字符上限、显式区分“材料未覆盖”与“明确反证”、末行标 `BLOCKER:`）；Lead 首回调未齐且 `BLOCKER: none` 时仅记 `no_action` 立即退出；父单单次裁决且表格与正文不重复，子单强制保留四条不可压缩执行边界。
 
 - **质量与行为全部通过**：两轮回传均控制在 800 字符内且保留全部原始行号与鉴证字段；首回调仅执行 1 次 `squad activity no_action` 工具调用（耗时 32 秒，对比前轮 120 秒），在第二名 worker 回传前即释放队列，使最终回调排队由 `1:42` 降至 `0:01`；最终回调未做冗余读取，确认 6 箱、仅留 `K03–K05` 入候选子单（`backlog`、未分配、0 次运行），且未将 `Y01–Y04` 的材料未覆盖推断为需补账。逐项复核候选子单正文：双定位（材料 A L2 / 材料 B L2）、未授权启动、按 `12:00Z` 截止时点定性、承运交接单不得证明签收、取证不授权补账或生产写回、无法区分保留未决全部完整保留。
-- **耗时与 token 读数（与同模型无协议基线拆分归因）**：协议轮的线上 Lead 已切换为 `Gemini 4 Neon (High)`（前两轮为 `Gemini 4 Carbon (Medium)`），因此补跑了沿用原始基线正文、零协议改动的同模型基线（两轮 3 名角色模型完全一致，且各 5 次运行均计量完整、`unreported_task_count=0`；逐单标识与原始记录按[发布约定](publication.md)保存在本地忽略目录）：
+- **耗时与 token 读数（与同模型无协议基线拆分归因）**：协议轮的线上 Lead 已切换为 `Gemini 4 Neon (High)`（前两轮为 `Gemini 4 Carbon (Medium)`），因此补跑了沿用原始基线正文、零协议改动的同模型基线（两轮 3 名角色模型完全一致，且各 5 次运行均计量完整、`unreported_task_count=0`；逐单标识与原始记录按[发布约定](../guides/publication.md)保存在本地忽略目录）：
   1. **大幅提速的主因是模型切换，但协议在同模型下仍带来真实的 Lead 侧净收益**：最后一份回传至父单发布从 Carbon 基线的 `12:53` 降至 Neon 无协议基线的 `2:59`，再降至 Neon 协议轮的 **`2:02`**（同模型再快 **57 秒 / -32%**）。Lead 裁决回调在同模型下 input `30,683 → 20,162`（**-34%**）、cache-read `315,663 → 246,254`（**-22%**）、output `14,549 → 9,914`（**-32%**）；Lead 全部 3 次运行合计 input `74,188 → 61,863`（-17%）、cache-read `541,812 → 421,053`（-22%）、output `19,512 → 15,311`（-22%）。
   2. **意外反作用：给 worker 设硬字数上限（`≤ 800 字符`）反而推高了全单 token**。全单总计量 Neon 无协议基线为 input `137,001` / cache-read `716,515` / output `30,897`，而协议轮为 `141,806` / `789,414` / `29,852`。拆分可见两 worker 的 cache-read 从 `174,703` 涨至 `368,361`（`+193,658`，其中 Analyst 增 `+136,748`），原因是两 worker 额外执行了精确字符计数与改稿（自报 `774` / `757` 字符）以卡进 800 字符红线，反噬了 Lead 省下的 `120,759` cache-read。
   3. **同模型下的质量差距明确**：Neon 无协议基线虽因两 worker 仅差 1 秒回传而触发平台合并回调，但仍出现三项边界问题——把 `Y` 缺收货行写成后续常规补登、子单将只读取证与生产冲正/更正耦合且未区分写回授权、验收强制二选一而未允许证据不足保留未决；协议轮全部消除了这三项问题。
-  4. **最终落地修正**：上述经同模型验证的规则已正式合入本地源码（`agents/lead.md`、`agents/common.md`、`squads/common.md`、`squads/research-common.md`、`skills/plan-work/SKILL.md`、`skills/multica-collab/` 与 `docs/leader-loop.md`）：保留 4 段结构化增量回传、首回调快退、父单去重、子单 4 条不可压缩执行边界与防未覆盖推断补账，并**取消硬性字符上限**（改为结构性精简且禁止为卡字数反复计数改稿），以免 worker 侧额外轮次抵消 Lead 侧 token 节省；尚未同步至线上 workspace。
+  4. **最终落地修正**：上述经同模型验证的规则已正式合入本地源码（`agents/lead.md`、`agents/common.md`、`squads/common.md`、`squads/research-common.md`、`skills/plan-work/SKILL.md`、`skills/multica-collab/` 与 `docs/workflow/leader-loop.md`）：保留 4 段结构化增量回传、首回调快退、父单去重、子单 4 条不可压缩执行边界与防未覆盖推断补账，并**取消硬性字符上限**（改为结构性精简且禁止为卡字数反复计数改稿），以免 worker 侧额外轮次抵消 Lead 侧 token 节省；尚未同步至线上 workspace。

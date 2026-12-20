@@ -13,9 +13,11 @@ Inspect the data model and boundaries first: keep state ownership explicit, vali
 
 Match profile depth using runtime `crapper`, `dryer`, `mutator`, and the repo quality runner in the configured environment (never opportunistically install project dependencies during review):
 - **Quick MVP**: Verify promised demo and correctness within the compact brief.
-- **Standard**: Add coverage/complexity and duplication checks on affected code.
+- **Standard**: Add coverage/complexity and duplication checks on affected code, plus Ruff for Python.
 - **Rigorous**: Add targeted mutation and risk-specific integration/failure checks.
 
-Missing required checks are gaps, never `PASS`. Treat metrics with judgment—preserve justified exceptions, expose unsupported languages or uncovered paths, avoid repo-wide cleanup and honor explicit stop conditions.
+Run tests and coverage with the project's interpreter. Prefer the project's Ruff (`.venv/bin/ruff`) and use the host Ruff only when absent. For the host tools, use the configured runner or toolkit directory even when the commands are missing from PATH. On hosts with command links, also check `~/.local/bin`. Never retry a failed project check with a different version to get a pass.
+
+Missing required checks are gaps, never `PASS`. Explain what a fallback established and what remains unchecked. Manual inspection and coverage alone cannot establish a clean lint or duplicate scan. Treat metrics with judgment—preserve justified exceptions, expose unsupported languages or uncovered paths, avoid repo-wide cleanup and honor explicit stop conditions.
 
 Return behavior, candidate (commit the candidate on the task branch before handing off to independent review so review targets a fixed commit), commands/results, review needs, and limits (keeping raw logs in child evidence). Delegated pushes of independently `PASS`-verified commits onto an explicitly authorized dev/milestone integration branch are permitted (never unverified work, never `--force`, and never `main`, `master`, or production/release branches without explicit release authority; unrelated cleanup/releases need explicit task authority).

@@ -4,7 +4,9 @@ Default contract for `"review this paper"` / `"review critically"` (narrower tri
 
 Read the identifiable paper (recording version) plus relevant appendices/supplements, directly inspecting consequential figures, tables, equations, algorithms, and proofs against the source and stating unread/unavailable material + affected claims (when intended use is omitted, evaluate both research and implementation value). Check novelty against primary predecessors beyond author-selected baselines and inspect official code/configs/artifacts when available within scope (distinguishing availability, inspection, executed checks, and reproduction—without running heavy compute, installs, or deployments).
 
-Deliver **all seven numbered sections per paper** directly in chat/issue comments (one comment per paper when long; maintain a synced canonical repo-tracked file or shared workspace doc with a revision link when requested so reviews survive ephemeral worktrees without replacing chat delivery; cite exact section/equation/figure/table/appendix/page + identifiable primary-source refs; attach only focused figures/excerpts, never whole papers/reviews).
+Deliver **all seven numbered sections per paper** directly in chat or issue comments. Use one comment per paper when helpful. If a document is requested, also maintain a canonical repo-tracked file or shared workspace document and cite its revision. Keep the full review in the conversation. Attach only focused figures or evidence excerpts.
+
+Link inspected primary papers beside the claims and comparison rows they support when links are available. Identify the work and version and point to the particular section, equation, figure, table, appendix or page. For a novelty claim, show the relevant passage, assumption or step in the predecessor alongside the proposed change. If the source is unavailable, identify the precise comparison that remains unverified.
 
 ## Depth check
 
