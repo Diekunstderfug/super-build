@@ -24,7 +24,7 @@ External skills are linked here, never bundled or auto-installed.
 | **OpenAI curated `pdf` skill** | Reading, rendering, visual checks, creation and extraction. | Candidate for Codex-compatible runtimes once its dependencies are verified. Apache-2.0. [Source](https://github.com/openai/skills/tree/main/skills/.curated/pdf), [license](https://github.com/openai/skills/blob/main/skills/.curated/pdf/LICENSE.txt). |
 | **Platform-provided Codex PDF skill** | Page rendering, text/table inspection, authoring, forms. | Use where supplied. Presence in one Codex session proves neither Multica worker availability nor identity with the public curated skill. |
 | **Docling `docling` usage skill** | Routes Docling conversion, extraction and export tasks. | Optional for difficult PDFs or corpora. Ships in Docling's Python package; register it manually where the runtime does not discover it. [Documentation](https://docling-project.github.io/docling/usage/agent_skills/). |
-| **Anthropic `pdf` skill** | Processing, text/table extraction, OCR. | Only inside permitted Claude environments. Proprietary license with redistribution limits: never copy it into this MIT repo. [Source](https://github.com/anthropics/skills/tree/main/skills/pdf), [license](https://github.com/anthropics/skills/blob/main/skills/pdf/LICENSE.txt). |
+| **Anthropic `pdf` skill** | Processing, text/table extraction, OCR. | Only inside permitted Claude environments. Proprietary license with redistribution limits: never copy it into this repo. [Source](https://github.com/anthropics/skills/tree/main/skills/pdf), [license](https://github.com/anthropics/skills/blob/main/skills/pdf/LICENSE.txt). |
 
 ## Tool capabilities to select when needed
 

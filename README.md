@@ -143,9 +143,13 @@ To provision project worktrees, repositories and RSI autopilots, copy [project.e
 - [Manual configuration without the installer](integrations/multica/README.md)
 - [Run the same team in Orca (中文)](integrations/orca/README.md)
 
+## License
+
+Original additions and modifications by Diekunstderfug are licensed under [MIT + NO CLAUDE (MITNC-1.0)](LICENSE). Section 2 excludes Anthropic and the other parties defined there. Upstream and third-party work retains its [original terms](THIRD_PARTY_NOTICES.md).
+
 ## Sources and acknowledgments
 
-Super Build began as a fork of **Multica Engineer Practices** by White Wolf Bay / `gcgloven` and contributors (MIT, see [LICENSE](LICENSE)). It keeps that project's core ideas: squad-agnostic roles, composable method skills, selectable squad policies, independent review and honest validation.
+Super Build began as a fork of **Multica Engineer Practices** by White Wolf Bay / `gcgloven` and contributors (see the [upstream MIT license](THIRD_PARTY_NOTICES.md#multica-engineer-practices)). It keeps that project's core ideas: squad-agnostic roles, composable method skills, selectable squad policies, independent review and honest validation.
 
 - [Multica Best Practices](https://github.com/it235/multica-best-practices) (MIT) informs the separation of roles, skills and squad coordination.
 - [Skills For Real Engineers](https://github.com/mattpocock/skills) by Matt Pocock (MIT) informs source-based research, prototypes, domain modeling and incremental delivery.
